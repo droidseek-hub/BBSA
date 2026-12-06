@@ -1,0 +1,30 @@
+// Identity check for "Lupa kata laluan?": the member gives their member or
+// phone number plus the last 4 digits of their phone; a reset link is then
+// sent to the email on their account.
+import { admin, anon, authEmail, cors, findMember, json, maskEmail } from "../_shared/common.ts";
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const { identifier, phone_last4 } = await req.json().catch(() => ({}));
+  if (!identifier || !/^\d{4}$/.test(String(phone_last4 ?? ""))) {
+    return json({ ok: false, code: "missing" }, 400);
+  }
+
+  const db = admin();
+  const member = await findMember(db, String(identifier));
+  if (!member) return json({ ok: false, code: "not_verified" }, 400);
+
+  const { data: full } = await db.from("members").select("phone").eq("id", member.id).single();
+  if (!full || !String(full.phone).replace(/\D/g, "").endsWith(String(phone_last4))) {
+    return json({ ok: false, code: "not_verified" }, 400);
+  }
+
+  const email = await authEmail(db, member.user_id);
+  if (!email) return json({ ok: false, code: "no_account" }, 400);
+
+  const redirectTo = Deno.env.get("RESET_REDIRECT_URL") ?? "my.bbsa.bbsaconnect://reset";
+  const { error } = await anon().auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) return json({ ok: false, code: "send_failed" }, 500);
+
+  return json({ ok: true, email: maskEmail(email) });
+});

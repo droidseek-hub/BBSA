@@ -1,0 +1,5 @@
+# Normalise line endings so Windows, macOS and Linux contributors see clean diffs.
+* text=auto
+*.png binary
+*.jpg binary
+*.jar binary

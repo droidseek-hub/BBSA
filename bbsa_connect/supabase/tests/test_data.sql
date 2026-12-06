@@ -1,0 +1,81 @@
+-- THROWAWAY TEST DATA for tool/e2e_supabase.ps1 on the LOCAL stack only.
+-- Never load this into the live project.
+--
+-- Test logins (password ujian1234):
+--   Member   : BBSA-9001 or 0100009001
+--   Official : BBSA-9099 or 0100009099   (can verify QR cards)
+--   Committee: BBSA-9050 or 0100009050   (admin screens, no role changes)
+--   Admin    : BBSA-9100 or 0100009100   (admin screens + roles)
+
+do $$
+declare
+  u record;
+begin
+  for u in select * from (values
+    ('11111111-1111-1111-1111-111111111111'::uuid, 'ahli.ujian@bbsa.test'),
+    ('99999999-9999-9999-9999-999999999999'::uuid, 'pegawai.ujian@bbsa.test'),
+    ('55555555-5555-5555-5555-555555555555'::uuid, 'ajk.ujian@bbsa.test'),
+    ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'admin.ujian@bbsa.test')
+  ) as t(id, email) loop
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
+      email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, recovery_token, email_change_token_new, email_change)
+    values ('00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
+      u.email, crypt('ujian1234', gen_salt('bf')), now(),
+      '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider,
+      last_sign_in_at, created_at, updated_at)
+    values (gen_random_uuid(), u.id, u.id::text,
+      jsonb_build_object('sub', u.id::text, 'email', u.email), 'email', now(), now(), now());
+  end loop;
+end $$;
+
+insert into public.members (id, user_id, member_no, full_name, short_name, phone, email,
+  gender, category, role, joined_on, expires_on) values
+  ('a0000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111',
+   'BBSA-9001', 'Ahli Ujian', 'Ahli Ujian', '0100009001', 'ahli.ujian@bbsa.test',
+   'L', 'Ahli Biasa', 'member', '2024-01-01', '2026-12-31'),
+  ('a0000000-0000-0000-0000-000000000099', '99999999-9999-9999-9999-999999999999',
+   'BBSA-9099', 'Pegawai Ujian', null, '0100009099', 'pegawai.ujian@bbsa.test',
+   'L', 'Pegawai', 'official', '2024-01-01', '2026-12-31'),
+  ('a0000000-0000-0000-0000-000000000050', '55555555-5555-5555-5555-555555555555',
+   'BBSA-9050', 'AJK Ujian', null, '0100009050', 'ajk.ujian@bbsa.test',
+   'W', 'AJK', 'committee', '2024-01-01', '2027-12-31'),
+  ('a0000000-0000-0000-0000-000000000100', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+   'BBSA-9100', 'Admin Ujian', null, '0100009100', 'admin.ujian@bbsa.test',
+   'L', 'AJK', 'admin', '2024-01-01', '2027-12-31');
+
+insert into public.members (member_no, full_name, phone, gender, expires_on)
+select 'BBSA-91' || lpad(n::text, 2, '0'), 'Pemain Ujian ' || n, '01000091' || lpad(n::text, 2, '0'), g, '2026-12-31'
+from (values (1, 'L'), (2, 'L'), (3, 'L'), (4, 'W'), (5, 'W')) as t(n, g);
+
+insert into public.ranking_adjustments (member_id, points)
+select id, 1000 - (row_number() over (order by member_no))::int * 10
+from public.members where member_no like 'BBSA-91%' or member_no = 'BBSA-9001';
+
+insert into public.payments (member_id, amount, status, provider, provider_ref, covers_until, created_at, paid_at)
+values
+  ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2026', '2026-12-31', '2026-01-01', '2026-01-01'),
+  ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2025', '2025-12-31', '2025-01-01', '2025-01-01'),
+  ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2024', '2024-12-31', '2024-01-01', '2024-01-01');
+
+insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short,
+  format, team_size, capacity, status, results_published, sort) values
+  ('b0000000-0000-0000-0000-000000000001', 'Ujian Beregu', '2026-11-14', '2026-11-15',
+   'Gelanggang Ujian', 'Ujian', 'beregu', 3, 32, 'upcoming', false, 1),
+  ('b0000000-0000-0000-0000-000000000003', 'Ujian Individu', '2026-12-05', '2026-12-06',
+   'Gelanggang Ujian', 'Ujian', 'individu', 1, 64, 'upcoming', false, 2),
+  ('b0000000-0000-0000-0000-000000000004', 'Ujian Selesai', '2026-08-15', '2026-08-16',
+   'Gelanggang Ujian', 'Ujian', 'individu', 1, 64, 'completed', true, 3);
+
+insert into public.tournament_results (tournament_id, position, entry_label) values
+  ('b0000000-0000-0000-0000-000000000004', 1, 'Pemain Ujian 1'),
+  ('b0000000-0000-0000-0000-000000000004', 2, 'Pemain Ujian 2');
+
+insert into public.announcements (title, body, published_on) values
+  ('Pengumuman Ujian', 'Teks ujian.', '2026-09-12');
+insert into public.notifications (title, body, created_at) values
+  ('Notifikasi Ujian', 'Teks ujian.', '2026-09-12 09:00+08');
+insert into public.gallery_albums (title, event_date) values ('Album Ujian', '2026-08-15');
+insert into public.committee_members (name, role, sort) values ('AJK Ujian', 'Presiden', 1);
+insert into public.contacts (kind, label, value, sort) values ('phone', 'Telefon', '+60 00-000 0000', 1);

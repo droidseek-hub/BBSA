@@ -1,0 +1,25 @@
+# Built apps: share them as GitHub Releases, not in git
+*.apk
+*.aab
+*.ipa
+
+# Secrets and local tool state (never commit)
+.env
+.env.*
+!.env.example
+**/supabase/.temp/
+**/supabase/.branches/
+*.jks
+*.keystore
+key.properties
+.claude/
+**/.claude/
+
+# Local copies / unrelated files
+IMG-*.jpg
+*.skill
+
+# Editors / OS
+.vscode/
+.DS_Store
+Thumbs.db

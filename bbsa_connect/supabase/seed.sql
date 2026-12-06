@@ -1,0 +1,6 @@
+-- BBSA Connect starts with no data: no members, tournaments, rankings,
+-- announcements, gallery, committee or contacts. The first member created
+-- gets BBSA-0001. Default fee and points settings come from the migrations.
+--
+-- Automated tests load their own throwaway data from supabase/tests/test_data.sql
+-- (see tool/e2e_supabase.ps1). Never load that file into the live project.
