@@ -5,9 +5,11 @@
 //   POST { action: "approve_application", application_id, category?, expires_on? }
 //   POST { action: "reject_application", application_id, note? }
 //
-// Committee members may create ordinary members; only admins may create
-// officials, committee members or other admins. The sign-in account and the
-// member row are created together; the member number is the next BBSA-xxxx.
+// Permissions (see AGENTS.md): "create" needs members.create, plus
+// positions.assign for any role other than member (admin only by admins);
+// approving or rejecting an application needs applications.review. The
+// sign-in account and the member row are created together; the member
+// number is the next BBSA-xxxx.
 // Approving an application creates the account without a password and emails
 // the applicant a link to set one. Contract: supabase/REGISTRATION_API.md.
 import { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -71,29 +73,37 @@ async function createAccount(db: SupabaseClient, a: NewAccount): Promise<Created
 
 // deno-lint-ignore no-explicit-any
 type Body = Record<string, any>;
-type Me = { id: string; role: string };
+type Me = { id: string; role: string; perms: string[] };
+
+const NEEDS: Record<string, string> = {
+  create: "members.create",
+  approve_application: "applications.review",
+  reject_application: "applications.review",
+};
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const body: Body = await req.json().catch(() => ({}));
   const db = admin();
 
-  const { data: auth } = await asUser(req).auth.getUser();
+  const caller = asUser(req);
+  const { data: auth } = await caller.auth.getUser();
   if (!auth.user) return json({ ok: false, code: "not_authorized" }, 401);
-  const { data: me } = await db.from("members").select("id, role").eq("user_id", auth.user.id).single();
-  if (!me || !["committee", "admin"].includes(me.role)) {
-    return json({ ok: false, code: "not_authorized" }, 403);
-  }
+  const { data: row } = await db.from("members").select("id, role").eq("user_id", auth.user.id).single();
+  const { data: perms } = await caller.rpc("my_perms");
+  const me: Me | null = row ? { ...row, perms: (perms as string[] | null) ?? [] } : null;
+
+  const needed = NEEDS[body.action as string];
+  if (!needed) return json({ ok: false, code: "unknown_action" }, 400);
+  if (!me || !me.perms.includes(needed)) return json({ ok: false, code: "not_authorized" }, 403);
 
   switch (body.action) {
     case "create":
       return create(db, me, body);
     case "approve_application":
       return approve(db, me, body);
-    case "reject_application":
-      return reject(db, me, body);
     default:
-      return json({ ok: false, code: "unknown_action" }, 400);
+      return reject(db, me, body);
   }
 });
 
@@ -104,7 +114,10 @@ async function create(db: SupabaseClient, me: Me, body: Body) {
   const role = ROLES.includes(body.role) ? body.role : "member";
   const password = String(body.password ?? "");
 
-  if (role !== "member" && me.role !== "admin") return json({ ok: false, code: "not_authorized" }, 403);
+  if (role !== "member" && !me.perms.includes("positions.assign")) {
+    return json({ ok: false, code: "not_authorized" }, 403);
+  }
+  if (role === "admin" && me.role !== "admin") return json({ ok: false, code: "not_authorized" }, 403);
   if (!fullName || phone.length < 9 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return json({ ok: false, code: "invalid_input" }, 400);
   }

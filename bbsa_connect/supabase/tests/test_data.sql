@@ -4,7 +4,8 @@
 -- Test logins (password ujian1234):
 --   Member   : BBSA-9001 or 0100009001
 --   Official : BBSA-9099 or 0100009099   (can verify QR cards)
---   Committee: BBSA-9050 or 0100009050   (admin screens, no role changes)
+--   Committee: BBSA-9050 or 0100009050   (Setiausaha: admin screens, no role changes)
+--   Bendahari: BBSA-9060 / Pen. Bendahari: BBSA-9061 / Pemeriksa: BBSA-9070 / AJK: BBSA-9080
 --   Admin    : BBSA-9100 or 0100009100   (admin screens + roles)
 
 do $$
@@ -15,7 +16,11 @@ begin
     ('11111111-1111-1111-1111-111111111111'::uuid, 'ahli.ujian@bbsa.test'),
     ('99999999-9999-9999-9999-999999999999'::uuid, 'pegawai.ujian@bbsa.test'),
     ('55555555-5555-5555-5555-555555555555'::uuid, 'ajk.ujian@bbsa.test'),
-    ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'admin.ujian@bbsa.test')
+    ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'admin.ujian@bbsa.test'),
+    ('66666666-6666-6666-6666-666666666660'::uuid, 'bendahari.ujian@bbsa.test'),
+    ('66666666-6666-6666-6666-666666666661'::uuid, 'pbendahari.ujian@bbsa.test'),
+    ('77777777-7777-7777-7777-777777777770'::uuid, 'pemeriksa.ujian@bbsa.test'),
+    ('88888888-8888-8888-8888-888888888880'::uuid, 'ajkbiasa.ujian@bbsa.test')
   ) as t(id, email) loop
     insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
       email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
@@ -43,7 +48,26 @@ insert into public.members (id, user_id, member_no, full_name, short_name, phone
    'W', 'AJK', 'committee', '2024-01-01', '2027-12-31'),
   ('a0000000-0000-0000-0000-000000000100', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
    'BBSA-9100', 'Admin Ujian', null, '0100009100', 'admin.ujian@bbsa.test',
-   'L', 'AJK', 'admin', '2024-01-01', '2027-12-31');
+   'L', 'AJK', 'admin', '2024-01-01', '2027-12-31'),
+  ('a0000000-0000-0000-0000-000000000060', '66666666-6666-6666-6666-666666666660',
+   'BBSA-9060', 'Bendahari Ujian', null, '0100009060', 'bendahari.ujian@bbsa.test',
+   'W', 'AJK', 'committee', '2024-01-01', '2027-12-31'),
+  ('a0000000-0000-0000-0000-000000000061', '66666666-6666-6666-6666-666666666661',
+   'BBSA-9061', 'Pen Bendahari Ujian', null, '0100009061', 'pbendahari.ujian@bbsa.test',
+   'L', 'AJK', 'committee', '2024-01-01', '2027-12-31'),
+  ('a0000000-0000-0000-0000-000000000070', '77777777-7777-7777-7777-777777777770',
+   'BBSA-9070', 'Pemeriksa Ujian', null, '0100009070', 'pemeriksa.ujian@bbsa.test',
+   'L', 'AJK', 'committee', '2024-01-01', '2027-12-31'),
+  ('a0000000-0000-0000-0000-000000000080', '88888888-8888-8888-8888-888888888880',
+   'BBSA-9080', 'AJK Biasa Ujian', null, '0100009080', 'ajkbiasa.ujian@bbsa.test',
+   'L', 'AJK', 'committee', '2024-01-01', '2027-12-31');
+
+-- Association positions (test accounts).
+update public.members set position = 'setiausaha' where member_no = 'BBSA-9050';
+update public.members set position = 'bendahari' where member_no = 'BBSA-9060';
+update public.members set position = 'penolong_bendahari' where member_no = 'BBSA-9061';
+update public.members set position = 'pemeriksa_kira_kira' where member_no = 'BBSA-9070';
+update public.members set position = 'ajk' where member_no = 'BBSA-9080';
 
 insert into public.members (member_no, full_name, phone, gender, expires_on)
 select 'BBSA-91' || lpad(n::text, 2, '0'), 'Pemain Ujian ' || n, '01000091' || lpad(n::text, 2, '0'), g, '2026-12-31'

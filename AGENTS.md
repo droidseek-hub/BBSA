@@ -20,6 +20,21 @@ used to:
 Users are BBSA members in Bintulu, Sarawak. The UI is in Bahasa Melayu first, with
 English as the second language.
 
+## Owner decisions (2026-12-07)
+
+| Topic | Decision |
+|---|---|
+| Fee | RM50 a year. Membership runs to 31 December, which is the current renewal rule in the DB. |
+| Paying | Cash, or bank transfer with a receipt photo. The Bendahari confirms each payment. No online payment gateway. |
+| New members | The first fee is paid **after** approval. |
+| Gallery | Any approved member can view and download, even with expired fees. Non-members see nothing. |
+| Rankings | Men's and women's tables, showing the top 10 only. Points reset every year. No veteran or junior categories. |
+| Tournaments | Any format: singles, doubles, triples, or a team size the committee sets. Members only. No entry fees in the app. |
+| Meeting minutes and letters | Kept outside the app. |
+| Positions | One position per person. No fixed term in the app. |
+| `official` role | Keep it, for referees and QR checks at events. |
+| Platform | Android only for now. Each release goes to GitHub Releases as `BBSA.apk`. |
+
 ## Positions in the association (from BBSA)
 
 | Position | Duty (as given by BBSA) |
@@ -41,9 +56,9 @@ The owner's own summary:
 - **Setiausaha:** upcoming tournaments, and uploading tournament photos.
 - **AJK:** working committee.
 
-## Permissions: DRAFT, not yet approved by the owner
+## Permissions (approved by the owner 2026-12-07)
 
-Do not build these until the owner confirms them. The table is the current proposal.
+Built in migration `20261208000000`. The app contract is `bbsa_connect/supabase/ROLES_FEES_API.md`. Your account (`role = admin`) is the system administrator, separate from the positions. Bank transfers are approved by the Bendahari or someone senior (Timbalan, Pengerusi).
 
 Legend: **Y** = can, **R** = read only, **–** = no, **A** = only while acting for the
 holder.
@@ -76,6 +91,7 @@ holder.
 - **Gallery.** Albums and photos can be read by everyone, logged out included, and the
   `gallery` storage bucket is public. This does not meet the "members only" requirement.
 - **Applications.** These follow `bbsa_connect/supabase/REGISTRATION_API.md`.
+- From v0.3, positions, permissions, manual fee payments, the members-only gallery, yearly top-10 rankings and the change log follow `bbsa_connect/supabase/ROLES_FEES_API.md`.
 
 ## Who does what
 
