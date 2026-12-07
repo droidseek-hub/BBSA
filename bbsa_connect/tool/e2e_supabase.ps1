@@ -25,8 +25,9 @@ function Invoke-Api($method, $path, $body, $token) {
   } catch {
     $resp = $_.Exception.Response
     if (-not $resp) { throw }
-    $sr = New-Object IO.StreamReader($resp.GetResponseStream())
-    $txt = $sr.ReadToEnd()
+    # PowerShell 5.1 has often read the error body already: it is in ErrorDetails.
+    $txt = $_.ErrorDetails.Message
+    if (-not $txt) { $txt = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd() }
     return @{ code = [int]$resp.StatusCode; data = $(try { $txt | ConvertFrom-Json } catch { $txt }) }
   }
 }
@@ -149,6 +150,18 @@ $r = Invoke-Api POST '/functions/v1/members-admin' $new $adm
 Test-Check 'duplicate phone refused' ($r.code -eq 409) $r.code
 $r = Invoke-Api POST '/functions/v1/login' @{ identifier = '0100008888'; password = 'ujian5678' }
 Test-Check 'new member can log in' ($r.code -eq 200 -and $r.data.access_token) $r.code
+$pos = @{ action = 'create'; full_name = 'Ahli Jawatan Ujian'; phone = '0100008889'; email = 'jawatan.ujian@bbsa.test';
+  gender = 'L'; category = 'Ahli Biasa'; role = 'member'; position = 'bendahari'; password = 'ujian5678' }
+$r = Invoke-Api POST '/functions/v1/members-admin' $pos $ajk
+Test-Check 'setiausaha cannot create with a position' ($r.code -eq 403) $r.code
+$r = Invoke-Api POST '/functions/v1/members-admin' $pos $adm
+Test-Check 'held office refused with holder' ($r.code -eq 409 -and $r.data.code -eq 'position_taken' -and $r.data.holder -eq 'BBSA-9060') ($r.data | ConvertTo-Json -Compress)
+$pos.position = 'raja'
+$r = Invoke-Api POST '/functions/v1/members-admin' $pos $adm
+Test-Check 'unknown position refused on create' ($r.code -eq 400 -and $r.data.code -eq 'bad_position') ($r.data | ConvertTo-Json -Compress)
+$pos.position = 'ajk'
+$r = Invoke-Api POST '/functions/v1/members-admin' $pos $adm
+Test-Check 'admin creates an AJK member' ($r.code -eq 200 -and $r.data.position -eq 'ajk') ($r.data | ConvertTo-Json -Compress)
 
 # --- Admin content writes ---------------------------------------------------
 $r = Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Ujian' } $tok
@@ -269,7 +282,7 @@ Test-Check 'ordinary member has no perms' (@($r.data.perms).Count -eq 0) ($r.dat
 $r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $adm
 Test-Check 'system admin has every perm' (@($r.data.perms).Count -ge 21) (@($r.data.perms).Count)
 $r = Invoke-Api GET '/rest/v1/association_committee?select=name,position&order=sort' $null $null
-Test-Check 'AJK page lists positions publicly' ($r.code -eq 200 -and @($r.data).Count -eq 5 -and $r.data[0].position -eq 'setiausaha') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'AJK page lists positions publicly' ($r.code -eq 200 -and @($r.data).Count -eq 6 -and $r.data[0].position -eq 'setiausaha') ($r.data | ConvertTo-Json -Compress)
 
 $r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'reject_application'; application_id = '00000000-0000-4000-8000-000000000000' } $ajk2
 Test-Check 'AJK cannot review applications (403)' ($r.code -eq 403) $r.code

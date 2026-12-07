@@ -115,6 +115,24 @@ await _sb.rpc('update_member', params: {'p_member_no': no, 'p_fields': {
 
 The edit can't change the email, expiry, role or position. Each has its own flow.
 
+**Create with a position.** members-admin `create` takes an optional `position`, one
+of the 8 keys in 1.2. Omit it or send `null` for an ordinary member.
+
+```dart
+final res = await _sb.functions.invoke('members-admin', body: {
+  'action': 'create', 'full_name': ..., 'phone': ..., 'email': ..., 'gender': 'L',
+  'category': 'Ahli Biasa', 'role': 'member', 'position': 'bendahari',   // or null
+  'expires_on': '2026-12-31', 'password': ...});
+// 200 {ok:true, member_no, full_name, role, position}
+// 403 not_authorized: any position, or any role other than member, needs positions.assign
+// 400 bad_position
+// 409 position_taken {holder: 'BBSA-0005'}: the office is held. Move it on Jawatan with assign_position.
+```
+
+- Permissions come from the position, not the role. Keep `role: 'member'` unless the
+  person needs the system `admin` or the QR-only `official` role.
+- `category` is the membership type (for example Ahli Biasa), not a position.
+
 **Player search.** Use this for result entry, teammates and tournament work. It needs
 `results.enter`, `tournaments.manage` or `members.view`, so AJK can use it.
 

@@ -1,12 +1,14 @@
 // Member accounts for the admin screens (committee and admins only).
 //
 //   POST { action: "create", full_name, phone, email, gender, category,
-//          role, expires_on, password }
+//          role, position?, expires_on, password }
 //   POST { action: "approve_application", application_id, category?, expires_on? }
 //   POST { action: "reject_application", application_id, note? }
 //
 // Permissions (see AGENTS.md): "create" needs members.create, plus
-// positions.assign for any role other than member (admin only by admins);
+// positions.assign for any role other than member or any position (admin
+// only by admins). A position other than ajk that is already held returns
+// 409 position_taken with the holder; move it on the Jawatan screen instead;
 // approving or rejecting an application needs applications.review. The
 // sign-in account and the member row are created together; the member
 // number is the next BBSA-xxxx.
@@ -16,6 +18,10 @@ import { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { admin, anon, asUser, cors, json } from "../_shared/common.ts";
 
 const ROLES = ["member", "official", "committee", "admin"];
+const POSITIONS = [
+  "pengerusi", "timbalan_pengerusi", "setiausaha", "penolong_setiausaha",
+  "bendahari", "penolong_bendahari", "pemeriksa_kira_kira", "ajk",
+];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -26,18 +32,23 @@ type NewAccount = {
   gender: "L" | "W";
   category: string;
   role: string;
+  position?: string | null;
   expires: string | null;
   password?: string; // omitted: the member sets it from the emailed link
 };
 
 type Created =
-  | { ok: true; member: { id: string; member_no: string; full_name: string; role: string } }
-  | { ok: false; code: string; status: number };
+  | { ok: true; member: { id: string; member_no: string; full_name: string; role: string; position: string | null } }
+  | { ok: false; code: string; status: number; holder?: string };
 
 /** Creates the sign-in account and the member row together (or neither). */
 async function createAccount(db: SupabaseClient, a: NewAccount): Promise<Created> {
   const { data: dup } = await db.from("members").select("id").eq("phone", a.phone).maybeSingle();
   if (dup) return { ok: false, code: "phone_taken", status: 409 };
+  if (a.position && a.position !== "ajk") {
+    const { data: held } = await db.from("members").select("member_no").eq("position", a.position).maybeSingle();
+    if (held) return { ok: false, code: "position_taken", status: 409, holder: held.member_no };
+  }
 
   const { data: created, error: authErr } = await db.auth.admin.createUser({
     email: a.email,
@@ -61,11 +72,15 @@ async function createAccount(db: SupabaseClient, a: NewAccount): Promise<Created
     gender: a.gender,
     category: a.category,
     role: a.role,
+    position: a.position ?? null,
     expires_on: a.expires,
-  }).select("id, member_no, full_name, role").single();
+  }).select("id, member_no, full_name, role, position").single();
 
   if (error || !member) {
     await db.auth.admin.deleteUser(created.user.id); // keep account and member in step
+    if (error?.code === "23505" && /single_office/.test(error.message)) {
+      return { ok: false, code: "position_taken", status: 409 };
+    }
     return { ok: false, code: "create_failed", status: 500 };
   }
   return { ok: true, member };
@@ -113,8 +128,10 @@ async function create(db: SupabaseClient, me: Me, body: Body) {
   const email = String(body.email ?? "").trim().toLowerCase();
   const role = ROLES.includes(body.role) ? body.role : "member";
   const password = String(body.password ?? "");
+  const position = body.position == null || body.position === "" ? null : String(body.position);
+  if (position && !POSITIONS.includes(position)) return json({ ok: false, code: "bad_position" }, 400);
 
-  if (role !== "member" && !me.perms.includes("positions.assign")) {
+  if ((role !== "member" || position) && !me.perms.includes("positions.assign")) {
     return json({ ok: false, code: "not_authorized" }, 403);
   }
   if (role === "admin" && me.role !== "admin") return json({ ok: false, code: "not_authorized" }, 403);
@@ -130,10 +147,11 @@ async function create(db: SupabaseClient, me: Me, body: Body) {
     gender: body.gender === "W" ? "W" : "L",
     category: String(body.category ?? "").trim() || "Ahli Biasa",
     role,
+    position,
     expires: DATE.test(String(body.expires_on ?? "")) ? body.expires_on : null,
     password,
   });
-  if (!r.ok) return json({ ok: false, code: r.code }, r.status);
+  if (!r.ok) return json({ ok: false, code: r.code, ...(r.holder ? { holder: r.holder } : {}) }, r.status);
   const { id: _id, ...member } = r.member;
   return json({ ok: true, ...member });
 }
