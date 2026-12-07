@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -289,9 +290,13 @@ class _ApplyScreenState extends State<ApplyScreen> {
   final _ic = TextEditingController();
   final _phone = TextEditingController();
   final _email = TextEditingController();
+  final _statusForm = GlobalKey<FormState>();
   final _ref = TextEditingController();
   String _gender = 'L';
-  bool _busy = false;
+  int _tab = 0;
+  bool _submitting = false;
+  bool _checking = false;
+  bool get _busy => _submitting || _checking;
   String? _reference;
   AppException? _submitError;
   String? _statusError;
@@ -314,157 +319,390 @@ class _ApplyScreenState extends State<ApplyScreen> {
 
   Future<void> _submit() async {
     if (_busy || !_form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
     setState(() {
-      _busy = true;
+      _submitting = true;
       _submitError = null;
     });
     try {
-      final ref = await context.read<Session>().repo.submitApplication(ApplicationInput(
-            fullName: _name.text,
-            icNo: _ic.text,
-            phone: _phone.text,
-            email: _email.text,
-            gender: _gender,
-          ));
+      final ref = await context.read<Session>().repo.submitApplication(
+        ApplicationInput(
+          fullName: _name.text,
+          icNo: _ic.text,
+          phone: _phone.text,
+          email: _email.text,
+          gender: _gender,
+        ),
+      );
       if (mounted) setState(() => _reference = ref);
     } on AppException catch (e) {
       if (mounted) setState(() => _submitError = e);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   Future<void> _check() async {
-    if (_busy || _ref.text.trim().isEmpty) return;
+    if (_busy) return;
+    final valid = _statusForm.currentState!.validate();
     setState(() {
-      _busy = true;
       _statusError = null;
       _checked = null;
+      _checking = valid;
     });
+    if (!valid) return;
+    FocusScope.of(context).unfocus();
     try {
       final s = await context.read<Session>().repo.applicationStatus(_ref.text);
       if (mounted) setState(() => _checked = s);
     } on AppException catch (e) {
       if (mounted) setState(() => _statusError = e.code);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _checking = false);
     }
   }
 
   String _statusText(ApplicationStatus s) => switch (s) {
-        ApplicationStatus.pending => context.t('app_pending'),
-        ApplicationStatus.approved => context.t('app_approved'),
-        ApplicationStatus.rejected => context.t('app_rejected'),
-      };
+    ApplicationStatus.pending => context.t('app_pending'),
+    ApplicationStatus.approved => context.t('app_approved'),
+    ApplicationStatus.rejected => context.t('app_rejected'),
+  };
 
-  @override
-  Widget build(BuildContext context) {
-    String? req(String? v) => (v == null || v.trim().isEmpty) ? context.tr('required') : null;
-    return InnerScaffold(
-      title: context.t('apply_title'),
-      body: _reference != null
-          ? _Submitted(reference: _reference!, status: _statusText(ApplicationStatus.pending))
-          : Form(
-              key: _form,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(19, 8, 19, 32),
+  Widget _applicationForm(BuildContext context) {
+    String? req(String? v) =>
+        (v == null || v.trim().isEmpty) ? context.tr('required') : null;
+    return AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
+      child: Form(
+        key: _form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DarkField(
+              controller: _name,
+              forceErrorText: _fieldError('full_name'),
+              onChanged: (_) => _clearFieldError('full_name'),
+              hint: context.t('f_full_name'),
+              persistentLabel: true,
+              icon: Icons.person_outline,
+              textInputAction: TextInputAction.next,
+              textCapitalization: TextCapitalization.words,
+              autofillHints: const [AutofillHints.name],
+              validator: req,
+            ),
+            const SizedBox(height: 18),
+            DarkField(
+              controller: _ic,
+              forceErrorText: _fieldError('ic_no'),
+              onChanged: (_) => _clearFieldError('ic_no'),
+              hint: context.t('f_ic'),
+              persistentLabel: true,
+              icon: Icons.badge_outlined,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.next,
+              validator: (v) =>
+                  (v ?? '').replaceAll(RegExp(r'\D'), '').length == 12
+                  ? null
+                  : context.tr('invalid_ic'),
+            ),
+            const SizedBox(height: 18),
+            DarkField(
+              controller: _phone,
+              forceErrorText: _fieldError('phone'),
+              onChanged: (_) => _clearFieldError('phone'),
+              hint: context.t('f_phone'),
+              persistentLabel: true,
+              icon: Icons.phone_outlined,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.telephoneNumber],
+              validator: (v) {
+                final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                return d.length >= 9 && d.length <= 12
+                    ? null
+                    : context.tr('invalid_phone');
+              },
+            ),
+            const SizedBox(height: 18),
+            DarkField(
+              controller: _email,
+              forceErrorText: _fieldError('email'),
+              onChanged: (_) => _clearFieldError('email'),
+              hint: context.t('f_email'),
+              persistentLabel: true,
+              icon: Icons.mail_outline,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.email],
+              validator: (v) =>
+                  RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                      .hasMatch((v ?? '').trim())
+                  ? null
+                  : context.tr('invalid_email'),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              context.t('f_gender'),
+              style: roboto(
+                size: 14,
+                weight: FontWeight.w600,
+                color: _fieldError('gender') == null ? C.white : C.red,
+              ),
+            ),
+            const SizedBox(height: 8),
+            PillTabs(
+              labels: [context.t('lelaki'), context.t('wanita')],
+              index: _gender == 'L' ? 0 : 1,
+              height: 46,
+              fontSize: 16,
+              onChanged: (i) => setState(() {
+                _gender = i == 0 ? 'L' : 'W';
+                if (_submitError?.detail == 'gender') _submitError = null;
+              }),
+            ),
+            if (_fieldError('gender') case final error?)
+              Text(error, style: roboto(size: 13, color: C.red)),
+            if (_submitError case AppException(:final code, detail: null)) ...[
+              const SizedBox(height: 14),
+              _ErrorBanner(
+                text: context.t(code),
+                onRetry: _busy ? null : _submit,
+              ),
+            ],
+            const SizedBox(height: 26),
+            RedButton(
+              label: context.t('apply_submit'),
+              onPressed: _submit,
+              loading: _submitting,
+              height: 58,
+              radius: 14,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusLookup(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Form(
+        key: _statusForm,
+        child: DarkField(
+          controller: _ref,
+          hint: context.t('apply_ref'),
+          persistentLabel: true,
+          icon: Icons.tag,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _check(),
+          validator: (value) {
+            final reference = (value ?? '').trim();
+            if (reference.isEmpty) return context.tr('required');
+            final uuid = RegExp(
+              r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+              caseSensitive: false,
+            );
+            return uuid.hasMatch(reference)
+                ? null
+                : context.tr('application_reference_not_found');
+          },
+        ),
+      ),
+      const SizedBox(height: 14),
+      OutlinedButton(
+        onPressed: _busy ? null : _check,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: C.white,
+          side: const BorderSide(color: C.border),
+          minimumSize: const Size.fromHeight(50),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: _checking
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(
+                context.t('check_status'),
+                style: roboto(size: 16, weight: FontWeight.w600),
+              ),
+      ),
+      if (_statusError != null) ...[
+        const SizedBox(height: 12),
+        _ErrorBanner(
+          text: context.tr(_statusError!),
+          onRetry: _busy ? null : _check,
+        ),
+      ],
+      if (_checked case final result?) ...[
+        const SizedBox(height: 12),
+        Semantics(
+          liveRegion: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: C.surface2,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
                 children: [
-                  DarkField(
-                    controller: _name,
-                    hint: context.t('f_full_name'),
-                    icon: Icons.person_outline,
-                    validator: req,
-                    forceErrorText: _fieldError('full_name'),
-                    onChanged: (_) => _clearFieldError('full_name'),
-                  ),
-                  const SizedBox(height: 12),
-                  DarkField(
-                    controller: _ic,
-                    hint: context.t('f_ic'),
-                    icon: Icons.badge_outlined,
-                    keyboardType: TextInputType.number,
-                    forceErrorText: _fieldError('ic_no'),
-                    onChanged: (_) => _clearFieldError('ic_no'),
-                    validator: (v) => (v ?? '').replaceAll(RegExp(r'\D'), '').length == 12 ? null : context.tr('invalid_ic'),
-                  ),
-                  const SizedBox(height: 12),
-                  DarkField(
-                    controller: _phone,
-                    hint: context.t('f_phone'),
-                    icon: Icons.phone_outlined,
-                    keyboardType: TextInputType.phone,
-                    forceErrorText: _fieldError('phone'),
-                    onChanged: (_) => _clearFieldError('phone'),
-                    validator: (v) {
-                      final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
-                      return d.length >= 9 && d.length <= 12 ? null : context.tr('invalid_phone');
+                  Icon(
+                    switch (result.status) {
+                      ApplicationStatus.pending => Icons.hourglass_top_rounded,
+                      ApplicationStatus.approved => Icons.check_circle_outline,
+                      ApplicationStatus.rejected => Icons.info_outline,
+                    },
+                    color: switch (result.status) {
+                      ApplicationStatus.pending => C.amber,
+                      ApplicationStatus.approved => C.green,
+                      ApplicationStatus.rejected => C.red,
                     },
                   ),
-                  const SizedBox(height: 12),
-                  DarkField(
-                    controller: _email,
-                    hint: context.t('f_email'),
-                    icon: Icons.mail_outline,
-                    keyboardType: TextInputType.emailAddress,
-                    forceErrorText: _fieldError('email'),
-                    onChanged: (_) => _clearFieldError('email'),
-                    validator: (v) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch((v ?? '').trim())
-                        ? null
-                        : context.tr('invalid_email'),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(context.t('f_gender'), style: roboto(size: 14, color: _fieldError('gender') == null ? C.grey : C.red)),
-                  const SizedBox(height: 8),
-                  PillTabs(
-                    labels: [context.t('lelaki'), context.t('wanita')],
-                    index: _gender == 'L' ? 0 : 1,
-                    height: 46,
-                    fontSize: 16,
-                    onChanged: (i) => setState(() {
-                      _gender = i == 0 ? 'L' : 'W';
-                      if (_submitError?.detail == 'gender') _submitError = null;
-                    }),
-                  ),
-                  if (_fieldError('gender') case final error?)
-                    Text(error, style: roboto(size: 13, color: C.red)),
-                  if (_submitError case AppException(:final code, detail: null)) ...[
-                    const SizedBox(height: 14),
-                    _ErrorBanner(text: context.t(code), onRetry: _submit),
-                  ],
-                  const SizedBox(height: 26),
-                  RedButton(label: context.t('apply_submit'), onPressed: _submit, loading: _busy, height: 58, radius: 14),
-                  const SizedBox(height: 36),
-                  Text(context.t('check_app'), style: roboto(size: 16, weight: FontWeight.w700)),
-                  const SizedBox(height: 10),
-                  DarkField(controller: _ref, hint: context.t('apply_ref'), icon: Icons.tag),
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                    onPressed: _busy ? null : _check,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: C.white,
-                      side: const BorderSide(color: C.border),
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_statusText(result.status), style: roboto(size: 15)),
+                        if (result.status == ApplicationStatus.approved &&
+                            result.memberNo != null)
+                          SelectableText(context.t('application_member_no', {
+                            'no': result.memberNo!,
+                          })),
+                        if (result.reviewedAt case final reviewedAt?)
+                          Text(context.t('application_reviewed_at', {
+                            'date': fmtDate(context.lang, reviewedAt.toLocal()),
+                          })),
+                        if (result.status == ApplicationStatus.rejected &&
+                            result.reviewNote != null)
+                          Text(result.reviewNote!),
+                      ],
                     ),
-                    child: Text(context.t('check_status'), style: roboto(size: 16, weight: FontWeight.w600)),
                   ),
-                  if (_statusError case final code?) ...[
-                    const SizedBox(height: 12),
-                    Text(context.t(code), style: roboto(size: 15, color: C.red)),
-                  ],
-                  if (_checked case final result?) ...[
-                    const SizedBox(height: 12),
-                    Text(_statusText(result.status), style: roboto(size: 15, color: C.white)),
-                    if (result.status == ApplicationStatus.approved && result.memberNo != null)
-                      SelectableText(context.t('application_member_no', {'no': result.memberNo!})),
-                    if (result.reviewedAt case final reviewedAt?)
-                      Text(context.t('application_reviewed_at', {'date': fmtDate(context.lang, reviewedAt.toLocal())})),
-                    if (result.status == ApplicationStatus.rejected && result.reviewNote != null)
-                      Text(result.reviewNote!),
-                  ],
                 ],
               ),
             ),
+          ),
+        ),
+      ],
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return InnerScaffold(
+      title: context.t('apply_title'),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: _reference != null
+              ? _Submitted(
+                  reference: _reference!,
+                  status: _statusText(ApplicationStatus.pending),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PillTabs(
+                        labels: [
+                          context.t('apply_tab'),
+                          context.t('check_status'),
+                        ],
+                        index: _tab,
+                        height: 50,
+                        fontSize: 15,
+                        onChanged: (index) {
+                          if (_busy || index == _tab) return;
+                          FocusScope.of(context).unfocus();
+                          setState(() => _tab = index);
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      _ApplicationPanel(
+                        icon: _tab == 0
+                            ? Icons.person_outline
+                            : Icons.search_outlined,
+                        title: context.t(
+                          _tab == 0 ? 'apply_details' : 'check_app',
+                        ),
+                        description: context.t(
+                          _tab == 0 ? 'apply_intro' : 'check_app_intro',
+                        ),
+                        child: _tab == 0
+                            ? _applicationForm(context)
+                            : _statusLookup(context),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ApplicationPanel extends StatelessWidget {
+  const _ApplicationPanel({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.child,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: C.surface,
+        border: Border.all(color: C.border),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: C.surface2,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: C.red, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: roboto(size: 19, weight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            description,
+            style: roboto(size: 14, color: C.grey, height: 1.4),
+          ),
+          const SizedBox(height: 22),
+          child,
+        ],
+      ),
     );
   }
 }
@@ -482,30 +720,72 @@ class _Submitted extends StatelessWidget {
         const SizedBox(height: 24),
         const Icon(Icons.check_circle, color: C.green, size: 72),
         const SizedBox(height: 16),
-        Text(context.t('apply_sent'), textAlign: TextAlign.center, style: roboto(size: 22, weight: FontWeight.w700)),
+        Text(
+          context.t('apply_sent'),
+          textAlign: TextAlign.center,
+          style: roboto(size: 22, weight: FontWeight.w700),
+        ),
         const SizedBox(height: 24),
         Container(
           padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(
+            color: C.surface,
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(context.t('apply_ref'), style: roboto(size: 13, color: C.grey)),
+              Text(
+                context.t('apply_ref'),
+                style: roboto(size: 13, color: C.grey),
+              ),
               const SizedBox(height: 4),
-              SelectableText(reference, style: roboto(size: 15, weight: FontWeight.w700)),
+              Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      reference,
+                      style: roboto(size: 15, weight: FontWeight.w700),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.t('copy_apply_ref'),
+                    icon: const Icon(Icons.copy_outlined),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: reference));
+                      if (context.mounted) {
+                        showSnack(context, context.tr('apply_ref_copied'));
+                      }
+                    },
+                  ),
+                ],
+              ),
               const SizedBox(height: 14),
-              Row(children: [
-                const Icon(Icons.hourglass_top_rounded, color: C.amber, size: 20),
-                const SizedBox(width: 8),
-                Expanded(child: Text(status, style: roboto(size: 15))),
-              ]),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.hourglass_top_rounded,
+                    color: C.amber,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(status, style: roboto(size: 15))),
+                ],
+              ),
             ],
           ),
         ),
         const SizedBox(height: 10),
-        Text(context.t('apply_ref_hint'), style: roboto(size: 13, color: C.grey)),
+        Text(
+          context.t('apply_ref_hint'),
+          style: roboto(size: 13, color: C.grey),
+        ),
         const SizedBox(height: 28),
-        RedButton(label: context.t('done'), onPressed: () => context.go('/login'), height: 54),
+        RedButton(
+          label: context.t('done'),
+          onPressed: () => context.go('/login'),
+          height: 54,
+        ),
       ],
     );
   }

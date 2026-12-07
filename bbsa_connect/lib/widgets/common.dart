@@ -258,6 +258,8 @@ class DarkField extends StatelessWidget {
     this.onSubmitted,
     this.autofillHints,
     this.maxLength,
+    this.persistentLabel = false,
+    this.textCapitalization = TextCapitalization.none,
   });
 
   final TextEditingController controller;
@@ -274,6 +276,8 @@ class DarkField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
   final Iterable<String>? autofillHints;
   final int? maxLength;
+  final bool persistentLabel;
+  final TextCapitalization textCapitalization;
 
   @override
   Widget build(BuildContext context) {
@@ -288,11 +292,15 @@ class DarkField extends StatelessWidget {
       onFieldSubmitted: onSubmitted,
       autofillHints: autofillHints,
       maxLength: maxLength,
+      textCapitalization: textCapitalization,
       cursorColor: C.red,
       style: roboto(size: 18, weight: FontWeight.w500),
       decoration: InputDecoration(
         counterText: '',
-        hintText: hint,
+        hintText: persistentLabel ? null : hint,
+        labelText: persistentLabel ? hint : null,
+        floatingLabelBehavior: persistentLabel ? FloatingLabelBehavior.always : null,
+        floatingLabelStyle: persistentLabel ? roboto(size: 16, color: C.white) : null,
         hintStyle: roboto(size: 18, weight: FontWeight.w500, color: C.white),
         filled: true,
         fillColor: C.surface2,

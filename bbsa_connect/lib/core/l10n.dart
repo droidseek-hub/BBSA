@@ -212,6 +212,11 @@ const Map<String, List<String>> _strings = {
   'contact_website': ['Laman Web', 'Website'],
 
   // registration (new member)
+  'apply_tab': ['Mohon', 'Apply'],
+  'apply_details': ['Maklumat Pemohon', 'Applicant Details'],
+  'apply_intro': ['Isi maklumat anda untuk semakan AJK.', 'Enter your details for committee review.'],
+  'check_app_intro': ['Masukkan no. rujukan yang anda terima selepas menghantar permohonan.',
+      'Enter the reference number you received after submitting your application.'],
   'apply_title': ['Daftar Ahli Baharu', 'New Member Registration'],
   'f_full_name': ['Nama Penuh', 'Full Name'],
   'f_ic': ['No. Kad Pengenalan', 'IC Number'],
@@ -219,6 +224,8 @@ const Map<String, List<String>> _strings = {
   'apply_submit': ['Hantar Permohonan', 'Submit Application'],
   'apply_sent': ['Permohonan Dihantar', 'Application Submitted'],
   'apply_ref': ['No. Rujukan', 'Reference No.'],
+  'copy_apply_ref': ['Salin No. Rujukan', 'Copy Reference Number'],
+  'apply_ref_copied': ['No. rujukan disalin.', 'Reference number copied.'],
   'apply_ref_hint': ['Simpan no. rujukan ini untuk menyemak status.', 'Keep this reference number to check your status.'],
   'app_pending': ['Menunggu kelulusan AJK', 'Awaiting committee approval'],
   'app_approved': ['Diluluskan. Semak e-mel anda untuk pautan menetapkan kata laluan.', 'Approved. Check your email for the link to set your password.'],
