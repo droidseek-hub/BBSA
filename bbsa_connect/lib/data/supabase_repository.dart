@@ -92,23 +92,71 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<String> submitApplication(ApplicationInput i) => _guard(() async {
-        final id = _uuid();
-        await _sb.from('applications').insert({
-          'id': id,
-          'full_name': i.fullName,
-          'ic_no': i.icNo,
-          'phone': i.phone,
-          'email': i.email,
-          'gender': i.gender,
-        });
-        return id;
+        final data = await _sb.rpc('submit_application', params: {
+          'p_full_name': i.fullName,
+          'p_ic_no': i.icNo,
+          'p_phone': i.phone,
+          'p_email': i.email,
+          'p_gender': i.gender,
+        }) as Map<String, dynamic>;
+        if (data['ok'] != true) throw AppException(data['code'] as String, data['field'] as String?);
+        return data['reference'] as String;
       });
 
   @override
-  Future<ApplicationStatus> applicationStatus(String reference) => _guard(() async {
-        final rows = await _sb.rpc('application_status', params: {'app_id': reference.trim()}) as List;
-        if (rows.isEmpty) throw const AppException('empty');
-        return ApplicationStatus.values.byName(rows.first['status'] as String);
+  Future<ApplicationStatusResult> applicationStatus(String reference) => _guard(() async {
+        try {
+          final rows = await _sb.rpc('application_status', params: {'app_id': reference.trim()}) as List;
+          if (rows.isEmpty) throw const AppException('application_reference_not_found');
+          final row = rows.first as Map<String, dynamic>;
+          final reviewedAt = row['reviewed_at'] as String?;
+          return ApplicationStatusResult(
+            status: ApplicationStatus.values.byName(row['status'] as String),
+            memberNo: row['member_no'] as String?,
+            reviewedAt: reviewedAt == null ? null : DateTime.parse(reviewedAt),
+            reviewNote: row['review_note'] as String?,
+          );
+        } on PostgrestException catch (e) {
+          if (e.code == '22P02') throw const AppException('application_reference_not_found');
+          rethrow;
+        }
+      });
+
+  @override
+  Future<List<PendingApplication>> pendingApplications() => _guard(() async {
+        final rows = await _sb
+            .from('applications')
+            .select('id, full_name, ic_no, phone, email, gender, category, submitted_at')
+            .eq('status', 'pending')
+            .order('submitted_at', ascending: true);
+        return rows.map(PendingApplication.fromJson).toList();
+      });
+
+  @override
+  Future<ApplicationApproval> approveApplication(String id, {String? category, DateTime? expiresOn}) async {
+    final data = await _reviewApplication({
+      'action': 'approve_application',
+      'application_id': id,
+      if (category != null && category.trim().isNotEmpty) 'category': category.trim(),
+      if (expiresOn != null) 'expires_on': _day(expiresOn),
+    });
+    return ApplicationApproval(memberNo: data['member_no'] as String, emailSent: data['email_sent'] == true);
+  }
+
+  @override
+  Future<void> rejectApplication(String id, {String? note}) async {
+    await _reviewApplication({
+      'action': 'reject_application',
+      'application_id': id,
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    });
+  }
+
+  Future<Map<String, dynamic>> _reviewApplication(Map<String, dynamic> body) => _guard(() async {
+        final res = await _sb.functions.invoke('members-admin', body: body);
+        final data = res.data as Map<String, dynamic>;
+        if (data['ok'] != true) throw AppException((data['code'] as String?) ?? 'error_generic');
+        return data;
       });
 
   @override
@@ -591,8 +639,7 @@ class SupabaseRepository implements Repository {
 String _day(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-/// Random v4 UUID; the application reference doubles as the applicant's
-/// lookup key, so it must not be guessable.
+/// Random v4 UUID for uploaded image paths.
 String _uuid() {
   final rnd = Random.secure();
   final b = List<int>.generate(16, (_) => rnd.nextInt(256));

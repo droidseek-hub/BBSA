@@ -1,0 +1,118 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bbsa_connect/data/models.dart';
+import 'package:bbsa_connect/data/repository.dart';
+import 'package:bbsa_connect/data/supabase_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+void main() {
+  late SupabaseRepository repo;
+  late Object response;
+  late int statusCode;
+  late Uri requestUri;
+  late Map<String, dynamic> body;
+
+  setUp(() async {
+    statusCode = 200;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final client = SupabaseClient('http://127.0.0.1:${server.port}', 'test-key');
+    repo = SupabaseRepository(client);
+    addTearDown(() async {
+      await client.dispose();
+      await server.close(force: true);
+    });
+    server.listen((request) async {
+      requestUri = request.uri;
+      final payload = await utf8.decoder.bind(request).join();
+      body = payload.isEmpty ? {} : jsonDecode(payload) as Map<String, dynamic>;
+      request.response
+        ..statusCode = statusCode
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode(response));
+      await request.response.close();
+    });
+  });
+
+  const input = ApplicationInput(
+    fullName: 'Test Applicant',
+    icNo: '900101-13-5678',
+    phone: '+60 11-2233 4455',
+    email: 'Applicant@example.com',
+    gender: 'W',
+  );
+
+  test('submission uses the RPC and returns the server reference', () async {
+    response = {'ok': true, 'reference': 'server-reference'};
+    expect(await repo.submitApplication(input), 'server-reference');
+    expect(requestUri.path, '/rest/v1/rpc/submit_application');
+    expect(body, {
+      'p_full_name': input.fullName,
+      'p_ic_no': input.icNo,
+      'p_phone': input.phone,
+      'p_email': input.email,
+      'p_gender': input.gender,
+    });
+  });
+
+  test('submission preserves the error code and field', () async {
+    response = {'ok': false, 'code': 'already_member', 'field': 'email'};
+    await expectLater(
+      repo.submitApplication(input),
+      throwsA(isA<AppException>()
+          .having((error) => error.code, 'code', 'already_member')
+          .having((error) => error.detail, 'field', 'email')),
+    );
+  });
+
+  test('status parses member number and review timestamp', () async {
+    response = [
+      {'status': 'approved', 'member_no': 'BBSA-0002', 'reviewed_at': '2026-12-07T12:00:00Z'},
+    ];
+    final result = await repo.applicationStatus(' reference ');
+    expect(body, {'app_id': 'reference'});
+    expect(result.status, ApplicationStatus.approved);
+    expect(result.memberNo, 'BBSA-0002');
+    expect(result.reviewedAt, DateTime.utc(2026, 12, 7, 12));
+  });
+
+  test('invalid and missing references use the same message', () async {
+    final notFound = throwsA(isA<AppException>()
+        .having((error) => error.code, 'code', 'application_reference_not_found'));
+    response = {'code': '22P02', 'message': 'invalid uuid'};
+    statusCode = 400;
+    await expectLater(repo.applicationStatus('invalid'), notFound);
+    response = [];
+    statusCode = 200;
+    await expectLater(repo.applicationStatus('missing'), notFound);
+  });
+
+  test('approval sends optional fields and preserves an email failure', () async {
+    response = {'ok': true, 'member_no': 'BBSA-0002', 'email_sent': false};
+    final result = await repo.approveApplication(
+      'reference',
+      category: ' Ahli Biasa ',
+      expiresOn: DateTime(2027, 12, 31),
+    );
+    expect(requestUri.path, '/functions/v1/members-admin');
+    expect(body, {
+      'action': 'approve_application',
+      'application_id': 'reference',
+      'category': 'Ahli Biasa',
+      'expires_on': '2027-12-31',
+    });
+    expect(result.memberNo, 'BBSA-0002');
+    expect(result.emailSent, isFalse);
+  });
+
+  test('review conflicts preserve the backend code', () async {
+    statusCode = 409;
+    response = {'ok': false, 'code': 'not_pending'};
+    await expectLater(
+      repo.rejectApplication('reference', note: ' '),
+      throwsA(isA<AppException>().having((error) => error.code, 'code', 'not_pending')),
+    );
+    expect(body, {'action': 'reject_application', 'application_id': 'reference'});
+  });
+}

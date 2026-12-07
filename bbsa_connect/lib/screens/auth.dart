@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
@@ -292,8 +293,16 @@ class _ApplyScreenState extends State<ApplyScreen> {
   String _gender = 'L';
   bool _busy = false;
   String? _reference;
-  String? _error;
-  ApplicationStatus? _checked;
+  AppException? _submitError;
+  String? _statusError;
+  ApplicationStatusResult? _checked;
+
+  String? _fieldError(String field) =>
+      _submitError?.detail == field ? context.tr(_submitError!.code) : null;
+
+  void _clearFieldError(String field) {
+    if (_submitError?.detail == field) setState(() => _submitError = null);
+  }
 
   @override
   void dispose() {
@@ -304,39 +313,39 @@ class _ApplyScreenState extends State<ApplyScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
-      _error = null;
+      _submitError = null;
     });
     try {
       final ref = await context.read<Session>().repo.submitApplication(ApplicationInput(
-            fullName: _name.text.trim(),
-            icNo: _ic.text.replaceAll(RegExp(r'\D'), ''),
-            phone: _phone.text.replaceAll(RegExp(r'\D'), ''),
-            email: _email.text.trim(),
+            fullName: _name.text,
+            icNo: _ic.text,
+            phone: _phone.text,
+            email: _email.text,
             gender: _gender,
           ));
-      setState(() => _reference = ref);
+      if (mounted) setState(() => _reference = ref);
     } on AppException catch (e) {
-      setState(() => _error = context.tr(e.code));
+      if (mounted) setState(() => _submitError = e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _check() async {
-    if (_ref.text.trim().isEmpty) return;
+    if (_busy || _ref.text.trim().isEmpty) return;
     setState(() {
       _busy = true;
-      _error = null;
+      _statusError = null;
       _checked = null;
     });
     try {
       final s = await context.read<Session>().repo.applicationStatus(_ref.text);
-      setState(() => _checked = s);
+      if (mounted) setState(() => _checked = s);
     } on AppException catch (e) {
-      setState(() => _error = context.tr(e.code));
+      if (mounted) setState(() => _statusError = e.code);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -360,13 +369,22 @@ class _ApplyScreenState extends State<ApplyScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(19, 8, 19, 32),
                 children: [
-                  DarkField(controller: _name, hint: context.t('f_full_name'), icon: Icons.person_outline, validator: req),
+                  DarkField(
+                    controller: _name,
+                    hint: context.t('f_full_name'),
+                    icon: Icons.person_outline,
+                    validator: req,
+                    forceErrorText: _fieldError('full_name'),
+                    onChanged: (_) => _clearFieldError('full_name'),
+                  ),
                   const SizedBox(height: 12),
                   DarkField(
                     controller: _ic,
                     hint: context.t('f_ic'),
                     icon: Icons.badge_outlined,
                     keyboardType: TextInputType.number,
+                    forceErrorText: _fieldError('ic_no'),
+                    onChanged: (_) => _clearFieldError('ic_no'),
                     validator: (v) => (v ?? '').replaceAll(RegExp(r'\D'), '').length == 12 ? null : context.tr('invalid_ic'),
                   ),
                   const SizedBox(height: 12),
@@ -375,6 +393,8 @@ class _ApplyScreenState extends State<ApplyScreen> {
                     hint: context.t('f_phone'),
                     icon: Icons.phone_outlined,
                     keyboardType: TextInputType.phone,
+                    forceErrorText: _fieldError('phone'),
+                    onChanged: (_) => _clearFieldError('phone'),
                     validator: (v) {
                       final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
                       return d.length >= 9 && d.length <= 12 ? null : context.tr('invalid_phone');
@@ -386,21 +406,31 @@ class _ApplyScreenState extends State<ApplyScreen> {
                     hint: context.t('f_email'),
                     icon: Icons.mail_outline,
                     keyboardType: TextInputType.emailAddress,
+                    forceErrorText: _fieldError('email'),
+                    onChanged: (_) => _clearFieldError('email'),
                     validator: (v) => RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch((v ?? '').trim())
                         ? null
                         : context.tr('invalid_email'),
                   ),
                   const SizedBox(height: 18),
-                  Text(context.t('f_gender'), style: roboto(size: 14, color: C.grey)),
+                  Text(context.t('f_gender'), style: roboto(size: 14, color: _fieldError('gender') == null ? C.grey : C.red)),
                   const SizedBox(height: 8),
                   PillTabs(
                     labels: [context.t('lelaki'), context.t('wanita')],
                     index: _gender == 'L' ? 0 : 1,
                     height: 46,
                     fontSize: 16,
-                    onChanged: (i) => setState(() => _gender = i == 0 ? 'L' : 'W'),
+                    onChanged: (i) => setState(() {
+                      _gender = i == 0 ? 'L' : 'W';
+                      if (_submitError?.detail == 'gender') _submitError = null;
+                    }),
                   ),
-                  if (_error != null) ...[const SizedBox(height: 14), _ErrorBanner(text: _error!, onRetry: _submit)],
+                  if (_fieldError('gender') case final error?)
+                    Text(error, style: roboto(size: 13, color: C.red)),
+                  if (_submitError case AppException(:final code, detail: null)) ...[
+                    const SizedBox(height: 14),
+                    _ErrorBanner(text: context.t(code), onRetry: _submit),
+                  ],
                   const SizedBox(height: 26),
                   RedButton(label: context.t('apply_submit'), onPressed: _submit, loading: _busy, height: 58, radius: 14),
                   const SizedBox(height: 36),
@@ -418,9 +448,19 @@ class _ApplyScreenState extends State<ApplyScreen> {
                     ),
                     child: Text(context.t('check_status'), style: roboto(size: 16, weight: FontWeight.w600)),
                   ),
-                  if (_checked != null) ...[
+                  if (_statusError case final code?) ...[
                     const SizedBox(height: 12),
-                    Text(_statusText(_checked!), style: roboto(size: 15, color: C.white)),
+                    Text(context.t(code), style: roboto(size: 15, color: C.red)),
+                  ],
+                  if (_checked case final result?) ...[
+                    const SizedBox(height: 12),
+                    Text(_statusText(result.status), style: roboto(size: 15, color: C.white)),
+                    if (result.status == ApplicationStatus.approved && result.memberNo != null)
+                      SelectableText(context.t('application_member_no', {'no': result.memberNo!})),
+                    if (result.reviewedAt case final reviewedAt?)
+                      Text(context.t('application_reviewed_at', {'date': fmtDate(context.lang, reviewedAt.toLocal())})),
+                    if (result.status == ApplicationStatus.rejected && result.reviewNote != null)
+                      Text(result.reviewNote!),
                   ],
                 ],
               ),

@@ -252,6 +252,8 @@ class DarkField extends StatelessWidget {
     this.keyboardType,
     this.height = 60,
     this.validator,
+    this.forceErrorText,
+    this.onChanged,
     this.textInputAction,
     this.onSubmitted,
     this.autofillHints,
@@ -266,6 +268,8 @@ class DarkField extends StatelessWidget {
   final TextInputType? keyboardType;
   final double height;
   final FormFieldValidator<String>? validator;
+  final String? forceErrorText;
+  final ValueChanged<String>? onChanged;
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onSubmitted;
   final Iterable<String>? autofillHints;
@@ -278,6 +282,8 @@ class DarkField extends StatelessWidget {
       obscureText: obscure,
       keyboardType: keyboardType,
       validator: validator,
+      forceErrorText: forceErrorText,
+      onChanged: onChanged,
       textInputAction: textInputAction,
       onFieldSubmitted: onSubmitted,
       autofillHints: autofillHints,
@@ -306,6 +312,7 @@ class DarkField extends StatelessWidget {
           borderSide: const BorderSide(color: C.red, width: 1.2),
         ),
         errorStyle: roboto(size: 12.5, color: const Color(0xFFFF6B6B)),
+        errorMaxLines: 4,
       ),
     );
   }

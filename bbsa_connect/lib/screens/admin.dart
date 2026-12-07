@@ -58,7 +58,7 @@ Future<bool> _confirm(BuildContext context, String title, String body) async {
 // ------------------------------------------------------------------ widgets
 
 class _Field extends StatelessWidget {
-  const _Field(this.controller, this.label, {this.keyboard, this.lines = 1, this.required = false, this.hint});
+  const _Field(this.controller, this.label, {this.keyboard, this.lines = 1, this.required = false, this.hint, this.maxLength});
 
   final TextEditingController controller;
   final String label;
@@ -66,6 +66,7 @@ class _Field extends StatelessWidget {
   final int lines;
   final bool required;
   final String? hint;
+  final int? maxLength;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +76,7 @@ class _Field extends StatelessWidget {
         controller: controller,
         keyboardType: keyboard,
         maxLines: lines,
+        maxLength: maxLength,
         minLines: 1,
         cursorColor: C.red,
         style: roboto(size: 16, weight: FontWeight.w500),
@@ -268,6 +270,12 @@ class AdminHomeScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           _Tile(
+            icon: Icons.assignment_outlined,
+            title: context.t('admin_applications'),
+            subtitle: context.t('admin_applications_sub'),
+            onTap: () => context.push('/admin/permohonan'),
+          ),
+          _Tile(
             icon: Icons.emoji_events,
             title: context.t('admin_tournaments'),
             subtitle: context.t('admin_tournaments_sub'),
@@ -285,6 +293,168 @@ class AdminHomeScreen extends StatelessWidget {
             subtitle: context.t('admin_people_sub'),
             onTap: () => context.push('/admin/ahli'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class AdminApplicationsScreen extends StatelessWidget {
+  const AdminApplicationsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = _repo(context);
+    return InnerScaffold(
+      title: context.t('admin_applications'),
+      body: AsyncView<List<PendingApplication>>(
+        load: repo.pendingApplications,
+        builder: (context, applications, reload) => RefreshIndicator(
+          onRefresh: () async => reload(),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (applications.isEmpty)
+                MessageView(icon: Icons.inbox_outlined, text: context.t('no_pending_applications')),
+              for (final application in applications)
+                _Tile(
+                  icon: Icons.assignment_ind_outlined,
+                  title: application.fullName,
+                  subtitle: fmtDate(context.lang, application.submittedAt.toLocal()),
+                  onTap: () async {
+                    final message = await showDialog<String>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (_) => _ApplicationReview(application: application, repo: repo),
+                    );
+                    if (!context.mounted || message == null) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(message), duration: const Duration(seconds: 10)),
+                    );
+                    reload();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ApplicationReview extends StatefulWidget {
+  const _ApplicationReview({required this.application, required this.repo});
+
+  final PendingApplication application;
+  final Repository repo;
+
+  @override
+  State<_ApplicationReview> createState() => _ApplicationReviewState();
+}
+
+class _ApplicationReviewState extends State<_ApplicationReview> {
+  final _category = TextEditingController();
+  final _note = TextEditingController();
+  DateTime? _expiresOn;
+  bool? _approve;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _category.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final String message;
+      if (_approve == true) {
+        final approval = await widget.repo.approveApplication(
+          widget.application.id,
+          category: _category.text,
+          expiresOn: _expiresOn,
+        );
+        if (!mounted) return;
+        message = context.tr(
+          approval.emailSent ? 'application_approved_notice' : 'application_email_warning',
+          {'no': approval.memberNo},
+        );
+      } else {
+        await widget.repo.rejectApplication(widget.application.id, note: _note.text);
+        if (!mounted) return;
+        message = context.tr('application_rejected_notice');
+      }
+      Navigator.pop(context, message);
+    } on AppException catch (e) {
+      if (!mounted) return;
+      final message = _err(context, e);
+      if (e.code == 'not_pending' || e.code == 'not_found') {
+        Navigator.pop(context, message);
+      } else {
+        setState(() => _error = message);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final application = widget.application;
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(application.fullName),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${context.t('f_ic')} • ${application.icNo}'),
+            Text(application.phone),
+            Text(application.email),
+            Text(context.t(application.gender == 'L' ? 'lelaki' : 'wanita')),
+            Text(application.category),
+            if (_approve != null) const SizedBox(height: 16),
+            if (_approve == true) ...[
+              _Field(_category, context.t('application_category_optional'), hint: application.category),
+              _DateTile(
+                label: context.t('application_expiry_optional'),
+                value: _expiresOn,
+                optional: true,
+                onChanged: (date) {
+                  if (mounted) setState(() => _expiresOn = date);
+                },
+              ),
+            ],
+            if (_approve == false)
+              _Field(_note, context.t('application_note_optional'), lines: 4, maxLength: 500),
+            if (_error case final error?) Text(error, style: roboto(size: 14, color: C.red)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context),
+            child: Text(context.t('cancel')),
+          ),
+          if (_approve == null) ...[
+            TextButton(onPressed: () => setState(() => _approve = false), child: Text(context.t('application_reject'))),
+            FilledButton(onPressed: () => setState(() => _approve = true), child: Text(context.t('application_approve'))),
+          ] else
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(context.t(
+                _busy ? 'application_saving' : (_approve! ? 'application_approve' : 'application_reject'),
+              )),
+            ),
         ],
       ),
     );

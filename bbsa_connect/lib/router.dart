@@ -70,6 +70,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       GoRoute(path: '/imbas', builder: (_, _) => const ScanScreen()),
       // Admin (committee / admin roles).
       GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
+      GoRoute(path: '/admin/permohonan', builder: (_, _) => const AdminApplicationsScreen()),
       GoRoute(path: '/admin/kejohanan', builder: (_, _) => const AdminTournamentsScreen()),
       GoRoute(path: '/admin/kejohanan/baru', builder: (_, _) => const TournamentEditorScreen()),
       GoRoute(

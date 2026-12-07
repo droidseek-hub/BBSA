@@ -6,7 +6,7 @@ import 'models.dart';
 class AppException implements Exception {
   const AppException(this.code, [this.detail]);
   final String code; // e.g. login_failed, not_verified, error_network
-  final String? detail; // e.g. the member number that was not found
+  final String? detail; // e.g. a field name or a member number
   @override
   String toString() => 'AppException($code)';
 }
@@ -19,7 +19,7 @@ abstract class Repository {
   Future<void> signOut();
   Future<Member> currentMember();
   Future<String> submitApplication(ApplicationInput input); // returns reference id
-  Future<ApplicationStatus> applicationStatus(String reference);
+  Future<ApplicationStatusResult> applicationStatus(String reference);
   Future<String> requestPasswordReset(String identifier, String phoneLast4); // masked email
   Future<void> updatePassword(String newPassword);
   Stream<void> get passwordRecovery;
@@ -56,6 +56,9 @@ abstract class Repository {
   Future<VerifiedMember?> verifyMember(String memberNo);
 
   // admin (committee / admin roles; the database refuses everyone else)
+  Future<List<PendingApplication>> pendingApplications();
+  Future<ApplicationApproval> approveApplication(String id, {String? category, DateTime? expiresOn});
+  Future<void> rejectApplication(String id, {String? note});
   Future<List<Tournament>> adminTournaments({required bool completed});
   /// Inserts when [id] is null. [fields] are tournaments columns. Returns the id.
   Future<String> saveTournament(String? id, Map<String, dynamic> fields);

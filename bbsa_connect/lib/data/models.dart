@@ -368,6 +368,42 @@ class ApplicationInput {
 
 enum ApplicationStatus { pending, approved, rejected }
 
+class ApplicationStatusResult {
+  const ApplicationStatusResult({
+    required this.status,
+    this.memberNo,
+    this.reviewedAt,
+    this.reviewNote,
+  });
+
+  final ApplicationStatus status;
+  final String? memberNo;
+  final DateTime? reviewedAt;
+  final String? reviewNote;
+}
+
+class PendingApplication {
+  PendingApplication.fromJson(Map<String, dynamic> row)
+      : id = row['id'] as String,
+        fullName = row['full_name'] as String,
+        icNo = row['ic_no'] as String,
+        phone = row['phone'] as String,
+        email = row['email'] as String,
+        gender = row['gender'] as String,
+        category = row['category'] as String,
+        submittedAt = DateTime.parse(row['submitted_at'] as String);
+
+  final String id, fullName, icNo, phone, email, gender, category;
+  final DateTime submittedAt;
+}
+
+class ApplicationApproval {
+  const ApplicationApproval({required this.memberNo, required this.emailSent});
+
+  final String memberNo;
+  final bool emailSent;
+}
+
 class VerifiedMember {
   const VerifiedMember({
     required this.memberNo,
