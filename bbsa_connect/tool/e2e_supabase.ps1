@@ -305,6 +305,34 @@ Test-Check 'edit refuses a taken phone' ($r.data.code -eq 'phone_taken') ($r.dat
 $r = Invoke-Api POST '/rest/v1/rpc/update_member' @{ p_member_no = 'BBSA-9101'; p_fields = @{ short_name = 'X' } } $tok
 Test-Check 'member cannot edit others' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 
+$r = Invoke-Api POST '/rest/v1/rpc/search_members' @{ p_query = 'Pemain Ujian' } $ajk2
+Test-Check 'AJK searches players for results' ($r.code -eq 200 -and @($r.data).Count -ge 5 -and -not $r.data[0].phone) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/search_members' @{ p_query = 'Pemain' } $tok
+Test-Check 'member cannot search members' ($r.code -ge 400) $r.code
+
+# save_results: one transaction, players by member number
+$tA = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.AJK%20Event&limit=1' $null $ajk2).data)[0].id
+$rows = @(@{ position = 1; entry_label = 'Pemain Satu'; member_nos = @('bbsa-9101') },
+          @{ position = 2; entry_label = 'Pemain Dua'; member_nos = @('BBSA-9102') })
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $rows } $ajk2
+Test-Check 'AJK saves results by member number' ($r.data.ok -eq $true -and $r.data.saved -eq 2) ($r.data | ConvertTo-Json -Compress)
+$bad = @(@{ position = 1; entry_label = 'Baru'; member_nos = @('BBSA-0000') })
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $bad } $ajk2
+$n = @((Invoke-Api GET "/rest/v1/tournament_results?select=id,member_ids&tournament_id=eq.$tA" $null $ajk2).data)
+Test-Check 'unknown player writes nothing' ($r.data.code -eq 'member_not_found' -and $n.Count -eq 2 -and @($n[0].member_ids).Count -eq 1) "$($r.data | ConvertTo-Json -Compress) rows $($n.Count)"
+$dup = @(@{ position = 1; entry_label = 'A' }, @{ position = 1; entry_label = 'a' })
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $dup } $ajk2
+Test-Check 'duplicate result refused' ($r.data.code -eq 'duplicate_result') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $rows; p_publish = $true } $ajk2
+Test-Check 'AJK cannot publish via save_results' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $t4; p_rows = $rows } $ajk2
+Test-Check 'AJK cannot replace published results' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = @($rows[0]); p_publish = $true } $ajk
+$st = (Invoke-Api GET "/rest/v1/tournaments?select=status,results_published&id=eq.$tA" $null $ajk).data[0]
+Test-Check 'setiausaha saves and publishes' ($r.data.ok -eq $true -and $r.data.saved -eq 1 -and $st.results_published -eq $true -and $st.status -eq 'completed') "$($r.data | ConvertTo-Json -Compress) $($st | ConvertTo-Json -Compress)"
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = @(); p_publish = $false } $ajk
+Test-Check 'setiausaha clears and unpublishes' ($r.data.ok -eq $true -and $r.data.saved -eq 0 -and $r.data.published -eq $false) ($r.data | ConvertTo-Json -Compress)
+
 # --- Fee payments (receipt + Bendahari review) ------------------------------
 $uid = '11111111-1111-1111-1111-111111111111'
 $exp0 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on

@@ -115,6 +115,18 @@ await _sb.rpc('update_member', params: {'p_member_no': no, 'p_fields': {
 
 The edit can't change the email, expiry, role or position. Each has its own flow.
 
+**Player search.** Use this for result entry, teammates and tournament work. It needs
+`results.enter`, `tournaments.manage` or `members.view`, so AJK can use it.
+
+```dart
+final rows = await _sb.rpc('search_members', params: {'p_query': 'ali', 'p_limit': 20}) as List;
+// [{member_id, member_no, full_name, short_name, gender, status:'aktif'|'tamat'|'tidak_aktif'}]
+// fewer than 2 characters -> []; raises 42501 without one of those perms
+```
+
+It matches the member number or the name, and an exact member number comes first. It
+returns no phone, email or IC.
+
 ---
 
 ## 2. Membership fees (RM50 a year, valid to 31 December)
@@ -269,6 +281,58 @@ final seasons = await _sb.rpc('ranking_seasons') as List; // [{season: 2026}, ..
   else gets an error from the database.
 - `player_rankings` (view) now also has `season`, `member_no` and `photo_url`. Prefer
   `top_rankings`.
+
+### 4.1 Saving results: `save_results` (use this, not table writes)
+
+This replaces a tournament's whole result list in one transaction. Players are given by
+member number and resolved on the server, so AJK can link them without reading the
+members table.
+
+```dart
+final res = await _sb.rpc('save_results', params: {
+  'p_tournament_id': id,
+  'p_rows': [
+    {'position': 1, 'entry_label': 'Ali / Abu',
+     'member_nos': ['BBSA-0001', 'BBSA-0002'],   // case and spaces ignored
+     'member_ids': []},                          // optional: links already stored
+  ],
+  'p_publish': null,   // null = leave as is, true = publish (+ completed), false = unpublish
+}) as Map;
+// {ok: true, saved: 1, published: false}
+// {ok: false, code: 'member_not_found', member_no: 'BBSA-0000'}  nothing written
+```
+
+| Code | Meaning |
+|---|---|
+| `not_authorized` | No `results.enter`. Or the tournament is published, or `p_publish` is set, without `results.publish`. |
+| `not_found` | No such tournament. |
+| `bad_rows` | `p_rows` is not a list. |
+| `bad_position` | The position is not 1 to 64. |
+| `label_required` | The entry label is empty. |
+| `duplicate_result` | The same position and label appear twice (labels compared without case). |
+| `member_not_found` | A member number does not exist. |
+
+- An empty list clears the results.
+- Use `search_members` (section 1.4) for the player picker.
+
+### 4.2 Tournament lists: filter by date
+
+No new endpoint. Both the upcoming and the finished list filter on the existing
+`starts_on` and `ends_on` columns (`date`, `YYYY-MM-DD`). A tournament matches a range
+when its days overlap it:
+
+```dart
+var q = _sb.from('tournaments').select().eq('status', completed ? 'completed' : 'upcoming');
+if (from != null) q = q.gte('ends_on', _day(from));   // ends on or after the range start
+if (to != null)   q = q.lte('starts_on', _day(to));   // starts on or before the range end
+final rows = await q.order('starts_on', ascending: !completed);
+```
+
+- Either end may be open (`from` only, `to` only, or neither for all).
+- Suggested UI: chips **Semua**, **Bulan ini**, **Tahun ini**, and **Pilih tarikh**
+  (Flutter's `showDateRangePicker`). Show the active range with a clear button.
+- The filter is per tab. Upcoming keeps the nearest first; finished keeps the latest
+  first.
 
 ---
 
