@@ -10,6 +10,7 @@ import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
 import 'payment_form.dart';
+import 'payment_info_editor.dart';
 
 typedef _Save = Future<String?> Function(Map<String, String> values);
 
@@ -588,6 +589,27 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
                 TextButton(
                   onPressed: () => _fee(repo),
                   child: Text(context.t('annual_fee')),
+                ),
+              if (session.allows('fees.settings'))
+                TextButton(
+                  onPressed: () async {
+                    final cleanedUp = await showModalBottomSheet<bool>(
+                      context: context,
+                      isScrollControlled: true,
+                      isDismissible: false,
+                      enableDrag: false,
+                      builder: (_) => PaymentInfoEditor(
+                        repo: repo,
+                        canViewMembers: session.allows('members.view'),
+                      ),
+                    );
+                    if (cleanedUp != null && context.mounted) {
+                      showSnack(context, context.t(cleanedUp
+                        ? 'payment_info_saved'
+                        : 'payment_qr_cleanup_failed'));
+                    }
+                  },
+                  child: Text(context.t('payment_info')),
                 ),
             ],
           ),

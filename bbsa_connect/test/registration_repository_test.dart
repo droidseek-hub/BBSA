@@ -12,6 +12,7 @@ void main() {
   late Object response;
   late int statusCode;
   late Uri requestUri;
+  late String method;
   late Map<String, dynamic> body;
 
   setUp(() async {
@@ -28,6 +29,7 @@ void main() {
     });
     server.listen((request) async {
       requestUri = request.uri;
+      method = request.method;
       final payload = await utf8.decoder.bind(request).join();
       body = payload.isEmpty
           ? {}
@@ -122,6 +124,48 @@ void main() {
       ),
     );
   });
+
+  test(
+    'payment details read the singleton and update editable fields',
+    () async {
+      response = {
+        'bank_name': 'Test Bank',
+        'account_name': 'Test Association',
+        'account_no': '000-000',
+        'qr_path': 'test-qr.png',
+        'instructions': 'Test instructions',
+        'updated_at': '2026-12-07T12:00:00.123456Z',
+        'updated_by': 'test-member',
+      };
+      final info = await repo.paymentInfo();
+      expect(method, 'GET');
+      expect(requestUri.path, '/rest/v1/payment_info');
+      expect(requestUri.queryParameters['id'], 'eq.1');
+      expect(info.bankName, 'Test Bank');
+      expect(info.accountName, 'Test Association');
+      expect(info.accountNo, '000-000');
+      expect(info.qrPath, 'test-qr.png');
+      expect(info.instructions, 'Test instructions');
+      expect(info.updatedAt, DateTime.parse('2026-12-07T12:00:00.123456Z'));
+      expect(info.updatedBy, 'test-member');
+
+      response = {'id': 1};
+      expect(await repo.updatePaymentInfo(info), isTrue);
+      expect(method, 'PATCH');
+      expect(requestUri.path, '/rest/v1/payment_info');
+      expect(requestUri.queryParameters['id'], 'eq.1');
+      expect(
+        requestUri.queryParameters['updated_at'],
+        'eq.2026-12-07T12:00:00.123456Z',
+      );
+      expect(body, {
+        'bank_name': 'Test Bank',
+        'account_name': 'Test Association',
+        'account_no': '000-000',
+        'instructions': 'Test instructions',
+      });
+    },
+  );
 
   test('fee submission sends the receipt path and optional note', () async {
     response = {'ok': true, 'status': 'pending'};

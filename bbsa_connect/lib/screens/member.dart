@@ -363,7 +363,15 @@ class _FeesScreenState extends State<FeesScreen> {
                     MemberStatus.aktif => 'aktif',
                     MemberStatus.tamat => 'tamat',
                     MemberStatus.tidakAktif => 'tidak_aktif',
-                  }), style: roboto(size: 28, weight: FontWeight.w700)),
+                  }), style: roboto(
+                    size: 28,
+                    weight: FontWeight.w700,
+                    color: switch (member.status) {
+                      MemberStatus.aktif => const Color(0xFF17652F),
+                      MemberStatus.tamat => const Color(0xFFB51D26),
+                      MemberStatus.tidakAktif => C.ink,
+                    },
+                  )),
                   if (member.expiresOn case final expiry?)
                     Text("${context.t('sah_sehingga')} ${fmtDate(context.lang, expiry)}"),
                   Text(context.t('annual_fee_instruction', {'amount': fmtMoney(fee)})),
@@ -379,9 +387,17 @@ class _FeesScreenState extends State<FeesScreen> {
                           isScrollControlled: true,
                           isDismissible: false,
                           enableDrag: false,
-                          builder: (_) => PaymentForm(repo: session.repo),
+                          builder: (_) => PaymentForm(
+                            repo: session.repo,
+                            amount: fee,
+                            memberNo: member.memberNo,
+                            expiresOn: member.expiresOn,
+                          ),
                         );
-                        if (result != null && mounted) setState(() => _version++);
+                        if (result != null && mounted) {
+                          setState(() => _version++);
+                          showSnack(this.context, this.context.t('receipt_submitted'));
+                        }
                       },
                     ),
                 ]),
@@ -415,7 +431,10 @@ class _Panel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(15)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: C.ink),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+        ),
       );
 }
 

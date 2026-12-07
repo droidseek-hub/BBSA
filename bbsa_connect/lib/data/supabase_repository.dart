@@ -269,6 +269,71 @@ class SupabaseRepository implements Repository {
       });
 
   @override
+  Future<PaymentInfo> paymentInfo() => _guard(() async {
+    final row = await _sb.from('payment_info')
+        .select('bank_name, account_name, account_no, qr_path, instructions, updated_at, updated_by')
+        .eq('id', 1).single();
+    return PaymentInfo.fromJson(row);
+  });
+
+  @override
+  Future<String?> paymentInfoEditorName(String memberId) => _guard(() async {
+    final row = await _sb.from('members').select('full_name')
+        .eq('id', memberId).maybeSingle();
+    return row?['full_name'] as String?;
+  });
+
+  @override
+  Future<String> paymentQrUrl(String path) => _guard(
+    () => _sb.storage.from('payment_qr').createSignedUrl(path, 600),
+  );
+
+  @override
+  Future<Uint8List> downloadPaymentQr(String path) => _guard(
+    () => _sb.storage.from('payment_qr').download(path),
+  );
+
+  /// Returns whether any superseded QR was removed successfully.
+  @override
+  Future<bool> updatePaymentInfo(PaymentInfo info, {Uint8List? qrPng}) => _guard(() async {
+    final bucket = _sb.storage.from('payment_qr');
+    final oldPath = info.qrPath;
+    String? newPath;
+    if (qrPng != null) {
+      if (qrPng.length > 2 * 1024 * 1024) {
+        throw const AppException('payment_qr_too_large');
+      }
+      newPath = 'duitnow_${_uuid()}.png';
+      await bucket.uploadBinary(newPath, qrPng,
+        fileOptions: const FileOptions(contentType: 'image/png'));
+    }
+
+    var update = _sb.from('payment_info').update({
+      'bank_name': info.bankName,
+      'account_name': info.accountName,
+      'account_no': info.accountNo,
+      'instructions': info.instructions,
+      'qr_path': ?newPath,
+    }).eq('id', 1);
+    if (info.updatedAt case final updatedAt?) {
+      update = update.eq('updated_at', updatedAt.toUtc().toIso8601String());
+    }
+    final saved = await update.select('id').maybeSingle();
+    if (saved == null) {
+      if (newPath != null) await bucket.remove([newPath]);
+      throw const AppException('payment_info_changed');
+    }
+    if (newPath != null && oldPath != null) {
+      try {
+        await bucket.remove([oldPath]);
+      } on StorageException {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  @override
   Future<List<Payment>> payments() => _guard(() async {
         final me = _me ?? await currentMember();
         final rows = await _sb

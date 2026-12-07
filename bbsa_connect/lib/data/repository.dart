@@ -38,6 +38,11 @@ abstract class Repository {
 
   // fees
   Future<double> annualFee();
+  Future<PaymentInfo> paymentInfo();
+  Future<bool> updatePaymentInfo(PaymentInfo info, {Uint8List? qrPng});
+  Future<String> paymentQrUrl(String path);
+  Future<Uint8List> downloadPaymentQr(String path);
+  Future<String?> paymentInfoEditorName(String memberId);
   Future<List<Payment>> payments();
   Future<String> uploadReceipt(Uint8List bytes, String extension);
   Future<void> submitFeePayment(String path, String? note);

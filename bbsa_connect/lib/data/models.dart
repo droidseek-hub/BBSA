@@ -20,6 +20,38 @@ DateTime renewalUntil(DateTime? currentExpiry, {DateTime? today}) {
 
 DateTime? _date(Object? v) => v == null ? null : DateTime.parse(v as String);
 
+class PaymentInfo {
+  const PaymentInfo({
+    this.bankName = '',
+    this.accountName = '',
+    this.accountNo = '',
+    this.qrPath,
+    this.instructions = '',
+    this.updatedAt,
+    this.updatedBy,
+  });
+
+  factory PaymentInfo.fromJson(Map<String, dynamic> row) => PaymentInfo(
+    bankName: row['bank_name'] as String,
+    accountName: row['account_name'] as String,
+    accountNo: row['account_no'] as String,
+    qrPath: row['qr_path'] as String?,
+    instructions: row['instructions'] as String,
+    updatedAt: DateTime.tryParse(row['updated_at'] as String? ?? ''),
+    updatedBy: row['updated_by'] as String?,
+  );
+
+  final String bankName;
+  final String accountName;
+  final String accountNo;
+  final String? qrPath;
+  final String instructions;
+  final DateTime? updatedAt;
+  final String? updatedBy;
+
+  bool get hasAccount => accountNo.trim().isNotEmpty;
+}
+
 class MemberAccess {
   const MemberAccess({this.perms = const {}, this.position, this.actingAs});
 

@@ -210,7 +210,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   final route = switch (n.linkType) {
                     'tournament' => '/events/${n.linkId}',
                     'announcement' => '/pengumuman/${n.linkId}',
-                    'payment' => '/yuran',
+                    'payment' => context.read<Session>().allows('payments.confirm')
+                        ? '/admin/kewangan'
+                        : '/yuran',
                     'gallery' => '/galeri',
                     _ => null,
                   };

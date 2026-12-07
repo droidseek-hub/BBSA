@@ -11,25 +11,27 @@ import 'package:image/image.dart' as image;
 import '../core/l10n.dart';
 import 'common.dart';
 
-/// Returns JPEG bytes, the original bytes when skipped, or null on cancel.
+/// Returns cropped bytes, the original bytes when skipped, or null on cancel.
 Future<Uint8List?> cropPhoto(
   BuildContext context,
   Uint8List bytes, {
   bool profile = false,
+  bool lossless = false,
 }) {
   return Navigator.of(context).push<Uint8List>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => _PhotoCropScreen(bytes: bytes, profile: profile),
+      builder: (_) => _PhotoCropScreen(bytes: bytes, profile: profile, lossless: lossless),
     ),
   );
 }
 
 class _PhotoCropScreen extends StatefulWidget {
-  const _PhotoCropScreen({required this.bytes, required this.profile});
+  const _PhotoCropScreen({required this.bytes, required this.profile, required this.lossless});
 
   final Uint8List bytes;
   final bool profile;
+  final bool lossless;
 
   @override
   State<_PhotoCropScreen> createState() => _PhotoCropScreenState();
@@ -74,12 +76,11 @@ class _PhotoCropScreenState extends State<_PhotoCropScreen> {
   Future<void> _useCrop(CropResult result) async {
     try {
       if (result is! CropSuccess) throw const FormatException();
-      final jpeg = await compute(_encodeCrop, (
-        result.croppedImage,
-        widget.profile,
-      ));
+      final bytes = widget.lossless
+          ? result.croppedImage
+          : await compute(_encodeCrop, (result.croppedImage, widget.profile));
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.pop(context, jpeg);
+        Navigator.pop(context, bytes);
       }
     } catch (_) {
       if (!mounted) return;

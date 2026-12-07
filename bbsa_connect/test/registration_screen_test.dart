@@ -1,8 +1,10 @@
 import 'package:bbsa_connect/core/l10n.dart';
+import 'package:bbsa_connect/core/theme.dart';
 import 'package:bbsa_connect/data/models.dart';
 import 'package:bbsa_connect/data/repository.dart';
 import 'package:bbsa_connect/screens/admin.dart';
 import 'package:bbsa_connect/screens/auth.dart';
+import 'package:bbsa_connect/screens/member.dart';
 import 'package:bbsa_connect/state/session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,7 +72,7 @@ void main() {
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider.value(value: session),
         ],
-        child: MaterialApp(home: screen),
+        child: MaterialApp(home: screen, theme: ThemeData.dark()),
       ),
     );
     await tester.pumpAndSettle();
@@ -185,9 +187,44 @@ void main() {
       expect(repo.statusCalls, 2);
     },
   );
+  testWidgets('fee card text meets contrast on its light panel', (
+    tester,
+  ) async {
+    repo.expiry = DateTime(DateTime.now().year + 1, 12, 31);
+    await session.signIn('BBSA-9999', 'test');
+    await openScreen(tester, screen: const FeesScreen());
+
+    final background = C.panel.computeLuminance();
+    for (final label in [
+      find.text('Fee Status'),
+      find.text('Active'),
+      find.textContaining('Valid until'),
+      find.text('The membership fee is RM50.00 per year.'),
+    ]) {
+      final foreground = tester
+          .widget<RichText>(
+            find.descendant(of: label, matching: find.byType(RichText)),
+          )
+          .text
+          .style!
+          .color!
+          .computeLuminance();
+      expect(
+        (background + .05) / (foreground + .05),
+        greaterThanOrEqualTo(4.5),
+      );
+    }
+  });
 }
 
 class _RegistrationRepository extends Fake implements Repository {
+  @override
+  Future<double> annualFee() async => 50;
+
+  @override
+  Future<List<Payment>> payments() async => [];
+
+  DateTime? expiry;
   NewMemberInput? createdMember;
 
   @override
@@ -202,7 +239,7 @@ class _RegistrationRepository extends Fake implements Repository {
     photoUrl: null,
     role: 'member',
     joinedOn: DateTime(2026),
-    expiresOn: null,
+    expiresOn: expiry,
   );
 
   @override

@@ -158,16 +158,29 @@ class _Hamburger extends StatelessWidget {
   }
 }
 
-class _Bell extends StatelessWidget {
+class _Bell extends StatefulWidget {
   const _Bell();
+
+  @override
+  State<_Bell> createState() => _BellState();
+}
+
+class _BellState extends State<_Bell> {
+  late Future<List<AppNotification>> _notifications =
+      context.read<Session>().repo.notifications();
+
   @override
   Widget build(BuildContext context) {
-    final repo = context.read<Session>().repo;
     return IconButton(
       tooltip: context.t('notif_title'),
-      onPressed: () => context.push('/notifikasi'),
+      onPressed: () async {
+        await context.push('/notifikasi');
+        if (mounted) {
+          setState(() => _notifications = context.read<Session>().repo.notifications());
+        }
+      },
       icon: FutureBuilder<List<AppNotification>>(
-        future: repo.notifications(),
+        future: _notifications,
         builder: (context, snap) {
           final unread = snap.data?.where((n) => !n.read).length ?? 0;
           return Stack(

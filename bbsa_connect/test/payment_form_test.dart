@@ -25,10 +25,21 @@ void main() {
       ChangeNotifierProvider.value(
         value: settings,
         child: MaterialApp(
-          home: Scaffold(body: PaymentForm(repo: repo)),
+          home: Scaffold(
+            body: PaymentForm(repo: repo, amount: 50, memberNo: 'BBSA-9999'),
+          ),
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(find.text('RM50.00'), findsOneWidget);
+    expect(
+      find.text('Maklumat bayaran belum ditetapkan. Sila hubungi Bendahari.'),
+      findsOneWidget,
+    );
+    expect(find.text('DuitNow QR'), findsNothing);
+    expect(find.text('Butiran bank'), findsNothing);
+    await tester.ensureVisible(find.text('Simpan'));
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
     expect(find.text('Sila lampirkan resit yang sah.'), findsOneWidget);
@@ -70,6 +81,9 @@ void main() {
 
 class _PaymentRepository implements Repository {
   (String, String, String?, String?)? recorded;
+
+  @override
+  Future<PaymentInfo> paymentInfo() async => const PaymentInfo();
 
   @override
   Future<PaymentStatus> recordPayment(
