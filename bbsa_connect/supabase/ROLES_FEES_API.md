@@ -239,6 +239,44 @@ await _sb.rpc('void_payment', params: {'p_payment_id': id, 'p_note': 'Salah reko
 **New members pay after approval.** Approve with no `expires_on`, so the member starts
 "Tidak Aktif". Their first approved payment makes them active.
 
+### 2.3 Where to pay: bank account and DuitNow QR (`payment_info`)
+
+One row, `id = 1`. Signed-in members read it. Anonymous users get nothing. Holders of
+`fees.settings` edit it. The details are entered in the app, never in this repo.
+
+```dart
+final info = await _sb.from('payment_info')
+    .select('bank_name, account_name, account_no, qr_path, instructions, updated_at')
+    .eq('id', 1).single();
+// Empty strings / null qr_path until the Bendahari fills them in.
+
+// QR image: private bucket 'payment_qr' (images up to 2 MB).
+final url = await _sb.storage.from('payment_qr').createSignedUrl(info['qr_path'], 600);
+
+// fees.settings: upload a new QR, then save the row.
+final path = 'duitnow_${DateTime.now().millisecondsSinceEpoch}.png';
+await _sb.storage.from('payment_qr').uploadBinary(path, bytes,
+    fileOptions: const FileOptions(contentType: 'image/png'));
+await _sb.from('payment_info').update({'bank_name': ..., 'account_name': ...,
+    'account_no': ..., 'qr_path': path, 'instructions': ...}).eq('id', 1);
+// updated_by and updated_at are set by the server, and the change is in the audit log.
+// Remove the old QR object after saving.
+```
+
+### 2.4 Treasurer alerts
+
+- Every new **pending** payment notifies each member who can confirm payments
+  (`payments.confirm`), except the person who recorded it. This covers a member's
+  transfer with receipt, and cash recorded by a Penolong Bendahari.
+- The notification:
+  - `title`: "Bayaran yuran menunggu pengesahan";
+  - `body`: member number, name, amount and method;
+  - `link_type: 'payment'`, `link_id`: the payment id.
+- It appears in the normal notifications list.
+- In-app only: there are no phone push notifications yet.
+- **App:** tapping a `payment` notification opens Kewangan for payment-confirm holders,
+  and the member's Yuran screen for everyone else.
+
 ---
 
 ## 3. Gallery: members only

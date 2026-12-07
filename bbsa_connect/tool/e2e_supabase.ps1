@@ -360,6 +360,20 @@ Test-Check 'member uploads profile photo with upsert' ((Send-Avatar $tok "$muid/
 Test-Check 'member replaces profile photo' ((Send-Avatar $tok "$muid/photo_1.jpg") -eq 200) 'second upsert'
 Test-Check 'member cannot write another avatar folder' ((Send-Avatar $ajk2 "$muid/photo_2.jpg") -ge 400) 'ajk2'
 
+# --- Payment info (bank account + DuitNow QR) ------------------------------
+$r = Invoke-Api PATCH '/rest/v1/payment_info?id=eq.1' @{ bank_name = 'Bank Ujian'; account_name = ' BBSA Ujian '; account_no = '1234-5678' } $bnd
+Test-Check 'bendahari sets bank details' ($r.code -lt 300) $r.code
+$r = Invoke-Api PATCH '/rest/v1/payment_info?id=eq.1' @{ account_no = '9999' } $tok
+$r2 = Invoke-Api GET '/rest/v1/payment_info?select=bank_name,account_name,account_no,updated_by' $null $tok
+Test-Check 'member reads bank details, cannot change them' ($r2.data[0].account_no -eq '1234-5678' -and $r2.data[0].account_name -eq 'BBSA Ujian' -and $r2.data[0].updated_by) ($r2.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/payment_info?select=account_no' $null $null
+Test-Check 'anonymous cannot read bank details' ($r.code -ge 400 -or @($r.data).Count -eq 0) "$($r.code) $($r.data | ConvertTo-Json -Compress)"
+$code = Send-File $bnd 'payment_qr' 'duitnow.png'
+Test-Check 'bendahari uploads payment QR' ($code -eq 200) $code
+Test-Check 'member cannot upload payment QR' ((Send-File $tok 'payment_qr' 'palsu.png') -ge 400) 'member'
+Test-Check 'member downloads payment QR' ((Get-File $tok 'payment_qr' 'duitnow.png') -eq 200) 'member'
+Test-Check 'anonymous cannot download payment QR' ((Get-File $null 'payment_qr' 'duitnow.png') -ge 400) 'anon'
+
 # --- Fee payments (receipt + Bendahari review) ------------------------------
 $uid = '11111111-1111-1111-1111-111111111111'
 $exp0 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
@@ -378,6 +392,10 @@ Test-Check 'other member cannot read receipt' ((Get-File $ajk2 'receipts' "$uid/
 Test-Check 'bendahari reads receipt' ((Get-File $bnd 'receipts' "$uid/resit.pdf") -eq 200) 'bendahari'
 $r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $bnd
 Test-Check 'bendahari sees pending queue' (@($r.data | Where-Object { $_.payment_id -eq $payId -and $_.member_no -eq 'BBSA-9001' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET "/rest/v1/notifications?select=title,body,link_type&link_id=eq.$payId" $null $bnd
+Test-Check 'bendahari notified of new receipt' (@($r.data).Count -eq 1 -and $r.data[0].link_type -eq 'payment' -and $r.data[0].body -like '*BBSA-9001*') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET "/rest/v1/notifications?select=title&link_id=eq.$payId" $null $ajk2
+Test-Check 'AJK not notified of payments' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $tok
 Test-Check 'member cannot see queue' ($r.code -ge 400) $r.code
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $true } $pbn
