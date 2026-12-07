@@ -282,6 +282,25 @@ final seasons = await _sb.rpc('ranking_seasons') as List; // [{season: 2026}, ..
 - `player_rankings` (view) now also has `season`, `member_no` and `photo_url`. Prefer
   `top_rankings`.
 
+### 4.1 Tournament lists: filter by date
+
+No new endpoint. Both the upcoming and the finished list filter on the existing
+`starts_on` and `ends_on` columns (`date`, `YYYY-MM-DD`). A tournament matches a range
+when its days overlap it:
+
+```dart
+var q = _sb.from('tournaments').select().eq('status', completed ? 'completed' : 'upcoming');
+if (from != null) q = q.gte('ends_on', _day(from));   // ends on or after the range start
+if (to != null)   q = q.lte('starts_on', _day(to));   // starts on or before the range end
+final rows = await q.order('starts_on', ascending: !completed);
+```
+
+- Either end may be open (`from` only, `to` only, or neither for all).
+- Suggested UI: chips **Semua**, **Bulan ini**, **Tahun ini**, and **Pilih tarikh**
+  (Flutter's `showDateRangePicker`). Show the active range with a clear button.
+- The filter is per tab. Upcoming keeps the nearest first; finished keeps the latest
+  first.
+
 ---
 
 ## 5. Change log (`audit.read`)
