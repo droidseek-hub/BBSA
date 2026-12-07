@@ -5,6 +5,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// App languages. Malay is the reference language of the BBSA mockup.
 enum Lang { ms, en }
 
+const positionLabels = {
+  'pengerusi': 'position_pengerusi',
+  'timbalan_pengerusi': 'position_timbalan_pengerusi',
+  'setiausaha': 'position_setiausaha',
+  'penolong_setiausaha': 'position_penolong_setiausaha',
+  'bendahari': 'position_bendahari',
+  'penolong_bendahari': 'position_penolong_bendahari',
+  'ajk': 'position_ajk',
+  'pemeriksa_kira_kira': 'position_pemeriksa_kira_kira',
+};
+
 class AppSettings extends ChangeNotifier {
   AppSettings(this._prefs)
       : _lang = Lang.values.asNameMap()[_prefs.getString(_key)] ?? Lang.ms,
@@ -73,11 +84,16 @@ const Map<String, List<String>> _strings = {
   'result_bad_position': ['Tempat mestilah nombor 1 hingga 64.', 'Place must be a number from 1 to 64.'],
   'label_required': ['Masukkan nama penyertaan.', 'Enter the name of the entry.'],
 
+  'update_installed_version': ['Versi {version}', 'Version {version}'],
+  'crop_title': ['Pangkas gambar', 'Crop image'],
+  'crop_use': ['Guna gambar', 'Use image'],
+  'crop_skip': ['Langkau', 'Skip'],
+  'crop_error': ['Gambar tidak dapat dipangkas.', 'Could not crop the image.'],
   'update_check': ['Semak kemas kini', 'Check for updates'],
   'update_available': ['Versi baharu {version} tersedia', 'Version {version} is available'],
   'update_install': ['Kemas kini', 'Update'],
   'update_later': ['Nanti', 'Later'],
-  'update_current': ['Anda sudah menggunakan versi terkini.', 'You already have the latest version.'],
+  'update_current': ['Anda menggunakan versi terkini ({version})', 'You are using the latest version ({version})'],
   'update_check_error': ['Semakan kemas kini gagal. Sila cuba lagi.', 'Could not check for updates. Please try again.'],
   'update_progress': ['Memuat turun {percent}%', 'Downloading {percent}%'],
   'update_permission_error': ['Dalam Tetapan Android, pilih Pasang apl tidak diketahui, pilih BBSA dan benarkan pemasangan daripada sumber ini. Kemudian cuba lagi.', 'In Android Settings, open Install unknown apps, select BBSA and allow installation from this source. Then try again.'],
@@ -486,9 +502,17 @@ const Map<String, List<String>> _strings = {
   'f_temp_password': ['Kata laluan sementara', 'Temporary password'],
   'temp_password_help': ['Beri kata laluan ini kepada ahli. Mereka boleh menukarnya melalui Lupa Kata Laluan.',
       'Give this password to the member. They can change it with Forgot Password.'],
+  'member_position_none': ['Ahli biasa (tiada jawatan)', 'Ordinary member (no position)'],
+  'member_position_ajk': ['AJK Biasa', 'Committee Member'],
+  'member_advanced': ['Lanjutan', 'Advanced'],
+  'member_category_hint': ['cth. Ahli Biasa', 'e.g. Ordinary Member'],
+  'member_category_position_help': ['Kategori ialah jenis keahlian. Pilih jawatan di atas.', 'Category is the membership type. Choose a position above.'],
+  'member_category_help': ['Kategori ialah jenis keahlian.', 'Category is the membership type.'],
+  'member_position_taken': ['Jawatan ini dipegang oleh {holder}. Tukar di skrin Jawatan.', 'This position is held by {holder}. Change it on the Positions screen.'],
+  'member_position_unavailable': ['Jawatan ini sudah diisi. Tukar di skrin Jawatan.', 'This position is already held. Change it on the Positions screen.'],
   'member_created': ['Akaun Dicipta', 'Account Created'],
-  'member_created_body': ['No. Ahli: {no}\nNama: {name}\nLog masuk: {no} atau {phone}\nKata laluan: {pw}',
-      'Member No.: {no}\nName: {name}\nLog in with: {no} or {phone}\nPassword: {pw}'],
+  'member_created_body': ['No. Ahli: {no}\nNama: {name}\nJawatan: {position}\nLog masuk: {no} atau {phone}\nKata laluan: {pw}',
+      'Member No.: {no}\nName: {name}\nPosition: {position}\nLog in with: {no} or {phone}\nPassword: {pw}'],
   'phone_taken': ['No. telefon ini sudah didaftarkan.', 'This phone number is already registered.'],
   'email_taken': ['E-mel ini sudah didaftarkan.', 'This email is already registered.'],
   'weak_password': ['Kata laluan terlalu lemah (minimum 8 aksara).', 'Password is too weak (at least 8 characters).'],

@@ -15,6 +15,7 @@ import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/app_update.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_crop.dart';
 import 'payment_form.dart';
 
 /// QR payload on the profile and card. Officials scan it and the app looks up
@@ -54,9 +55,6 @@ class ProfileScreen extends StatelessWidget {
     try {
       final file = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 85,
       );
       if (file == null || !context.mounted) return;
       if (await file.length() > 5 * 1024 * 1024) {
@@ -70,7 +68,9 @@ class ProfileScreen extends StatelessWidget {
         showSnack(context, context.tr('profile_photo_invalid_type'));
         return;
       }
-      await session.uploadPhoto(bytes, ext);
+      final cropped = await cropPhoto(context, bytes, profile: true);
+      if (cropped == null || !context.mounted) return;
+      await session.uploadPhoto(cropped, 'jpeg');
       if (context.mounted) showSnack(context, context.tr('photo_updated'));
     } catch (_) {
       if (context.mounted) showSnack(context, context.tr('profile_photo_upload_failed'));
@@ -101,7 +101,6 @@ class ProfileScreen extends StatelessWidget {
     final m = context.watch<Session>().member!;
     final lang = context.lang;
     final status = m.status;
-    final updater = context.read<AppUpdateController?>();
     final rows = <(IconData, String, String)>[
       (Icons.call, context.t('f_phone'), m.phoneDisplay),
       (Icons.mail, context.t('f_email'), m.email ?? '-'),
@@ -117,15 +116,7 @@ class ProfileScreen extends StatelessWidget {
           padding: EdgeInsets.only(top: topInset(context), bottom: 24),
           children: [
             BbsaHeader(title: context.t('profil_title')),
-            if (updater != null)
-              ListTile(
-                leading: const Icon(Icons.system_update),
-                title: Text(context.t('update_check')),
-                onTap: () => updater.check(
-                  Navigator.of(context, rootNavigator: true).context,
-                  manual: true,
-                ),
-              ),
+            const AppUpdateTile(),
             const SizedBox(height: 13),
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 10),

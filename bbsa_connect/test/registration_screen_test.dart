@@ -1,6 +1,7 @@
 import 'package:bbsa_connect/core/l10n.dart';
 import 'package:bbsa_connect/data/models.dart';
 import 'package:bbsa_connect/data/repository.dart';
+import 'package:bbsa_connect/screens/admin.dart';
 import 'package:bbsa_connect/screens/auth.dart';
 import 'package:bbsa_connect/state/session.dart';
 import 'package:flutter/services.dart';
@@ -27,7 +28,10 @@ void main() {
     settings.dispose();
   });
 
-  Future<void> openScreen(WidgetTester tester) async {
+  Future<void> openScreen(
+    WidgetTester tester, {
+    Widget screen = const ApplyScreen(),
+  }) async {
     // Use a bundled font for these behavior tests so they can run offline.
     final font = await tester.runAsync(
       () => rootBundle.load('fonts/MaterialIcons-Regular.otf'),
@@ -66,11 +70,42 @@ void main() {
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider.value(value: session),
         ],
-        child: const MaterialApp(home: ApplyScreen()),
+        child: MaterialApp(home: screen),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('shows the position conflict and current holder in Malay', (
+    tester,
+  ) async {
+    await settings.setLang(Lang.ms);
+    await session.signIn('BBSA-0001', 'test-password');
+    await openScreen(tester, screen: const NewMemberScreen());
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Test Member');
+    await tester.enterText(fields.at(1), '0123456789');
+    await tester.enterText(fields.at(2), 'test@example.com');
+
+    final position = find.byType(DropdownButtonFormField<String>);
+    expect(find.text('Ahli biasa (tiada jawatan)'), findsOneWidget);
+    expect(find.text('Lanjutan'), findsNothing);
+    await tester.tap(position);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pengerusi').last);
+    await tester.pumpAndSettle();
+    final submit = find.text('Cipta Akaun Ahli');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(repo.createdMember?.position, 'pengerusi');
+    expect(repo.createdMember?.role, 'member');
+    expect(
+      find.text('Jawatan ini dipegang oleh BBSA-0005. Tukar di skrin Jawatan.'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('shows server errors on the field and copies the reference', (
     tester,
@@ -153,6 +188,33 @@ void main() {
 }
 
 class _RegistrationRepository extends Fake implements Repository {
+  NewMemberInput? createdMember;
+
+  @override
+  Future<Member> signIn(String identifier, String password) async => Member(
+    id: 'member-id',
+    memberNo: identifier,
+    fullName: 'Test Chairperson',
+    phone: '0123456789',
+    email: null,
+    gender: 'L',
+    category: 'Ahli Biasa',
+    photoUrl: null,
+    role: 'member',
+    joinedOn: DateTime(2026),
+    expiresOn: null,
+  );
+
+  @override
+  Future<MemberAccess> myAccess() async =>
+      const MemberAccess(perms: {'positions.assign'}, position: 'pengerusi');
+
+  @override
+  Future<StaffMember> createMember(NewMemberInput input) async {
+    createdMember = input;
+    throw const AppException('position_taken', 'BBSA-0005');
+  }
+
   static const reference = '12345678-1234-1234-1234-123456789abc';
 
   int statusCalls = 0;

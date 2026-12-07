@@ -13,6 +13,7 @@ import '../data/models.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_crop.dart';
 import '../widgets/tournament_date_filter.dart';
 import 'player_picker.dart';
 
@@ -597,13 +598,19 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   }
 
   Future<void> _pickImage() async {
-    final picked = await _pickImages(multiple: false);
-    if (picked.isEmpty || !mounted) return;
     setState(() => _uploading = true);
     try {
+      final picked = await _pickImages(multiple: false);
+      if (picked.isEmpty || !mounted) return;
       final (bytes, ext) = picked.first;
-      final url = await _repo(context).uploadImage(bytes, ext, 'tournaments');
-      setState(() => _imageUrl = url);
+      final cropped = await cropPhoto(context, bytes);
+      if (cropped == null || !mounted) return;
+      final url = await _repo(context).uploadImage(
+        cropped,
+        identical(cropped, bytes) ? ext : 'jpeg',
+        'tournaments',
+      );
+      if (mounted) setState(() => _imageUrl = url);
     } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
     } finally {
@@ -1565,6 +1572,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
   final _password = TextEditingController(text: _tempPassword());
   String _gender = 'L';
   String _role = 'member';
+  String? _position;
   DateTime? _expires = DateTime(DateTime.now().year, 12, 31);
   bool _busy = false;
   String? _error;
@@ -1573,6 +1581,16 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
     const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final r = Random.secure();
     return List.generate(10, (_) => chars[r.nextInt(chars.length)]).join();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _email.dispose();
+    _category.dispose();
+    _password.dispose();
+    super.dispose();
   }
 
   Future<void> _save() async {
@@ -1585,33 +1603,62 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
       _busy = true;
       _error = null;
     });
+    final session = context.read<Session>();
+    final canAssign = session.allows('positions.assign');
+    final input = NewMemberInput(
+      fullName: _name.text.trim(),
+      phone: _phone.text.trim(),
+      email: _email.text.trim(),
+      gender: _gender,
+      category: _category.text.trim(),
+      role: session.member?.role == 'admin' && canAssign ? _role : 'member',
+      position: canAssign ? _position : null,
+      expiresOn: _expires,
+      password: _password.text,
+    );
     try {
-      final s = await _repo(context).createMember(NewMemberInput(
-        fullName: _name.text.trim(),
-        phone: _phone.text.trim(),
-        email: _email.text.trim(),
-        gender: _gender,
-        category: _category.text.trim(),
-        role: _role,
-        expiresOn: _expires,
-        password: _password.text,
-      ));
+      final s = await session.repo.createMember(input);
       if (!mounted) return;
       await showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(
           backgroundColor: C.surface,
-          title: Text(c.t('member_created'), style: roboto(size: 18, weight: FontWeight.w700)),
+          title: Text(
+            c.t('member_created'),
+            style: roboto(size: 18, weight: FontWeight.w700),
+          ),
           content: SelectableText(
-            c.t('member_created_body', {'no': s.memberNo, 'name': s.fullName, 'phone': _phone.text.trim(), 'pw': _password.text}),
+            c.t('member_created_body', {
+              'no': s.memberNo,
+              'name': s.fullName,
+              'position': c.t(_positionLabel(s.position)),
+              'phone': input.phone,
+              'pw': input.password,
+            }),
             style: roboto(size: 15, height: 1.5),
           ),
-          actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(c.t('done'), style: roboto(size: 15, color: C.red)))],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: Text(c.t('done'), style: roboto(size: 15, color: C.red)),
+            ),
+          ],
         ),
       );
       if (mounted) context.pop();
     } catch (e) {
-      if (mounted) setState(() => _error = _err(context, e));
+      if (mounted) {
+        setState(
+          () => _error = switch (e) {
+            AppException(code: 'position_taken', detail: final String holder) =>
+              context.tr('member_position_taken', {'holder': holder}),
+            AppException(code: 'position_taken') => context.tr(
+              'member_position_unavailable',
+            ),
+            _ => _err(context, e),
+          },
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1619,18 +1666,34 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final canAssign = context.watch<Session>().allows('positions.assign');
+    final session = context.watch<Session>();
+    final canAssign = session.allows('positions.assign');
     return InnerScaffold(
       title: context.t('new_member'),
       body: Form(
         key: _form,
         child: _FormBody(
           error: _error,
-          action: RedButton(label: context.t('create_member'), onPressed: _save, loading: _busy),
+          action: RedButton(
+            label: context.t('create_member'),
+            onPressed: _save,
+            loading: _busy,
+          ),
           children: [
             _Field(_name, context.t('f_full_name'), required: true),
-            _Field(_phone, context.t('f_phone'), keyboard: TextInputType.phone, required: true, hint: '0123456789'),
-            _Field(_email, context.t('f_email'), keyboard: TextInputType.emailAddress, required: true),
+            _Field(
+              _phone,
+              context.t('f_phone'),
+              keyboard: TextInputType.phone,
+              required: true,
+              hint: '0123456789',
+            ),
+            _Field(
+              _email,
+              context.t('f_email'),
+              keyboard: TextInputType.emailAddress,
+              required: true,
+            ),
             _Label(context.t('f_gender')),
             PillTabs(
               labels: [context.t('lelaki'), context.t('wanita')],
@@ -1640,33 +1703,81 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
               onChanged: (i) => setState(() => _gender = i == 0 ? 'L' : 'W'),
             ),
             const SizedBox(height: 12),
-            _Field(_category, context.t('f_category')),
-            _DateTile(label: context.t('f_expires'), value: _expires, optional: true, onChanged: (d) => setState(() => _expires = d)),
             if (canAssign) ...[
-              _Label(context.t('f_role')),
-              RadioGroup<String>(
-                groupValue: _role,
-                onChanged: (v) => setState(() => _role = v!),
-                child: Column(
-                  children: [
-                    for (final r in _roles.reversed)
-                      RadioListTile<String>(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        activeColor: C.red,
-                        value: r,
-                        title: Text(context.t('role_$r'), style: roboto(size: 15)),
-                      ),
-                  ],
-                ),
+              DropdownButtonFormField<String>(
+                initialValue: _position ?? '',
+                isExpanded: true,
+                decoration: InputDecoration(labelText: context.t('positions')),
+                items: [
+                  for (final value in ['', ...positionLabels.keys])
+                    DropdownMenuItem(
+                      value: value,
+                      child: Text(context.t(_positionLabel(value))),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (value) {
+                        setState(() => _position = value == '' ? null : value);
+                      },
               ),
+              const SizedBox(height: 12),
             ],
+            _Field(
+              _category,
+              context.t('f_category'),
+              hint: context.t('member_category_hint'),
+            ),
+            Text(
+              context.t(
+                canAssign
+                    ? 'member_category_position_help'
+                    : 'member_category_help',
+              ),
+              style: roboto(size: 13, color: C.grey),
+            ),
+            _DateTile(
+              label: context.t('f_expires'),
+              value: _expires,
+              optional: true,
+              onChanged: (d) => setState(() => _expires = d),
+            ),
+            if (session.member?.role == 'admin')
+              ExpansionTile(
+                title: Text(context.t('member_advanced')),
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: _role,
+                    decoration: InputDecoration(labelText: context.t('f_role')),
+                    items: [
+                      for (final role in ['member', 'official', 'admin'])
+                        DropdownMenuItem(
+                          value: role,
+                          child: Text(context.t('role_$role')),
+                        ),
+                    ],
+                    onChanged: !canAssign || _busy
+                        ? null
+                        : (role) {
+                            if (role != null) setState(() => _role = role);
+                          },
+                  ),
+                ],
+              ),
             const SizedBox(height: 6),
             _Field(_password, context.t('f_temp_password'), required: true),
-            Text(context.t('temp_password_help'), style: roboto(size: 13, color: C.grey, height: 1.4)),
+            Text(
+              context.t('temp_password_help'),
+              style: roboto(size: 13, color: C.grey, height: 1.4),
+            ),
           ],
         ),
       ),
     );
   }
 }
+
+String _positionLabel(String? position) => switch (position) {
+  'ajk' => 'member_position_ajk',
+  _ => positionLabels[position] ?? 'member_position_none',
+};

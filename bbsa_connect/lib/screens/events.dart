@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_viewer.dart';
 import '../widgets/tournament_date_filter.dart';
 
 // ---------------------------------------------------------------- list
@@ -84,64 +85,85 @@ class _EventCard extends StatelessWidget {
         onTap: () => context.push('/events/${t.id}'),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 3, 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Stack(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(width: 109, height: 229, child: BbsaImage(t.imageUrl)),
-              ),
-              const SizedBox(width: 22),
-              Expanded(
-                child: SizedBox(
-                  height: 229,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 13),
-                      Padding(
-                        padding: EdgeInsets.zero,
-                        child: Text(t.title, maxLines: 3, overflow: TextOverflow.ellipsis,
-                            style: roboto(size: 20, weight: FontWeight.w700, height: 1.4)),
+              Positioned(top: 0, left: 0, child: PosterThumbnail(t.imageUrl)),
+              Padding(
+                padding: const EdgeInsets.only(left: 108),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 13),
+                    Padding(
+                      padding: EdgeInsets.zero,
+                      child: Text(
+                        t.title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: roboto(
+                          size: 20,
+                          weight: FontWeight.w700,
+                          height: 1.4,
+                        ),
                       ),
-                      const SizedBox(height: 13),
-                      Row(
-                        children: [
-                          const Icon(Icons.calendar_month_outlined, size: 19, color: C.white),
-                          const SizedBox(width: 12),
-                          Expanded(child: Text(fmtRange(lang, t.startsOn, t.endsOn), style: roboto(size: 17))),
-                          Transform.translate(
-                            offset: const Offset(5, 0),
-                            child: const Icon(Icons.arrow_forward, size: 25, color: C.red),
+                    ),
+                    const SizedBox(height: 13),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.calendar_month_outlined,
+                          size: 19,
+                          color: C.white,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            fmtRange(lang, t.startsOn, t.endsOn),
+                            style: roboto(size: 17),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Icon(Icons.location_on, size: 20, color: C.red),
-                          const SizedBox(width: 11),
-                          Expanded(
-                            child: Text(t.venueShort, maxLines: 1, overflow: TextOverflow.ellipsis, style: roboto(size: 16.5)),
+                        ),
+                        Transform.translate(
+                          offset: const Offset(5, 0),
+                          child: const Icon(
+                            Icons.arrow_forward,
+                            size: 25,
+                            color: C.red,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 17),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8, right: 27),
-                        child: t.completed
-                            ? _ResultsButton(t: t)
-                            : RedButton(
-                                label: context.t('daftar_sekarang'),
-                                height: 44,
-                                radius: 22,
-                                fontSize: 17,
-                                onPressed: t.registrationOpen ? () => context.push('/events/${t.id}/daftar') : null,
-                              ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                  ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(Icons.location_on, size: 20, color: C.red),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Text(
+                            t.venueShort,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: roboto(size: 16.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 17),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8, right: 27),
+                      child: t.completed
+                          ? _ResultsButton(t: t)
+                          : RedButton(
+                              label: context.t('daftar_sekarang'),
+                              height: 44,
+                              radius: 22,
+                              fontSize: 17,
+                              onPressed: t.registrationOpen
+                                  ? () => context.push('/events/${t.id}/daftar')
+                                  : null,
+                            ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                 ),
               ),
             ],
@@ -205,10 +227,20 @@ class EventDetailScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(15),
-                child: AspectRatio(aspectRatio: 16 / 10, child: BbsaImage(t.imageUrl)),
-              ),
+              if (t.imageUrl case final poster? when poster.isNotEmpty)
+                Material(
+                  borderRadius: BorderRadius.circular(15),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => showFullScreenPhoto(context, poster),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * .45,
+                      ),
+                      child: BbsaImage(poster, fit: BoxFit.contain),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 16),
               Text(t.title, style: roboto(size: 21, weight: FontWeight.w700, height: 1.3)),
               const SizedBox(height: 14),

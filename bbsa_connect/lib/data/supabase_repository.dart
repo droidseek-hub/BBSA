@@ -30,7 +30,9 @@ class SupabaseRepository implements Repository {
     } on FunctionException catch (e) {
       final details = e.details;
       if (details is Map && details['code'] is String) {
-        throw AppException(details['code'] as String);
+        final code = details['code'] as String;
+        final holder = details['holder'];
+        throw AppException(code, code == 'position_taken' && holder is String ? holder : null);
       }
       throw const AppException('error_generic');
     } on PostgrestException catch (e) {
@@ -732,6 +734,7 @@ class SupabaseRepository implements Repository {
         memberNo: r['member_no'] as String,
         fullName: r['full_name'] as String,
         role: r['role'] as String,
+        position: r['position'] as String?,
       );
 
   @override
@@ -752,6 +755,7 @@ class SupabaseRepository implements Repository {
           'gender': i.gender,
           'category': i.category,
           'role': i.role,
+          'position': i.position,
           'expires_on': i.expiresOn == null ? null : _day(i.expiresOn!),
           'password': i.password,
         });

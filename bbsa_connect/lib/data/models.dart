@@ -336,10 +336,11 @@ class EntryRow {
 }
 
 class StaffMember {
-  const StaffMember({required this.memberNo, required this.fullName, required this.role});
+  const StaffMember({required this.memberNo, required this.fullName, required this.role, this.position});
   final String memberNo;
   final String fullName;
   final String role; // member, official, committee, admin
+  final String? position;
 }
 
 class NewMemberInput {
@@ -349,7 +350,8 @@ class NewMemberInput {
     required this.email,
     required this.gender,
     required this.category,
-    required this.role,
+    this.role = 'member',
+    this.position,
     required this.expiresOn,
     required this.password,
   });
@@ -359,6 +361,7 @@ class NewMemberInput {
   final String gender;
   final String category;
   final String role;
+  final String? position;
   final DateTime? expiresOn;
   final String password;
 }

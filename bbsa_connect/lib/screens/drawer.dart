@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../state/session.dart';
+import '../widgets/app_update.dart';
 import '../widgets/common.dart';
 
 /// Side menu opened by the Home hamburger. Holds the language switch.
@@ -25,8 +26,8 @@ class BbsaDrawer extends StatelessWidget {
     return Drawer(
       backgroundColor: const Color(0xFF0E0F11),
       child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: ListView(
+          padding: EdgeInsets.zero,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
@@ -55,6 +56,7 @@ class BbsaDrawer extends StatelessWidget {
             if (session.allows('card.scan')) _item(Icons.qr_code_scanner_rounded, context.t('menu_scan'), () => go('/imbas')),
             if (session.hasAdminAccess)
               _item(Icons.admin_panel_settings_outlined, context.t('menu_admin'), () => go('/admin')),
+            const AppUpdateTile(closeDrawer: true),
             const Divider(color: C.border, height: 24),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
@@ -70,7 +72,7 @@ class BbsaDrawer extends StatelessWidget {
                 onChanged: (i) => settings.setLang(Lang.values[i]),
               ),
             ),
-            const Spacer(),
+            const SizedBox(height: 16),
             _item(Icons.logout_rounded, context.t('logout'), () async {
               Navigator.of(context).pop();
               await session.signOut();

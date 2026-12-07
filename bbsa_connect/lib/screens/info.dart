@@ -12,6 +12,7 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_viewer.dart';
 
 // ------------------------------------------------------------ Pengumuman
 /// Compact dark list from the reference: large title, "Lihat Semua", red
@@ -621,12 +622,10 @@ class _AlbumPhotoViewerState extends State<_AlbumPhotoViewer> {
           return Column(
             children: [
               Expanded(
-                child: InteractiveViewer(
-                  transformationController: index == _index ? _transform : null,
+                child: ZoomablePhoto(
+                  photo.url,
+                  controller: index == _index ? _transform : null,
                   panEnabled: index == _index && _zoomed,
-                  child: SizedBox.expand(
-                    child: BbsaImage(photo.url, fit: BoxFit.contain),
-                  ),
                 ),
               ),
               if (caption != null && caption.trim().isNotEmpty)

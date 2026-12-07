@@ -57,6 +57,72 @@ void main() {
     },
   );
 
+  NewMemberInput newMember(String? position) => NewMemberInput(
+    fullName: 'Test Member',
+    phone: '0123456789',
+    email: 'test@example.com',
+    gender: 'L',
+    category: 'Ahli Biasa',
+    position: position,
+    expiresOn: DateTime(2026, 12, 31),
+    password: 'temporary-password',
+  );
+
+  for (final position in [null, 'ajk']) {
+    test('create sends position $position with the member role', () async {
+      response = {
+        'ok': true,
+        'member_no': 'BBSA-0005',
+        'full_name': 'Test Member',
+        'role': 'member',
+        'position': position,
+      };
+      final created = await repo.createMember(newMember(position));
+      expect(requestUri.path, '/functions/v1/members-admin');
+      expect(body, {
+        'action': 'create',
+        'full_name': 'Test Member',
+        'phone': '0123456789',
+        'email': 'test@example.com',
+        'gender': 'L',
+        'category': 'Ahli Biasa',
+        'role': 'member',
+        'position': position,
+        'expires_on': '2026-12-31',
+        'password': 'temporary-password',
+      });
+      expect(created.position, position);
+    });
+  }
+
+  test('create preserves the holder from a 409 position conflict', () async {
+    statusCode = 409;
+    response = {'ok': false, 'code': 'position_taken', 'holder': 'BBSA-0005'};
+    await expectLater(
+      repo.createMember(newMember('pengerusi')),
+      throwsA(
+        isA<AppException>()
+            .having((error) => error.code, 'code', 'position_taken')
+            .having((error) => error.detail, 'holder', 'BBSA-0005'),
+      ),
+    );
+  });
+
+  test('create surfaces bad_position from a 400 response', () async {
+    statusCode = 400;
+    response = {'ok': false, 'code': 'bad_position'};
+    await expectLater(
+      repo.createMember(newMember('invalid')),
+      throwsA(
+        isA<AppException>().having(
+          (error) => error.code,
+          'code',
+          'bad_position',
+        ),
+      ),
+    );
+  });
+
   test('fee submission sends the receipt path and optional note', () async {
     response = {'ok': true, 'status': 'pending'};
     await repo.submitFeePayment('uid/receipt.pdf', null);

@@ -5,11 +5,44 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/l10n.dart';
 import '../data/app_release.dart';
 import 'common.dart';
+
+class AppUpdateTile extends StatelessWidget {
+  const AppUpdateTile({super.key, this.closeDrawer = false});
+
+  final bool closeDrawer;
+
+  @override
+  Widget build(BuildContext context) {
+    final updater = context.read<AppUpdateController?>();
+    if (updater == null) return const SizedBox.shrink();
+    return ListTile(
+      leading: const Icon(Icons.system_update),
+      title: Text(context.t('update_check')),
+      subtitle: FutureBuilder<String>(
+        future: updater.installedVersion,
+        builder: (context, snapshot) {
+          final version = snapshot.data;
+          return version == null
+              ? const SizedBox.shrink()
+              : Text(
+                  context.t('update_installed_version', {'version': version}),
+                );
+        },
+      ),
+      onTap: () {
+        final rootContext = Navigator.of(context, rootNavigator: true).context;
+        if (closeDrawer) Scaffold.of(context).closeDrawer();
+        updater.check(rootContext, manual: true);
+      },
+    );
+  }
+}
 
 class AppUpdateController {
   AppUpdateController(this._prefs);
@@ -17,6 +50,9 @@ class AppUpdateController {
   static const _lastCheck = 'update_last_check';
   static const _requiredRelease = 'update_required_release';
   final SharedPreferences _prefs;
+  late final Future<String> installedVersion = PackageInfo.fromPlatform().then(
+    (info) => info.version,
+  );
   bool _checking = false;
 
   Future<void> check(BuildContext context, {bool manual = false}) async {
@@ -25,8 +61,9 @@ class AppUpdateController {
     AppRelease? release;
     var required = false;
     var failed = false;
+    var installed = '';
     try {
-      final installed = (await PackageInfo.fromPlatform()).version;
+      installed = await installedVersion;
       final cached = _prefs.getString(_requiredRelease);
       if (cached != null) {
         final previous = AppRelease.fromJson(
@@ -95,7 +132,9 @@ class AppUpdateController {
       } else if (manual) {
         showSnack(
           context,
-          context.tr(failed ? 'update_check_error' : 'update_current'),
+          failed
+              ? context.tr('update_check_error')
+              : context.tr('update_current', {'version': installed}),
         );
       }
     } finally {

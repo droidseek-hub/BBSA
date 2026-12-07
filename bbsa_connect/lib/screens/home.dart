@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_viewer.dart';
 import 'drawer.dart';
 
 /// Home. Positions follow the reference at a 390-wide viewport; the page
@@ -205,14 +206,11 @@ class _FeaturedCard extends StatelessWidget {
     final repo = context.read<Session>().repo;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 9),
-      child: SizedBox(
-        height: 152,
-        child: AsyncView<List<Tournament>>(
-          load: () => repo.tournaments(completed: false),
-          isEmpty: (l) => l.isEmpty,
-          emptyKey: 'no_upcoming',
-          builder: (context, list, _) => _FeaturedBody(t: list.first),
-        ),
+      child: AsyncView<List<Tournament>>(
+        load: () => repo.tournaments(completed: false),
+        isEmpty: (l) => l.isEmpty,
+        emptyKey: 'no_upcoming',
+        builder: (context, list, _) => _FeaturedBody(t: list.first),
       ),
     );
   }
@@ -236,98 +234,68 @@ class _FeaturedBody extends StatelessWidget {
         onTap: () => context.push('/events/${t.id}'),
         child: Stack(
           children: [
-            Positioned(
-              right: 0,
-              top: 0,
-              bottom: 0,
-              width: 230,
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (r) => const LinearGradient(
-                  colors: [Colors.transparent, Colors.black],
-                  stops: [0, 0.55],
-                ).createShader(r),
-                child: const BbsaImage('asset:featured'),
-              ),
-            ),
-            // Red brush hint at the top edge, as in the reference.
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: 3,
-              child: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(colors: [Color(0xAA7A0811), Colors.transparent], stops: [0, 0.6]),
+            if (t.imageUrl case final poster? when poster.isNotEmpty)
+              Positioned(right: 9, top: 9, child: PosterThumbnail(poster))
+            else
+              Positioned.fill(
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (rect) => const LinearGradient(
+                    colors: [Colors.transparent, Colors.black],
+                    stops: [0.4, 1],
+                  ).createShader(rect),
+                  child: const BbsaImage('asset:featured'),
                 ),
               ),
-            ),
-            Positioned(
-              left: 9,
-              top: 11,
-              child: Container(
-                width: 25,
-                height: 25,
-                decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(4)),
-                child: const Icon(Icons.calendar_month_rounded, size: 18, color: C.white),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                14,
+                9,
+                t.imageUrl?.isNotEmpty == true ? 117 : 14,
+                12,
               ),
-            ),
-            Positioned(
-              left: 43,
-              top: 13,
-              child: Text(context.t('upcoming_header'),
-                  style: roboto(size: 13.5, weight: FontWeight.w700, color: C.red, height: 1.2)),
-            ),
-            Positioned(
-              right: 4,
-              top: 8,
-              child: TextButton(
-                onPressed: () => context.push('/events'),
-                style: TextButton.styleFrom(
-                  foregroundColor: C.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(context.t('see_all'), style: roboto(size: 12.5)),
-                    const SizedBox(width: 5),
-                    const Icon(Icons.arrow_forward, size: 15, color: C.white),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 17,
-              right: 60,
-              top: 43,
-              child: Text(
-                t.title.replaceFirst('Petanque ', 'Petanque\n'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: roboto(size: 17.5, weight: FontWeight.w700, height: 1.3),
-              ),
-            ),
-            Positioned(
-              left: 15,
-              top: 97,
-              child: _IconLine(icon: Icons.calendar_month_outlined, color: C.white, text: fmtRange(lang, t.startsOn, t.endsOn, long: true)),
-            ),
-            Positioned(
-              left: 15,
-              top: 123,
-              child: _IconLine(icon: Icons.location_on, color: C.red, text: t.venue),
-            ),
-            Positioned(
-              right: 7,
-              top: 95,
-              child: Container(
-                width: 37,
-                height: 37,
-                decoration: const BoxDecoration(color: C.red, shape: BoxShape.circle),
-                child: const Icon(Icons.arrow_forward, size: 23, color: C.white),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.t('upcoming_header'),
+                    style: roboto(
+                      size: 13.5,
+                      weight: FontWeight.w700,
+                      color: C.red,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: roboto(
+                      size: 17.5,
+                      weight: FontWeight.w700,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _IconLine(
+                    icon: Icons.calendar_month_outlined,
+                    color: C.white,
+                    text: fmtRange(lang, t.startsOn, t.endsOn, long: true),
+                  ),
+                  const SizedBox(height: 5),
+                  _IconLine(
+                    icon: Icons.location_on,
+                    color: C.red,
+                    text: t.venue,
+                  ),
+                  TextButton.icon(
+                    onPressed: () => context.push('/events'),
+                    iconAlignment: IconAlignment.end,
+                    icon: const Icon(Icons.arrow_forward, size: 15),
+                    label: Text(context.t('see_all')),
+                    style: TextButton.styleFrom(foregroundColor: C.white),
+                  ),
+                ],
               ),
             ),
           ],
@@ -338,7 +306,11 @@ class _FeaturedBody extends StatelessWidget {
 }
 
 class _IconLine extends StatelessWidget {
-  const _IconLine({required this.icon, required this.color, required this.text});
+  const _IconLine({
+    required this.icon,
+    required this.color,
+    required this.text,
+  });
   final IconData icon;
   final Color color;
   final String text;
@@ -349,7 +321,14 @@ class _IconLine extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 11),
-        Text(text, style: roboto(size: 13.5, height: 1.1)),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: roboto(size: 13.5, height: 1.1),
+          ),
+        ),
       ],
     );
   }

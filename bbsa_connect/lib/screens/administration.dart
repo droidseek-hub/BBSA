@@ -301,17 +301,6 @@ class _MembersDirectoryScreenState extends State<MembersDirectoryScreen> {
   }
 }
 
-const _positions = {
-  'pengerusi': 'position_pengerusi',
-  'timbalan_pengerusi': 'position_timbalan_pengerusi',
-  'setiausaha': 'position_setiausaha',
-  'penolong_setiausaha': 'position_penolong_setiausaha',
-  'bendahari': 'position_bendahari',
-  'penolong_bendahari': 'position_penolong_bendahari',
-  'ajk': 'position_ajk',
-  'pemeriksa_kira_kira': 'position_pemeriksa_kira_kira',
-};
-
 class PositionsScreen extends StatefulWidget {
   const PositionsScreen({super.key});
 
@@ -336,7 +325,7 @@ class _PositionsScreenState extends State<PositionsScreen> {
           'position',
           'positions',
           value: position,
-          options: const {'': 'remove_position', ..._positions},
+          options: const {'': 'remove_position', ...positionLabels},
         ),
       ],
       (values) async {
