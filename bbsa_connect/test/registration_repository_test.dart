@@ -106,13 +106,22 @@ void main() {
     expect(result.emailSent, isFalse);
   });
 
-  test('review conflicts preserve the backend code', () async {
+  test('review conflicts use the application error code', () async {
     statusCode = 409;
     response = {'ok': false, 'code': 'not_pending'};
     await expectLater(
       repo.rejectApplication('reference', note: ' '),
-      throwsA(isA<AppException>().having((error) => error.code, 'code', 'not_pending')),
+      throwsA(isA<AppException>().having((error) => error.code, 'code', 'application_not_pending')),
     );
     expect(body, {'action': 'reject_application', 'application_id': 'reference'});
+  });
+
+  test('review of a missing application uses the application error code', () async {
+    statusCode = 404;
+    response = {'ok': false, 'code': 'not_found'};
+    await expectLater(
+      repo.approveApplication('reference'),
+      throwsA(isA<AppException>().having((error) => error.code, 'code', 'application_not_found')),
+    );
   });
 }

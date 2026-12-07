@@ -396,7 +396,7 @@ class _ApplicationReviewState extends State<_ApplicationReview> {
     } on AppException catch (e) {
       if (!mounted) return;
       final message = _err(context, e);
-      if (e.code == 'not_pending' || e.code == 'not_found') {
+      if (e.code == 'application_not_pending' || e.code == 'application_not_found') {
         Navigator.pop(context, message);
       } else {
         setState(() => _error = message);

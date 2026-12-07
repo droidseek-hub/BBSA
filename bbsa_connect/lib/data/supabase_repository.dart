@@ -152,12 +152,21 @@ class SupabaseRepository implements Repository {
     });
   }
 
-  Future<Map<String, dynamic>> _reviewApplication(Map<String, dynamic> body) => _guard(() async {
+  Future<Map<String, dynamic>> _reviewApplication(Map<String, dynamic> body) async {
+    try {
+      return await _guard(() async {
         final res = await _sb.functions.invoke('members-admin', body: body);
         final data = res.data as Map<String, dynamic>;
         if (data['ok'] != true) throw AppException((data['code'] as String?) ?? 'error_generic');
         return data;
       });
+    } on AppException catch (e) {
+      if (e.code == 'not_found' || e.code == 'not_pending') {
+        throw AppException('application_${e.code}');
+      }
+      rethrow;
+    }
+  }
 
   @override
   Future<String> requestPasswordReset(String identifier, String phoneLast4) => _guard(() async {

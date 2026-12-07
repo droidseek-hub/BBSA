@@ -246,8 +246,8 @@ const Map<String, List<String>> _strings = {
   'application_approved_notice': ['Permohonan diluluskan. No. ahli {no}.', 'Application approved. Member number {no}.'],
   'application_rejected_notice': ['Permohonan ditolak.', 'Application rejected.'],
   'application_email_warning': ['No. ahli {no} telah dicipta, tetapi e-mel gagal dihantar. Minta ahli guna Lupa Kata Laluan dengan no. ahli dan 4 digit terakhir no. telefon.', 'Member {no} was created, but the email could not be sent. Ask the member to use Forgot Password with their member number and the last 4 digits of their phone number.'],
-  'not_found': ['Permohonan tidak ditemui.', 'Application not found.'],
-  'not_pending': ['Permohonan ini sudah disemak.', 'This application was already reviewed.'],
+  'application_not_found': ['Permohonan tidak ditemui.', 'Application not found.'],
+  'application_not_pending': ['Permohonan ini sudah disemak.', 'This application was already reviewed.'],
 
   // password reset
   'reset_title': ['Lupa Kata Laluan', 'Forgot Password'],
