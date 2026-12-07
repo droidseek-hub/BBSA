@@ -4,6 +4,7 @@ import 'package:bbsa_connect/data/models.dart';
 import 'package:bbsa_connect/data/repository.dart';
 import 'package:bbsa_connect/screens/admin.dart';
 import 'package:bbsa_connect/screens/auth.dart';
+import 'package:bbsa_connect/screens/home.dart';
 import 'package:bbsa_connect/screens/member.dart';
 import 'package:bbsa_connect/state/session.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +34,7 @@ void main() {
   Future<void> openScreen(
     WidgetTester tester, {
     Widget screen = const ApplyScreen(),
+    double statusBarHeight = 0,
   }) async {
     // Use a bundled font for these behavior tests so they can run offline.
     final font = await tester.runAsync(
@@ -72,11 +74,56 @@ void main() {
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider.value(value: session),
         ],
-        child: MaterialApp(home: screen, theme: ThemeData.dark()),
+        child: MaterialApp(
+          home: screen,
+          theme: ThemeData.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: EdgeInsets.only(top: statusBarHeight),
+              viewPadding: EdgeInsets.only(top: statusBarHeight),
+            ),
+            child: child!,
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('home shows renewal and retries tournament loading', (
+    tester,
+  ) async {
+    repo.expiry = DateTime(2024, 12, 31);
+    await session.signIn('BBSA-0001', 'test-password');
+    await openScreen(tester, screen: const HomeScreen());
+
+    expect(find.text('Membership Expired'), findsOneWidget);
+    expect(find.text('Renew Membership').hitTestable(), findsOneWidget);
+    expect(
+      find.text('No internet connection. Please try again.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No upcoming tournaments.'), findsOneWidget);
+    expect(repo.tournamentLoads, 2);
+  });
+
+  testWidgets('profile header clears the status bar', (tester) async {
+    await session.signIn('BBSA-0001', 'test-password');
+    await openScreen(
+      tester,
+      screen: const ProfileScreen(),
+      statusBarHeight: 44,
+    );
+
+    final title = find.text('Member Profile');
+    expect(title, findsOneWidget);
+    expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(44));
+    final photoAction = find.byTooltip('Change profile photo');
+    expect(tester.getSize(photoAction).shortestSide, greaterThanOrEqualTo(48));
+  });
 
   testWidgets('shows the position conflict and current holder in Malay', (
     tester,
@@ -251,6 +298,24 @@ class _RegistrationRepository extends Fake implements Repository {
     createdMember = input;
     throw const AppException('position_taken', 'BBSA-0005');
   }
+
+  int tournamentLoads = 0;
+
+  @override
+  Future<List<Tournament>> tournaments({
+    required bool completed,
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    if (++tournamentLoads == 1) throw const AppException('error_network');
+    return [];
+  }
+
+  @override
+  Future<List<Announcement>> announcements() async => [];
+
+  @override
+  Future<List<AppNotification>> notifications() async => [];
 
   static const reference = '12345678-1234-1234-1234-123456789abc';
 

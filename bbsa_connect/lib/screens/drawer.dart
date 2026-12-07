@@ -56,6 +56,8 @@ class BbsaDrawer extends StatelessWidget {
             if (session.allows('card.scan')) _item(Icons.qr_code_scanner_rounded, context.t('menu_scan'), () => go('/imbas')),
             if (session.hasAdminAccess)
               _item(Icons.admin_panel_settings_outlined, context.t('menu_admin'), () => go('/admin')),
+            _item(Icons.groups_outlined, context.t('ajk_title'), () => go('/ajk')),
+            _item(Icons.call_outlined, context.t('hubungi_title'), () => go('/hubungi')),
             const AppUpdateTile(closeDrawer: true),
             const Divider(color: C.border, height: 24),
             Padding(

@@ -87,20 +87,20 @@ class AnnouncementTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF141416),
-      borderRadius: BorderRadius.circular(14),
+      color: C.surface,
+      borderRadius: BorderRadius.circular(Ui.radius),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(Ui.radius),
         onTap: () => context.push('/pengumuman/${a.id}'),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(13, 16, 10, 16),
           child: Row(
             children: [
               Container(
-                width: 68,
-                height: 68,
+                width: Ui.target,
+                height: Ui.target,
                 decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.campaign, color: C.white, size: 38),
+                child: const Icon(Icons.campaign, color: C.white, size: 28),
               ),
               const SizedBox(width: 15),
               Expanded(
@@ -194,9 +194,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             final n = list[i];
             return Material(
               color: n.read ? C.surface : const Color(0xFF221214),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(Ui.radius),
               child: ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ui.radius)),
                 contentPadding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
                 leading: Icon(_icon(n.linkType), color: C.red, size: 28),
                 title: Text(n.title, style: roboto(size: 16, weight: n.read ? FontWeight.w500 : FontWeight.w700)),
@@ -261,7 +261,7 @@ class GalleryScreen extends StatelessWidget {
             final a = list[i];
             return Material(
               color: C.surface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(Ui.radius),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: () => context.push('/galeri/${a.id}', extra: a.title),
@@ -433,9 +433,11 @@ class _AlbumGridState extends State<_AlbumGrid> {
           itemBuilder: (context, index) {
             final selected = _selected.contains(index);
             return Semantics(
+              button: true,
+              label: context.t('album_photo_label', {'n': index + 1}),
               selected: selecting ? selected : null,
               child: Material(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(Ui.radius),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: ValueKey('album-photo-$index'),
@@ -613,6 +615,7 @@ class _AlbumPhotoViewerState extends State<_AlbumPhotoViewer> {
       ],
     ),
     body: SafeArea(
+      top: false,
       child: PageView.builder(
         controller: _pages,
         physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
@@ -666,7 +669,7 @@ class CommitteeScreen extends StatelessWidget {
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, i) => Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(Ui.radius)),
             child: Row(children: [
               ClipOval(
                 child: SizedBox(
@@ -682,7 +685,7 @@ class CommitteeScreen extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(list[i].name, style: roboto(size: 16.5, weight: FontWeight.w700)),
                   const SizedBox(height: 3),
-                  Text(context.t('position_${list[i].role}'), style: roboto(size: 14, color: C.red, weight: FontWeight.w600)),
+                  Text(context.t('position_${list[i].role}'), style: roboto(size: 14, color: C.redText, weight: FontWeight.w600)),
                 ]),
               ),
             ]),
@@ -720,9 +723,9 @@ class ContactScreen extends StatelessWidget {
             };
             return Material(
               color: C.surface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(Ui.radius),
               child: ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ui.radius)),
                 leading: Container(
                   width: 44,
                   height: 44,

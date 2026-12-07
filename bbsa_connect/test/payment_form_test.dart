@@ -39,7 +39,8 @@ void main() {
     );
     expect(find.text('DuitNow QR'), findsNothing);
     expect(find.text('Butiran bank'), findsNothing);
-    await tester.ensureVisible(find.text('Simpan'));
+    // The submit action stays visible while the sheet body can scroll.
+    expect(find.text('Simpan').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
     expect(find.text('Sila lampirkan resit yang sah.'), findsOneWidget);
@@ -58,6 +59,7 @@ void main() {
                 onPressed: () async {
                   status = await showModalBottomSheet<PaymentStatus>(
                     context: context,
+                    isScrollControlled: true,
                     builder: (_) => PaymentForm(repo: repo, record: true),
                   );
                 },
@@ -71,7 +73,11 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, ' bbsa-1234 ');
-    await tester.ensureVisible(find.text('Simpan'));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    // The submit action stays visible while the sheet body can scroll.
+    expect(find.text('Simpan').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
     expect(repo.recorded, ('BBSA-1234', 'cash', null, null));

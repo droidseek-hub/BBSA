@@ -1,9 +1,17 @@
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+abstract final class Ui {
+  static const radius = 12.0;
+  static const target = 48.0;
+  static const pagePadding = EdgeInsets.all(16);
+}
+
 /// Colours sampled from the BBSA Connect reference mockup.
 abstract final class C {
   static const red = Color(0xFFE00F14);
+  static const redText = Color(0xFFFF666A);
+  static const greenOnPanel = Color(0xFF13753A);
   static const black = Color(0xFF000000);
   static const bg = Color(0xFF0B0C0E);
   static const surface = Color(0xFF181818);
@@ -30,15 +38,14 @@ TextStyle roboto({
   double? height,
   double? spacing,
   FontStyle? style,
-}) =>
-    GoogleFonts.roboto(
-      fontSize: size,
-      fontWeight: weight,
-      color: color,
-      height: height,
-      letterSpacing: spacing,
-      fontStyle: style,
-    );
+}) => GoogleFonts.roboto(
+  fontSize: size,
+  fontWeight: weight,
+  color: color,
+  height: height ?? 1.3,
+  letterSpacing: spacing,
+  fontStyle: style,
+);
 
 ThemeData buildTheme() {
   final base = ThemeData(
@@ -51,14 +58,44 @@ ThemeData buildTheme() {
       surface: C.surface,
       onPrimary: C.white,
       onSurface: C.white,
-      error: C.red,
+      error: C.redText,
     ),
     splashFactory: InkRipple.splashFactory,
   );
   return base.copyWith(
-    textTheme: GoogleFonts.robotoTextTheme(base.textTheme).apply(
-      bodyColor: C.white,
-      displayColor: C.white,
+    textTheme: GoogleFonts.robotoTextTheme(base.textTheme)
+        .apply(bodyColor: C.white, displayColor: C.white),
+    inputDecorationTheme: const InputDecorationThemeData(
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      labelStyle: TextStyle(color: C.white),
+      floatingLabelStyle: TextStyle(color: C.white),
+    ),
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+    visualDensity: VisualDensity.standard,
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size.square(Ui.target)),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: C.redText,
+        minimumSize: const Size(0, Ui.target),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: C.white,
+        minimumSize: const Size(0, Ui.target),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Ui.radius),
+        ),
+      ),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: C.black,
+      foregroundColor: C.white,
+      centerTitle: true,
+      titleTextStyle: roboto(size: 20, weight: FontWeight.w600),
+      scrolledUnderElevation: 0,
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: C.surface2,

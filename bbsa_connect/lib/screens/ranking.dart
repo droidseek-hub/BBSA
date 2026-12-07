@@ -25,7 +25,7 @@ class _RankingScreenState extends State<RankingScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(22, 5, 15, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: PillTabs(
               labels: [context.t('lelaki'), context.t('wanita')],
               index: _tab,
@@ -39,9 +39,23 @@ class _RankingScreenState extends State<RankingScreen> {
             child: Row(
               children: [
                 const SizedBox(width: 38, child: SizedBox()),
-                SizedBox(width: 41, child: Text('#', style: roboto(size: 17.5, weight: FontWeight.w500))),
-                Expanded(child: Text(context.t('nama_pemain'), style: roboto(size: 17.5, weight: FontWeight.w500))),
-                Text(context.t('mata'), style: roboto(size: 17.5, weight: FontWeight.w500)),
+                SizedBox(
+                  width: 41,
+                  child: Text(
+                    '#',
+                    style: roboto(size: 17.5, weight: FontWeight.w500),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    context.t('nama_pemain'),
+                    style: roboto(size: 17.5, weight: FontWeight.w500),
+                  ),
+                ),
+                Text(
+                  context.t('mata'),
+                  style: roboto(size: 17.5, weight: FontWeight.w500),
+                ),
                 const SizedBox(width: 23),
               ],
             ),
@@ -50,20 +64,35 @@ class _RankingScreenState extends State<RankingScreen> {
             child: AsyncView<List<RankingEntry>>(
               key: ValueKey(_tab),
               load: () => repo.rankings(_tab == 0 ? 'L' : 'W'),
+              isEmpty: (items) => items.isEmpty,
               builder: (context, list, reload) => RefreshIndicator(
                 onRefresh: () async => reload(),
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 1, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                   children: [
-                    ListTile(title: Text(context.t('ranking_season', {'year': list.firstOrNull?.season ?? DateTime.now().year}))),
-                    if (list.isEmpty) ListTile(title: Text(context.t('empty'))),
+                    ListTile(
+                      title: Text(
+                        context.t('ranking_season', {
+                          'year':
+                              list.firstOrNull?.season ?? DateTime.now().year,
+                        }),
+                      ),
+                    ),
                     Container(
                       clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(12)),
+                      decoration: BoxDecoration(
+                        color: C.surface,
+                        borderRadius: BorderRadius.circular(Ui.radius),
+                      ),
                       child: Column(
                         children: [
                           for (var i = 0; i < list.length; i++) ...[
-                            if (i > 0) const Divider(height: 1, thickness: 1, color: Color(0xFF262626)),
+                            if (i > 0)
+                              const Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: Color(0xFF262626),
+                              ),
                             _Row(e: list[i]),
                           ],
                         ],
@@ -86,7 +115,12 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final medal = switch (e.rank) { 1 => C.gold, 2 => C.silver, 3 => C.bronze, _ => null };
+    final medal = switch (e.rank) {
+      1 => C.gold,
+      2 => C.silver,
+      3 => C.bronze,
+      _ => null,
+    };
     return SizedBox(
       height: 60,
       child: Row(
@@ -95,7 +129,10 @@ class _Row extends StatelessWidget {
             width: 57,
             child: Center(
               child: medal == null
-                  ? Text('${e.rank}', style: roboto(size: 18, weight: FontWeight.w600))
+                  ? Text(
+                      '${e.rank}',
+                      style: roboto(size: 18, weight: FontWeight.w600),
+                    )
                   : Container(
                       width: 35,
                       height: 35,
@@ -103,16 +140,36 @@ class _Row extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: medal,
                         shape: BoxShape.circle,
-                        boxShadow: [BoxShadow(color: medal.withValues(alpha: 0.35), blurRadius: 6)],
+                        boxShadow: [
+                          BoxShadow(
+                            color: medal.withValues(alpha: 0.35),
+                            blurRadius: 6,
+                          ),
+                        ],
                       ),
-                      child: Text('${e.rank}',
-                          style: roboto(size: 15, weight: FontWeight.w800, color: const Color(0xFF2A1E05))),
+                      child: Text(
+                        '${e.rank}',
+                        style: roboto(
+                          size: 15,
+                          weight: FontWeight.w800,
+                          color: C.ink,
+                        ),
+                      ),
                     ),
             ),
           ),
           const SizedBox(width: 12),
-          Expanded(child: Text(e.name, overflow: TextOverflow.ellipsis, style: roboto(size: 18.8, weight: FontWeight.w600))),
-          Text('${e.points}', style: roboto(size: 18.8, weight: FontWeight.w700)),
+          Expanded(
+            child: Text(
+              e.name,
+              overflow: TextOverflow.ellipsis,
+              style: roboto(size: 18.8, weight: FontWeight.w600),
+            ),
+          ),
+          Text(
+            '${e.points}',
+            style: roboto(size: 18.8, weight: FontWeight.w700),
+          ),
           const SizedBox(width: 21),
         ],
       ),

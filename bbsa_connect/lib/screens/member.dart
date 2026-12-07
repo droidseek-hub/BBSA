@@ -36,14 +36,20 @@ class _Qr extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => QrImageView(
-        data: data,
-        size: size,
-        padding: EdgeInsets.zero,
-        backgroundColor: Colors.transparent,
-        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
-        dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
-        errorCorrectionLevel: QrErrorCorrectLevel.M,
-      );
+    data: data,
+    size: size,
+    padding: EdgeInsets.zero,
+    backgroundColor: Colors.transparent,
+    eyeStyle: const QrEyeStyle(
+      eyeShape: QrEyeShape.square,
+      color: Colors.black,
+    ),
+    dataModuleStyle: const QrDataModuleStyle(
+      dataModuleShape: QrDataModuleShape.square,
+      color: Colors.black,
+    ),
+    errorCorrectionLevel: QrErrorCorrectLevel.M,
+  );
 }
 
 // ------------------------------------------------------------- Profil Ahli
@@ -53,12 +59,12 @@ class ProfileScreen extends StatelessWidget {
   Future<void> _pickPhoto(BuildContext context) async {
     final session = context.read<Session>();
     try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-      );
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery);
       if (file == null || !context.mounted) return;
       if (await file.length() > 5 * 1024 * 1024) {
-        if (context.mounted) showSnack(context, context.tr('profile_photo_too_large'));
+        if (context.mounted) {
+          showSnack(context, context.tr('profile_photo_too_large'));
+        }
         return;
       }
       final bytes = await file.readAsBytes();
@@ -73,7 +79,9 @@ class ProfileScreen extends StatelessWidget {
       await session.uploadPhoto(cropped, 'jpeg');
       if (context.mounted) showSnack(context, context.tr('photo_updated'));
     } catch (_) {
-      if (context.mounted) showSnack(context, context.tr('profile_photo_upload_failed'));
+      if (context.mounted) {
+        showSnack(context, context.tr('profile_photo_upload_failed'));
+      }
     }
   }
 
@@ -90,7 +98,11 @@ class ProfileScreen extends StatelessWidget {
     const heicBrands = {'heic', 'heix', 'hevc', 'hevx'};
     if (heicBrands.contains(tag(8))) return 'heic';
     final boxSize = ByteData.sublistView(bytes).getUint32(0);
-    for (var offset = 16; offset + 4 <= boxSize && offset + 4 <= bytes.length; offset += 4) {
+    for (
+      var offset = 16;
+      offset + 4 <= boxSize && offset + 4 <= bytes.length;
+      offset += 4
+    ) {
       if (heicBrands.contains(tag(offset))) return 'heic';
     }
     return null;
@@ -105,123 +117,183 @@ class ProfileScreen extends StatelessWidget {
       (Icons.call, context.t('f_phone'), m.phoneDisplay),
       (Icons.mail, context.t('f_email'), m.email ?? '-'),
       (Icons.calendar_month, context.t('f_joined'), fmtDate(lang, m.joinedOn)),
-      (Icons.event, context.t('f_expires'), m.expiresOn == null ? '-' : fmtDate(lang, m.expiresOn!)),
+      (
+        Icons.event,
+        context.t('f_expires'),
+        m.expiresOn == null ? '-' : fmtDate(lang, m.expiresOn!),
+      ),
       (Icons.badge, context.t('f_category'), m.category),
     ];
     return Scaffold(
       backgroundColor: C.black,
-      body: RefreshIndicator(
-        onRefresh: context.read<Session>().refresh,
-        child: ListView(
-          padding: EdgeInsets.only(top: topInset(context), bottom: 24),
-          children: [
-            BbsaHeader(title: context.t('profil_title')),
-            const AppUpdateTile(),
-            const SizedBox(height: 13),
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 10),
-              padding: const EdgeInsets.fromLTRB(19, 19, 18, 30),
-              decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(15)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: SizedBox(
-                      width: 155,
-                      height: 155,
-                      child: Stack(
-                        children: [
-                          ClipOval(child: SizedBox.expand(child: BbsaImage(m.photoUrl))),
-                          Positioned(
-                            right: 2,
-                            bottom: 6,
-                            child: Material(
-                              color: C.red,
-                              shape: const CircleBorder(side: BorderSide(color: C.panel, width: 2)),
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: () => _pickPhoto(context),
-                                child: const SizedBox(
-                                  width: 37,
-                                  height: 37,
-                                  child: Icon(Icons.photo_camera_rounded, color: C.white, size: 19),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: context.read<Session>().refresh,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              BbsaHeader(title: context.t('profil_title')),
+              const AppUpdateTile(),
+              const SizedBox(height: 13),
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.fromLTRB(19, 19, 18, 30),
+                decoration: BoxDecoration(
+                  color: C.panel,
+                  borderRadius: BorderRadius.circular(Ui.radius),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: SizedBox(
+                        width: 155,
+                        height: 155,
+                        child: Stack(
+                          children: [
+                            ClipOval(
+                              child: SizedBox.expand(
+                                child: BbsaImage(m.photoUrl),
+                              ),
+                            ),
+                            Positioned(
+                              right: 2,
+                              bottom: 6,
+                              child: Material(
+                                color: C.red,
+                                shape: const CircleBorder(
+                                  side: BorderSide(color: C.panel, width: 2),
+                                ),
+                                child: IconButton(
+                                  tooltip: context.t('change_profile_photo'),
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size.square(Ui.target),
+                                  ),
+                                  onPressed: () => _pickPhoto(context),
+                                  icon: const Icon(
+                                    Icons.photo_camera_rounded,
+                                    color: C.white,
+                                    size: 20,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 17),
-                  Text(m.fullName, style: roboto(size: 25.5, weight: FontWeight.w700, color: C.ink, height: 1.15)),
-                  const SizedBox(height: 10),
-                  Text(m.memberNo, style: roboto(size: 20, weight: FontWeight.w700, color: C.ink, height: 1.2)),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Icon(
-                        status == MemberStatus.aktif ? Icons.check_circle : Icons.error,
-                        color: status == MemberStatus.aktif ? C.green : C.red,
-                        size: 22,
-                      ),
-                      const SizedBox(width: 16),
-                      Text(
-                        context.t(switch (status) {
-                          MemberStatus.aktif => 'status_aktif',
-                          MemberStatus.tamat => 'status_tamat',
-                          MemberStatus.tidakAktif => 'status_tidak_aktif',
-                        }),
-                        style: roboto(size: 18, weight: FontWeight.w700, color: C.ink),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 25),
-                  for (var i = 0; i < rows.length; i++) ...[
-                    SizedBox(
-                      height: 46,
-                      child: Row(
-                        children: [
-                          SizedBox(width: 22, child: Icon(rows[i].$1, size: 19, color: C.ink)),
-                          const SizedBox(width: 16),
-                          Text(rows[i].$2, style: roboto(size: 16.5, color: C.inkSoft)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              rows[i].$3,
-                              textAlign: TextAlign.right,
-                              overflow: TextOverflow.ellipsis,
-                              style: roboto(size: 16.5, weight: FontWeight.w500, color: i == 1 ? C.inkSoft : C.ink),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (i < rows.length - 1) const Padding(
-                      padding: EdgeInsets.only(left: 38),
-                      child: Divider(height: 1, thickness: 1, color: C.divider),
-                    ),
-                  ],
-                  const SizedBox(height: 30),
-                  Center(
-                    child: Tooltip(
-                      message: context.t('tap_card'),
-                      child: InkWell(
-                        onTap: () => context.push('/kad'),
-                        child: Column(
-                          children: [
-                            _Qr(data: memberQr(m.memberNo), size: 142),
-                            const SizedBox(height: 22),
-                            Text(m.memberNo, style: roboto(size: 16, color: C.inkSoft)),
                           ],
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 17),
+                    Text(
+                      m.fullName,
+                      style: roboto(
+                        size: 25.5,
+                        weight: FontWeight.w700,
+                        color: C.ink,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      m.memberNo,
+                      style: roboto(
+                        size: 20,
+                        weight: FontWeight.w700,
+                        color: C.ink,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Icon(
+                          status == MemberStatus.aktif
+                              ? Icons.check_circle
+                              : Icons.error,
+                          color: status == MemberStatus.aktif
+                              ? C.greenOnPanel
+                              : C.red,
+                          size: 22,
+                        ),
+                        const SizedBox(width: 16),
+                        Text(
+                          context.t(switch (status) {
+                            MemberStatus.aktif => 'status_aktif',
+                            MemberStatus.tamat => 'status_tamat',
+                            MemberStatus.tidakAktif => 'status_tidak_aktif',
+                          }),
+                          style: roboto(
+                            size: 18,
+                            weight: FontWeight.w700,
+                            color: C.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 25),
+                    for (var i = 0; i < rows.length; i++) ...[
+                      SizedBox(
+                        height: 46,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 22,
+                              child: Icon(rows[i].$1, size: 19, color: C.ink),
+                            ),
+                            const SizedBox(width: 16),
+                            Text(
+                              rows[i].$2,
+                              style: roboto(size: 16.5, color: C.inkSoft),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                rows[i].$3,
+                                textAlign: TextAlign.right,
+                                overflow: TextOverflow.ellipsis,
+                                style: roboto(
+                                  size: 16.5,
+                                  weight: FontWeight.w500,
+                                  color: i == 1 ? C.inkSoft : C.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (i < rows.length - 1)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 38),
+                          child: Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: C.divider,
+                          ),
+                        ),
+                    ],
+                    const SizedBox(height: 30),
+                    Center(
+                      child: Tooltip(
+                        message: context.t('tap_card'),
+                        child: InkWell(
+                          onTap: () => context.push('/kad'),
+                          child: Column(
+                            children: [
+                              _Qr(data: memberQr(m.memberNo), size: 142),
+                              const SizedBox(height: 22),
+                              Text(
+                                m.memberNo,
+                                style: roboto(size: 16, color: C.inkSoft),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -243,79 +315,161 @@ class CardScreen extends StatelessWidget {
     });
     return Scaffold(
       backgroundColor: C.black,
-      body: ListView(
-        padding: EdgeInsets.only(top: topInset(context), bottom: 24),
-        children: [
-          BbsaHeader(title: context.t('card_title')),
-          const SizedBox(height: 13),
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 12),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(15)),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 246,
-                  child: Stack(
-                    alignment: Alignment.topCenter,
-                    children: [
-                      const Positioned.fill(child: BbsaImage('asset:card_header')),
-                      const Positioned(top: 34, child: SizedBox(width: 132, height: 132, child: BbsaImage('asset:logo', fit: BoxFit.contain))),
-                      Positioned(
-                        top: 171,
-                        child: Text('BINTULU BOULES SPORT ASSOCIATION',
-                            style: roboto(size: 8.5, weight: FontWeight.w700, spacing: 0.6)),
-                      ),
-                      Positioned(
-                        top: 183,
-                        child: Text.rich(
-                          TextSpan(children: [
-                            TextSpan(text: '${context.t('card_word1')} ', style: roboto(size: 41, weight: FontWeight.w900, color: C.red, height: 1)),
-                            TextSpan(text: context.t('card_word2'), style: roboto(size: 41, weight: FontWeight.w900, height: 1)),
-                          ]),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            BbsaHeader(title: context.t('card_title')),
+            const SizedBox(height: 13),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: C.panel,
+                borderRadius: BorderRadius.circular(Ui.radius),
+              ),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 246,
+                    child: Stack(
+                      alignment: Alignment.topCenter,
+                      children: [
+                        const Positioned.fill(
+                          child: BbsaImage('asset:card_header'),
+                        ),
+                        const Positioned(
+                          top: 34,
+                          child: SizedBox(
+                            width: 132,
+                            height: 132,
+                            child: BbsaImage('asset:logo', fit: BoxFit.contain),
+                          ),
+                        ),
+                        Positioned(
+                          top: 171,
+                          child: Text(
+                            'BINTULU BOULES SPORT ASSOCIATION',
+                            style: roboto(
+                              size: 8.5,
+                              weight: FontWeight.w700,
+                              spacing: 0.6,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 183,
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '${context.t('card_word1')} ',
+                                  style: roboto(
+                                    size: 41,
+                                    weight: FontWeight.w900,
+                                    color: C.red,
+                                    height: 1,
+                                  ),
+                                ),
+                                TextSpan(
+                                  text: context.t('card_word2'),
+                                  style: roboto(
+                                    size: 41,
+                                    weight: FontWeight.w900,
+                                    height: 1,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 226,
+                          child: Text(
+                            'BINTULU BOULES SPORT ASSOCIATION',
+                            style: roboto(
+                              size: 7,
+                              weight: FontWeight.w500,
+                              spacing: 0.8,
+                              color: const Color(0xFFBBBBBB),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: 154,
+                    height: 154,
+                    child: ClipOval(child: BbsaImage(m.photoUrl)),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    m.fullName,
+                    textAlign: TextAlign.center,
+                    style: roboto(
+                      size: 24,
+                      weight: FontWeight.w700,
+                      color: C.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    m.memberNo,
+                    style: roboto(
+                      size: 20,
+                      weight: FontWeight.w700,
+                      color: C.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    m.category,
+                    style: roboto(
+                      size: 17,
+                      weight: FontWeight.w500,
+                      color: C.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 116),
+                    height: 33,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    decoration: BoxDecoration(
+                      color: status == MemberStatus.aktif ? C.red : C.greyDark,
+                      borderRadius: BorderRadius.circular(17),
+                    ),
+                    child: Align(
+                      widthFactor: 1,
+                      child: Text(
+                        badge,
+                        style: roboto(
+                          size: 16.5,
+                          weight: FontWeight.w700,
+                          height: 1,
                         ),
                       ),
-                      Positioned(
-                        top: 226,
-                        child: Text('BINTULU BOULES SPORT ASSOCIATION',
-                            style: roboto(size: 7, weight: FontWeight.w500, spacing: 0.8, color: const Color(0xFFBBBBBB))),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 7),
-                SizedBox(width: 154, height: 154, child: ClipOval(child: BbsaImage(m.photoUrl))),
-                const SizedBox(height: 12),
-                Text(m.fullName, textAlign: TextAlign.center, style: roboto(size: 24, weight: FontWeight.w700, color: C.ink)),
-                const SizedBox(height: 6),
-                Text(m.memberNo, style: roboto(size: 20, weight: FontWeight.w700, color: C.ink)),
-                const SizedBox(height: 6),
-                Text(m.category, style: roboto(size: 17, weight: FontWeight.w500, color: C.ink)),
-                const SizedBox(height: 10),
-                Container(
-                  constraints: const BoxConstraints(minWidth: 116),
-                  height: 33,
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  decoration: BoxDecoration(
-                    color: status == MemberStatus.aktif ? C.red : C.greyDark,
-                    borderRadius: BorderRadius.circular(17),
+                  const SizedBox(height: 24),
+                  _Qr(data: memberQr(m.memberNo), size: 138),
+                  const SizedBox(height: 14),
+                  Text(
+                    context.t('valid_until_card', {
+                      'date': m.expiresOn == null
+                          ? '-'
+                          : fmtDate(context.lang, m.expiresOn!),
+                    }),
+                    style: roboto(size: 16.5, color: const Color(0xFF4A4A4A)),
                   ),
-                  child: Align(widthFactor: 1, child: Text(badge, style: roboto(size: 16.5, weight: FontWeight.w700, height: 1))),
-                ),
-                const SizedBox(height: 24),
-                _Qr(data: memberQr(m.memberNo), size: 138),
-                const SizedBox(height: 14),
-                Text(
-                  context.t('valid_until_card', {
-                    'date': m.expiresOn == null ? '-' : fmtDate(context.lang, m.expiresOn!),
-                  }),
-                  style: roboto(size: 16.5, color: const Color(0xFF4A4A4A)),
-                ),
-                const SizedBox(height: 22),
-              ],
+                  const SizedBox(height: 22),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -430,7 +584,7 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(15)),
+        decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(Ui.radius)),
         child: DefaultTextStyle.merge(
           style: const TextStyle(color: C.ink),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
