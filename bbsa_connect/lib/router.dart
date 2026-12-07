@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n.dart';
 import 'screens/admin.dart';
+import 'screens/administration.dart';
 import 'screens/auth.dart';
 import 'screens/events.dart';
 import 'screens/home.dart';
@@ -27,8 +28,23 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       if (session.recovering) return loc == '/kata-laluan-baharu' ? null : '/kata-laluan-baharu';
       if (!session.signedIn) return _public.contains(loc) && loc != '/language' ? null : '/login';
       if (_public.contains(loc)) return '/home';
-      // Admin pages: committee and admins only (the database enforces this too).
-      if (loc.startsWith('/admin') && !(session.member?.canManage ?? false)) return '/home';
+      final permissions = switch (loc) {
+        '/imbas' => ['card.scan'],
+        '/admin/permohonan' => ['applications.review'],
+        '/admin/ahli' => ['members.view'],
+        '/admin/ahli/baru' => ['members.create'],
+        '/admin/jawatan' || '/admin/jawatan/peranan' => ['positions.assign'],
+        '/admin/kewangan' => ['payments.view'],
+        '/admin/mata' => ['rankings.adjust'],
+        '/admin/log' => ['audit.read'],
+        '/admin/kejohanan' => ['tournaments.manage', 'results.enter', 'results.publish'],
+        _ when loc.startsWith('/admin/galeri') => ['gallery.upload', 'gallery.delete'],
+        _ when loc.endsWith('/keputusan') => ['results.enter', 'results.publish'],
+        _ when loc.startsWith('/admin/kejohanan/') => ['tournaments.manage'],
+        _ => <String>[],
+      };
+      if (loc == '/admin' && !session.hasAdminAccess) return '/home';
+      if (permissions.isNotEmpty && !permissions.any(session.allows)) return '/home';
       return null;
     },
     routes: [
@@ -59,7 +75,6 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       ),
       GoRoute(path: '/rankings', builder: (_, _) => const RankingScreen()),
       GoRoute(path: '/yuran', builder: (_, _) => const FeesScreen()),
-      GoRoute(path: '/yuran/bayar', builder: (_, _) => const PaymentScreen()),
       GoRoute(path: '/pengumuman', builder: (_, _) => const AnnouncementsScreen()),
       GoRoute(path: '/pengumuman/:id', builder: (_, s) => AnnouncementDetailScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/notifikasi', builder: (_, _) => const NotificationsScreen()),
@@ -68,7 +83,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       GoRoute(path: '/ajk', builder: (_, _) => const CommitteeScreen()),
       GoRoute(path: '/hubungi', builder: (_, _) => const ContactScreen()),
       GoRoute(path: '/imbas', builder: (_, _) => const ScanScreen()),
-      // Admin (committee / admin roles).
+      // Staff routes follow the permissions returned by my_access.
       GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
       GoRoute(path: '/admin/permohonan', builder: (_, _) => const AdminApplicationsScreen()),
       GoRoute(path: '/admin/kejohanan', builder: (_, _) => const AdminTournamentsScreen()),
@@ -83,7 +98,12 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       ),
       GoRoute(path: '/admin/galeri', builder: (_, _) => const AdminGalleryScreen()),
       GoRoute(path: '/admin/galeri/:id', builder: (_, s) => AdminAlbumScreen(id: s.pathParameters['id']!)),
-      GoRoute(path: '/admin/ahli', builder: (_, _) => const AdminPeopleScreen()),
+      GoRoute(path: '/admin/ahli', builder: (_, _) => const MembersDirectoryScreen()),
+      GoRoute(path: '/admin/jawatan', builder: (_, _) => const PositionsScreen()),
+      GoRoute(path: '/admin/jawatan/peranan', builder: (_, _) => const AdminPeopleScreen()),
+      GoRoute(path: '/admin/kewangan', builder: (_, _) => const TreasuryScreen()),
+      GoRoute(path: '/admin/mata', builder: (_, _) => const PointsRulesScreen()),
+      GoRoute(path: '/admin/log', builder: (_, _) => const AuditScreen()),
       GoRoute(path: '/admin/ahli/baru', builder: (_, _) => const NewMemberScreen()),
     ],
   );

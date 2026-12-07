@@ -85,8 +85,26 @@ class BbsaApp extends StatefulWidget {
   State<BbsaApp> createState() => _BbsaAppState();
 }
 
-class _BbsaAppState extends State<BbsaApp> {
+class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
   late final GoRouter _router = buildRouter(widget.session, widget.settings);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) widget.session.refreshAccess();
+  }
 
   @override
   Widget build(BuildContext context) {

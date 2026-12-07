@@ -12,6 +12,7 @@ import '../data/models.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import 'payment_form.dart';
 
 /// QR payload on the profile and card. Officials scan it and the app looks up
 /// the member's live status, so the code itself carries no status.
@@ -296,298 +297,79 @@ class _FeesScreenState extends State<FeesScreen> {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
-    final m = session.member!;
-    final lang = context.lang;
-    final status = m.status;
+    final member = session.member;
+    if (member == null) return const SizedBox.shrink();
     return InnerScaffold(
       title: context.t('yuran_title'),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          const SizedBox(height: 13),
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 18),
-            padding: const EdgeInsets.fromLTRB(18, 26, 18, 19),
-            decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(15)),
-            child: Column(
+      body: AsyncView<(double, List<Payment>)>(
+        key: ValueKey(_version),
+        load: () async => (await session.repo.annualFee(), await session.repo.payments()),
+        builder: (context, data, reload) {
+          final (fee, history) = data;
+          final pending = history.any((payment) => payment.status == PaymentStatus.pending);
+          return RefreshIndicator(
+            onRefresh: () async {
+              reload();
+              try {
+                await session.refresh();
+              } on AppException catch (error) {
+                if (context.mounted) showSnack(context, context.tr(error.code));
+              }
+            },
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16),
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 51,
-                      height: 51,
-                      decoration: BoxDecoration(
-                        color: status == MemberStatus.aktif ? C.green : C.red,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(status == MemberStatus.aktif ? Icons.check_rounded : Icons.priority_high_rounded,
-                          color: C.white, size: 36),
+                _Panel(children: [
+                  Text(context.t('status_yuran')),
+                  Text(context.t(switch (member.status) {
+                    MemberStatus.aktif => 'aktif',
+                    MemberStatus.tamat => 'tamat',
+                    MemberStatus.tidakAktif => 'tidak_aktif',
+                  }), style: roboto(size: 28, weight: FontWeight.w700)),
+                  if (member.expiresOn case final expiry?)
+                    Text("${context.t('sah_sehingga')} ${fmtDate(context.lang, expiry)}"),
+                  Text(context.t('annual_fee_instruction', {'amount': fmtMoney(fee)})),
+                  const SizedBox(height: 16),
+                  if (pending)
+                    Text(context.t('payment_waiting'))
+                  else
+                    RedButton(
+                      label: context.t('pembayaran'),
+                      onPressed: () async {
+                        final result = await showModalBottomSheet<PaymentStatus>(
+                          context: context,
+                          isScrollControlled: true,
+                          isDismissible: false,
+                          enableDrag: false,
+                          builder: (_) => PaymentForm(repo: session.repo),
+                        );
+                        if (result != null && mounted) setState(() => _version++);
+                      },
                     ),
-                    const SizedBox(width: 15),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(context.t('status_yuran'), style: roboto(size: 16, color: C.inkSoft)),
-                          const SizedBox(height: 2),
-                          Text(
-                            context.t(switch (status) {
-                              MemberStatus.aktif => 'aktif',
-                              MemberStatus.tamat => 'tamat',
-                              MemberStatus.tidakAktif => 'tidak_aktif',
-                            }),
-                            style: roboto(size: 32, weight: FontWeight.w700, color: C.ink, height: 1.25),
-                          ),
-                          const SizedBox(height: 8),
-                          Text.rich(
-                            TextSpan(children: [
-                              TextSpan(text: '${context.t('sah_sehingga')} ', style: roboto(size: 17, color: C.inkSoft)),
-                              TextSpan(
-                                text: m.expiresOn == null ? '-' : fmtDate(lang, m.expiresOn!),
-                                style: roboto(size: 17, weight: FontWeight.w600, color: C.ink),
-                              ),
-                            ]),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 36),
-                RedButton(
-                  label: context.t('pembayaran'),
-                  height: 52,
-                  radius: 12,
-                  onPressed: () async {
-                    await context.push('/yuran/bayar');
-                    if (mounted) setState(() => _version++);
-                  },
-                ),
+                ]),
+                const SizedBox(height: 16),
+                Text(context.t('rekod'), style: roboto(size: 20, weight: FontWeight.w700)),
+                if (history.isEmpty) ListTile(title: Text(context.t('empty'))),
+                for (final payment in history)
+                  ListTile(
+                    title: Text(fmtMoney(payment.amount)),
+                    subtitle: Text([
+                      fmtDate(context.lang, payment.date),
+                      context.t('payment_${payment.status.name}'),
+                      if (payment.method case final method?) context.t('method_$method'),
+                      ?payment.reviewNote,
+                    ].join(' · ')),
+                  ),
               ],
             ),
-          ),
-          const SizedBox(height: 17),
-          Container(
-            margin: const EdgeInsets.fromLTRB(10, 0, 16, 0),
-            padding: const EdgeInsets.fromLTRB(0, 12, 0, 6),
-            decoration: BoxDecoration(color: const Color(0xFF161616), borderRadius: BorderRadius.circular(15)),
-            child: AsyncView<List<Payment>>(
-              key: ValueKey(_version),
-              load: session.repo.payments,
-              builder: (context, list, _) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(left: 11, bottom: 8),
-                    child: Text(context.t('rekod'), style: roboto(size: 20, weight: FontWeight.w700)),
-                  ),
-                  if (list.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(context.t('empty'), style: roboto(size: 15, color: C.grey)),
-                    ),
-                  for (var i = 0; i < list.length; i++) ...[
-                    if (i > 0) const Divider(height: 1, thickness: 1, color: Color(0xFF242424)),
-                    SizedBox(
-                      height: 57,
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 24),
-                          SizedBox(width: 166, child: Text(fmtDate(lang, list[i].date), style: roboto(size: 19, weight: FontWeight.w500))),
-                          Expanded(child: Text(fmtMoney(list[i].amount), style: roboto(size: 19, weight: FontWeight.w500))),
-                          _PaymentIcon(list[i].status),
-                          const SizedBox(width: 7),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
 }
 
-class _PaymentIcon extends StatelessWidget {
-  const _PaymentIcon(this.status);
-  final PaymentStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (color, icon) = switch (status) {
-      PaymentStatus.success => (C.green, Icons.check_rounded),
-      PaymentStatus.pending => (C.amber, Icons.schedule_rounded),
-      PaymentStatus.failed => (C.red, Icons.close_rounded),
-    };
-    return Container(
-      width: 33,
-      height: 33,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      child: Icon(icon, color: C.white, size: 23),
-    );
-  }
-}
-
-// ---------------------------------------------------------------- Payment
-class PaymentScreen extends StatefulWidget {
-  const PaymentScreen({super.key});
-  @override
-  State<PaymentScreen> createState() => _PaymentScreenState();
-}
-
-enum _PayStage { review, gateway, result }
-
-class _PaymentScreenState extends State<PaymentScreen> {
-  _PayStage _stage = _PayStage.review;
-  PaymentStart? _start;
-  PaymentOutcome? _outcome;
-  bool _busy = false;
-  String? _error;
-  double? _fee;
-
-  @override
-  void initState() {
-    super.initState();
-    context.read<Session>().repo.annualFee().then((v) {
-      if (mounted) setState(() => _fee = v);
-    }).catchError((_) {});
-  }
-
-  Future<void> _run(Future<void> Function() f) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await f();
-    } on AppException catch (e) {
-      setState(() => _error = context.tr(e.code));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _pay() => _run(() async {
-        final s = await context.read<Session>().repo.startPayment();
-        setState(() {
-          _start = s;
-          _stage = _PayStage.gateway;
-        });
-      });
-
-  Future<void> _simulate(PaymentStatus outcome) => _run(() async {
-        final session = context.read<Session>();
-        final o = await session.repo.completeSandboxPayment(_start!.paymentId, outcome);
-        if (o.status == PaymentStatus.success) await session.refresh();
-        setState(() {
-          _outcome = o;
-          _stage = _PayStage.result;
-        });
-      });
-
-  Future<void> _checkStatus() => _run(() async {
-        final session = context.read<Session>();
-        final o = await session.repo.paymentStatus(_start!.paymentId);
-        if (o.status == PaymentStatus.success) await session.refresh();
-        setState(() => _outcome = o);
-      });
-
-  @override
-  Widget build(BuildContext context) {
-    final m = context.watch<Session>().member!;
-    final lang = context.lang;
-    return InnerScaffold(
-      title: context.t('pay_title'),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 13, 18, 24),
-        children: [
-          if (_stage == _PayStage.review) ...[
-            _Panel(children: [
-              _kv(context.t('annual_fee'), _fee == null ? '…' : fmtMoney(_fee!)),
-              const Divider(color: C.divider, height: 24),
-              _kv(context.t('f_expires'), m.expiresOn == null ? '-' : fmtDate(lang, m.expiresOn!)),
-              const SizedBox(height: 10),
-              _kv(context.t('new_validity'), fmtDate(lang, renewalUntil(m.expiresOn)), bold: true),
-            ]),
-            const SizedBox(height: 20),
-            RedButton(label: context.t('pay_now'), onPressed: _fee == null ? null : _pay, loading: _busy, height: 54),
-          ],
-          if (_stage == _PayStage.gateway) ...[
-            _Panel(children: [
-              Row(children: [
-                const Icon(Icons.science_outlined, color: C.ink),
-                const SizedBox(width: 10),
-                Expanded(child: Text(context.t('sandbox_title'), style: roboto(size: 17, weight: FontWeight.w700, color: C.ink))),
-              ]),
-              const SizedBox(height: 8),
-              Text(context.t('sandbox_note'), style: roboto(size: 14, color: C.inkSoft)),
-              const SizedBox(height: 14),
-              _kv(context.t('annual_fee'), fmtMoney(_start!.amount), bold: true),
-            ]),
-            const SizedBox(height: 18),
-            RedButton(label: context.t('sim_success'), onPressed: () => _simulate(PaymentStatus.success), loading: _busy, height: 52),
-            const SizedBox(height: 10),
-            _OutlineBtn(label: context.t('sim_pending'), onPressed: _busy ? null : () => _simulate(PaymentStatus.pending)),
-            const SizedBox(height: 10),
-            _OutlineBtn(label: context.t('sim_failed'), onPressed: _busy ? null : () => _simulate(PaymentStatus.failed)),
-          ],
-          if (_stage == _PayStage.result && _outcome != null) ..._result(context, _outcome!),
-          if (_error != null) ...[
-            const SizedBox(height: 14),
-            Text(_error!, textAlign: TextAlign.center, style: roboto(size: 14, color: const Color(0xFFFF6B6B))),
-          ],
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _result(BuildContext context, PaymentOutcome o) {
-    final lang = context.lang;
-    final (icon, color, title, body) = switch (o.status) {
-      PaymentStatus.success => (
-          Icons.check_circle,
-          C.green,
-          context.t('pay_success'),
-          context.t('pay_success_body', {'date': o.coversUntil == null ? '-' : fmtDate(lang, o.coversUntil!)}),
-        ),
-      PaymentStatus.pending => (Icons.schedule_rounded, C.amber, context.t('pay_pending'), context.t('pay_pending_body')),
-      PaymentStatus.failed => (Icons.cancel, C.red, context.t('pay_failed'), context.t('pay_failed_body')),
-    };
-    return [
-      const SizedBox(height: 24),
-      Icon(icon, size: 76, color: color),
-      const SizedBox(height: 14),
-      Text(title, textAlign: TextAlign.center, style: roboto(size: 22, weight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Text(body, textAlign: TextAlign.center, style: roboto(size: 15, color: const Color(0xFFCFCFCF))),
-      const SizedBox(height: 28),
-      if (o.status == PaymentStatus.failed)
-        RedButton(
-          label: context.t('retry'),
-          loading: _busy,
-          height: 54,
-          onPressed: () => setState(() {
-            _stage = _PayStage.review;
-            _outcome = null;
-          }),
-        ),
-      if (o.status == PaymentStatus.pending)
-        RedButton(label: context.t('check_status'), onPressed: _checkStatus, loading: _busy, height: 54),
-      const SizedBox(height: 10),
-      _OutlineBtn(label: context.t('done'), onPressed: () => context.pop()),
-    ];
-  }
-
-  Widget _kv(String k, String v, {bool bold = false}) => Row(
-        children: [
-          Expanded(child: Text(k, style: roboto(size: 15.5, color: C.inkSoft))),
-          Text(v, style: roboto(size: 16, weight: bold ? FontWeight.w700 : FontWeight.w500, color: C.ink)),
-        ],
-      );
-}
 
 class _Panel extends StatelessWidget {
   const _Panel({required this.children});
@@ -600,24 +382,7 @@ class _Panel extends StatelessWidget {
       );
 }
 
-class _OutlineBtn extends StatelessWidget {
-  const _OutlineBtn({required this.label, required this.onPressed});
-  final String label;
-  final VoidCallback? onPressed;
-  @override
-  Widget build(BuildContext context) => OutlinedButton(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: C.white,
-          side: const BorderSide(color: Color(0xFF3A3A3A)),
-          minimumSize: const Size.fromHeight(52),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        child: Text(label, style: roboto(size: 17, weight: FontWeight.w600)),
-      );
-}
 
-// ------------------------------------------------- QR scan (officials)
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key});
   @override

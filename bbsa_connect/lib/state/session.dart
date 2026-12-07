@@ -12,6 +12,29 @@ class Session extends ChangeNotifier {
 
   final Repository repo;
   Member? _member;
+  MemberAccess _access = const MemberAccess();
+  int _accessRequest = 0;
+
+  Set<String> get perms => _access.perms;
+  String? get position => _access.position;
+  String? get actingAs => _access.actingAs;
+  bool allows(String permission) => perms.contains(permission);
+  bool get hasAdminAccess => perms.any((permission) => permission != 'card.scan');
+
+  Future<void> refreshAccess() async {
+    final request = ++_accessRequest;
+    if (!signedIn) return;
+    MemberAccess access;
+    try {
+      access = await repo.myAccess();
+    } on AppException {
+      access = const MemberAccess();
+    }
+    if (request != _accessRequest) return;
+    _access = access;
+    notifyListeners();
+  }
+
   bool _ready = false;
   bool _recovering = false;
 
@@ -28,18 +51,21 @@ class Session extends ChangeNotifier {
       notifyListeners();
     });
     _member = await repo.restoreSession();
+    await refreshAccess();
     _ready = true;
     notifyListeners();
   }
 
   Future<void> signIn(String identifier, String password) async {
     _member = await repo.signIn(identifier, password);
-    notifyListeners();
+    await refreshAccess();
   }
 
   Future<void> signOut() async {
     await repo.signOut();
     _member = null;
+    _accessRequest++;
+    _access = const MemberAccess();
     notifyListeners();
   }
 

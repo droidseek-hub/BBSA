@@ -264,38 +264,29 @@ class AdminHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final session = context.watch<Session>();
+    const areas = [
+      ('admin_applications', '/admin/permohonan', Icons.assignment_outlined, ['applications.review']),
+      ('members_directory', '/admin/ahli', Icons.people_outline, ['members.view']),
+      ('positions', '/admin/jawatan', Icons.badge_outlined, ['positions.assign']),
+      ('treasury', '/admin/kewangan', Icons.payments_outlined, ['payments.view']),
+      ('admin_tournaments', '/admin/kejohanan', Icons.emoji_events_outlined, ['tournaments.manage', 'results.enter', 'results.publish']),
+      ('admin_gallery', '/admin/galeri', Icons.photo_library_outlined, ['gallery.upload', 'gallery.delete']),
+      ('ranking_points', '/admin/mata', Icons.leaderboard_outlined, ['rankings.adjust']),
+      ('audit_log', '/admin/log', Icons.history, ['audit.read']),
+    ];
     return InnerScaffold(
       title: context.t('admin_title'),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          _Tile(
-            icon: Icons.assignment_outlined,
-            title: context.t('admin_applications'),
-            subtitle: context.t('admin_applications_sub'),
-            onTap: () => context.push('/admin/permohonan'),
-          ),
-          _Tile(
-            icon: Icons.emoji_events,
-            title: context.t('admin_tournaments'),
-            subtitle: context.t('admin_tournaments_sub'),
-            onTap: () => context.push('/admin/kejohanan'),
-          ),
-          _Tile(
-            icon: Icons.photo_library_rounded,
-            title: context.t('admin_gallery'),
-            subtitle: context.t('admin_gallery_sub'),
-            onTap: () => context.push('/admin/galeri'),
-          ),
-          _Tile(
-            icon: Icons.admin_panel_settings_rounded,
-            title: context.t('admin_people'),
-            subtitle: context.t('admin_people_sub'),
-            onTap: () => context.push('/admin/ahli'),
-          ),
+          for (final (label, route, icon, permissions) in areas)
+            if (permissions.any(session.allows))
+              ListTile(leading: Icon(icon), title: Text(context.t(label)), onTap: () => context.push(route)),
         ],
       ),
     );
+
   }
 }
 
@@ -356,7 +347,6 @@ class _ApplicationReview extends StatefulWidget {
 class _ApplicationReviewState extends State<_ApplicationReview> {
   final _category = TextEditingController();
   final _note = TextEditingController();
-  DateTime? _expiresOn;
   bool? _approve;
   bool _busy = false;
   String? _error;
@@ -380,7 +370,6 @@ class _ApplicationReviewState extends State<_ApplicationReview> {
         final approval = await widget.repo.approveApplication(
           widget.application.id,
           category: _category.text,
-          expiresOn: _expiresOn,
         );
         if (!mounted) return;
         message = context.tr(
@@ -426,14 +415,6 @@ class _ApplicationReviewState extends State<_ApplicationReview> {
             if (_approve != null) const SizedBox(height: 16),
             if (_approve == true) ...[
               _Field(_category, context.t('application_category_optional'), hint: application.category),
-              _DateTile(
-                label: context.t('application_expiry_optional'),
-                value: _expiresOn,
-                optional: true,
-                onChanged: (date) {
-                  if (mounted) setState(() => _expiresOn = date);
-                },
-              ),
             ],
             if (_approve == false)
               _Field(_note, context.t('application_note_optional'), lines: 4, maxLength: 500),
@@ -481,6 +462,7 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = _repo(context);
+    final manageTournaments = context.watch<Session>().allows('tournaments.manage');
     return InnerScaffold(
       title: context.t('admin_tournaments'),
       body: Column(
@@ -511,13 +493,13 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
                       subtitle: '${fmtRange(context.lang, t.startsOn, t.endsOn)} · '
                           '${context.t('entries_count', {'n': t.entries})}'
                           '${t.completed ? ' · ${context.t(t.resultsPublished ? 'results_published' : 'results_draft')}' : ''}',
-                      onTap: () => _open('/admin/kejohanan/${t.id}'),
+                      onTap: () => _open('/admin/kejohanan/${t.id}${manageTournaments ? '' : '/keputusan'}'),
                     ),
                 ],
               ),
             ),
           ),
-          SafeArea(
+          if (manageTournaments) SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -762,6 +744,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                       subtitle: context.t('entries_count', {'n': _entries}),
                       onTap: () => _openAndReload('/admin/kejohanan/${widget.id}/penyertaan'),
                     ),
+                    if (context.watch<Session>().allows('results.enter') || context.watch<Session>().allows('results.publish'))
                     _Tile(
                       icon: Icons.leaderboard_rounded,
                       title: context.t('results_title'),
@@ -889,7 +872,15 @@ class _RowCtl {
   _RowCtl(ResultRow r)
       : pos = TextEditingController(text: '${r.position}'),
         label = TextEditingController(text: r.label),
-        members = TextEditingController(text: r.memberNos.join(', '));
+        members = TextEditingController(text: r.memberNos.join(', ')),
+        unresolvedMemberIds = r.unresolvedMemberIds;
+  final List<String> unresolvedMemberIds;
+
+  void dispose() {
+    pos.dispose();
+    label.dispose();
+    members.dispose();
+  }
   final TextEditingController pos;
   final TextEditingController label;
   final TextEditingController members;
@@ -898,6 +889,8 @@ class _RowCtl {
 class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
   final _rows = <_RowCtl>[];
   bool _publish = false;
+  bool _wasPublished = false;
+  bool _loaded = false;
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -909,13 +902,23 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    for (final row in _rows) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
       final repo = _repo(context);
       final t = await repo.tournament(widget.id);
       final rows = await repo.adminResults(widget.id);
+      if (!mounted) return;
       _title = t.title;
-      _publish = t.resultsPublished;
+      _publish = _wasPublished = t.resultsPublished;
+      _loaded = true;
       _rows.addAll(rows.map(_RowCtl.new));
       if (_rows.isEmpty) {
         for (var p = 1; p <= 3; p++) {
@@ -941,6 +944,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
       rows.add(ResultRow(
         position: pos,
         label: label,
+        unresolvedMemberIds: r.unresolvedMemberIds,
         memberNos: r.members.text.split(RegExp(r'[,\s]+')).where((s) => s.isNotEmpty).toList(),
       ));
     }
@@ -949,7 +953,13 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
       _error = null;
     });
     try {
-      await _repo(context).saveResults(widget.id, rows, publish: _publish);
+      final session = context.read<Session>();
+      final publish = _publish != _wasPublished && session.allows('results.publish') ? _publish : null;
+      if (session.allows('results.enter')) {
+        await session.repo.saveResults(widget.id, rows, publish: publish);
+      } else if (publish != null) {
+        await session.repo.setResultsPublished(widget.id, publish);
+      }
       if (mounted) {
         showSnack(context, context.tr(_publish ? 'results_saved_published' : 'saved'));
         context.pop();
@@ -963,19 +973,23 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final session = context.watch<Session>();
+    final publish = session.allows('results.publish');
+    final edit = session.allows('results.enter') && (!_wasPublished || publish);
+    final linkPlayers = session.allows('members.view');
     return InnerScaffold(
       title: context.t('results_title'),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _FormBody(
               error: _error,
-                action: RedButton(label: context.t('save'), onPressed: _save, loading: _busy),
+              action: RedButton(label: context.t('save'), onPressed: _loaded && (edit || (publish && _publish != _wasPublished)) ? _save : null, loading: _busy),
               children: [
                 Text(_title, style: roboto(size: 17, weight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                Text(context.t('results_help'), style: roboto(size: 13.5, color: C.grey, height: 1.4)),
+                Text(context.t(linkPlayers ? 'results_help' : 'result_member_lookup_unavailable'), style: roboto(size: 13.5, color: C.grey, height: 1.4)),
                 const SizedBox(height: 14),
-                for (var i = 0; i < _rows.length; i++)
+                if (edit) for (var i = 0; i < _rows.length; i++)
                   Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.fromLTRB(12, 12, 4, 0),
@@ -989,18 +1003,18 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                           child: Column(
                             children: [
                               _Field(_rows[i].label, context.t('f_result_label')),
-                              _Field(_rows[i].members, context.t('f_result_members'), hint: 'BBSA-0001, BBSA-0002'),
+                              if (linkPlayers) _Field(_rows[i].members, context.t('f_result_members'), hint: 'BBSA-0001, BBSA-0002'),
                             ],
                           ),
                         ),
                         IconButton(
-                          onPressed: () => setState(() => _rows.removeAt(i)),
+                          onPressed: () => setState(() => _rows.removeAt(i).dispose()),
                           icon: const Icon(Icons.remove_circle_outline, color: C.grey),
                         ),
                       ],
                     ),
                   ),
-                OutlinedButton.icon(
+                if (edit) OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: C.white,
                     side: const BorderSide(color: C.border),
@@ -1012,7 +1026,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                   label: Text(context.t('add_place'), style: roboto(size: 15, weight: FontWeight.w600)),
                 ),
                 const SizedBox(height: 8),
-                SwitchListTile(
+                if (publish) SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   activeThumbColor: C.red,
                   value: _publish,
@@ -1084,6 +1098,7 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = _repo(context);
+    final upload = context.watch<Session>().allows('gallery.upload');
     return InnerScaffold(
       title: context.t('admin_gallery'),
       body: Column(
@@ -1136,7 +1151,7 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
               ),
             ),
           ),
-          SafeArea(
+          if (upload) SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -1186,25 +1201,36 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
     final picked = await _pickImages(multiple: true);
     if (picked.isEmpty || !mounted) return;
     final repo = _repo(context);
-    final urls = <String>[];
+    final paths = <String>[];
+    Object? uploadError;
     try {
       for (var i = 0; i < picked.length; i++) {
-        setState(() => _progress = '${i + 1} / ${picked.length}');
+        if (mounted) setState(() => _progress = '${i + 1} / ${picked.length}');
         final (bytes, ext) = picked[i];
-        urls.add(await repo.uploadImage(bytes, ext, 'albums/${widget.id}'));
+        paths.add(await repo.uploadAlbumPhoto(widget.id, bytes, ext));
       }
-      await repo.addPhotos(widget.id, urls);
-      if (mounted) showSnack(context, context.tr('photos_added', {'n': urls.length}));
     } catch (e) {
-      if (urls.isNotEmpty) await repo.addPhotos(widget.id, urls).catchError((_) {});
+      uploadError = e;
+    }
+    try {
+      await repo.addPhotos(widget.id, paths);
+      if (mounted) {
+        showSnack(context, uploadError == null
+            ? context.tr('photos_added', {'n': paths.length})
+            : _err(context, uploadError));
+      }
+    } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
     } finally {
-      if (mounted) setState(() => _progress = null);
+      if (mounted) {
+        setState(() => _progress = null);
+        await _load();
+      }
     }
-    await _load();
   }
 
   Future<void> _photoMenu(AdminPhoto p) async {
+    final session = context.read<Session>();
     final choice = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: C.surface,
@@ -1212,12 +1238,12 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
+            if (session.allows('gallery.upload')) ListTile(
               leading: const Icon(Icons.image_outlined, color: C.white),
               title: Text(c.t('set_cover'), style: roboto(size: 16)),
               onTap: () => Navigator.pop(c, 'cover'),
             ),
-            ListTile(
+            if (session.allows('gallery.delete')) ListTile(
               leading: const Icon(Icons.delete_outline, color: C.red),
               title: Text(c.t('delete_photo'), style: roboto(size: 16, color: C.red)),
               onTap: () => Navigator.pop(c, 'delete'),
@@ -1230,7 +1256,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
     final repo = _repo(context);
     try {
       if (choice == 'cover') {
-        await repo.saveAlbum(widget.id, title: _album!.title, date: _album!.date, coverUrl: p.url);
+        await repo.saveAlbum(widget.id, title: _album!.title, date: _album!.date, coverUrl: p.path);
         if (mounted) showSnack(context, context.tr('cover_set'));
       } else {
         await repo.deletePhoto(p);
@@ -1248,7 +1274,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
     final r = await _albumDialog(context, title: a.title, date: a.date);
     if (r == null || !mounted) return;
     try {
-      await _repo(context).saveAlbum(a.id, title: r.$1, date: r.$2, coverUrl: a.coverUrl);
+      await _repo(context).saveAlbum(a.id, title: r.$1, date: r.$2, coverUrl: a.coverPath);
     } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
     }
@@ -1272,6 +1298,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
   @override
   Widget build(BuildContext context) {
     final a = _album;
+    final session = context.watch<Session>();
     return InnerScaffold(
       title: a?.title ?? context.t('admin_gallery'),
       body: _loading
@@ -1290,8 +1317,8 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                               style: roboto(size: 14, color: C.grey),
                             ),
                           ),
-                          IconButton(onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: C.white)),
-                          IconButton(onPressed: _delete, icon: const Icon(Icons.delete_outline, color: C.red)),
+                          if (session.allows('gallery.upload')) IconButton(onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: C.white)),
+                          if (session.allows('gallery.delete')) IconButton(onPressed: _delete, icon: const Icon(Icons.delete_outline, color: C.red)),
                         ],
                       ),
                     ),
@@ -1316,7 +1343,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                                       fit: StackFit.expand,
                                       children: [
                                         BbsaImage(p.url),
-                                        if (p.url == a.coverUrl)
+                                        if (p.path == a.coverPath)
                                           Positioned(
                                             left: 4,
                                             bottom: 4,
@@ -1333,7 +1360,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                               },
                             ),
                     ),
-                    SafeArea(
+                    if (session.allows('gallery.upload')) SafeArea(
                       top: false,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -1363,11 +1390,9 @@ class AdminPeopleScreen extends StatefulWidget {
 class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
   int _version = 0;
 
-  bool get _isAdmin => context.read<Session>().member?.role == 'admin';
-
   Future<void> _changeRole({String memberNo = '', String? current}) async {
     final no = TextEditingController(text: memberNo);
-    var role = current ?? 'admin';
+    var role = current ?? 'official';
     final result = await showDialog<(String, String)>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -1412,9 +1437,12 @@ class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
         ),
       ),
     );
+    no.dispose();
     if (result == null || !mounted) return;
     try {
-      final s = await _repo(context).setRole(result.$1, result.$2);
+      final session = context.read<Session>();
+      final s = await session.repo.setRole(result.$1, result.$2);
+      await session.refreshAccess();
       if (mounted) showSnack(context, context.tr('role_set', {'name': s.fullName, 'role': context.tr('role_${s.role}')}));
     } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
@@ -1425,9 +1453,10 @@ class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = _repo(context);
-    final isAdmin = _isAdmin;
+    final session = context.watch<Session>();
+    final canAssign = session.allows('positions.assign');
     return InnerScaffold(
-      title: context.t('admin_people'),
+      title: context.t('roles'),
       body: Column(
         children: [
           Expanded(
@@ -1437,7 +1466,7 @@ class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
               builder: (context, list, _) => ListView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 children: [
-                  if (!isAdmin)
+                  if (!canAssign)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text(context.t('roles_admin_only'), style: roboto(size: 13.5, color: C.amber)),
@@ -1451,8 +1480,8 @@ class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
                       },
                       title: s.fullName,
                       subtitle: '${s.memberNo} · ${context.t('role_${s.role}')}',
-                      onTap: isAdmin ? () => _changeRole(memberNo: s.memberNo, current: s.role) : null,
-                      trailing: isAdmin ? const Icon(Icons.edit_outlined, color: C.grey, size: 20) : const SizedBox(),
+                      onTap: canAssign ? () => _changeRole(memberNo: s.memberNo, current: s.role) : null,
+                      trailing: canAssign ? const Icon(Icons.edit_outlined, color: C.grey, size: 20) : const SizedBox(),
                     ),
                 ],
               ),
@@ -1464,11 +1493,11 @@ class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: Column(
                 children: [
-                  if (isAdmin) ...[
+                  if (canAssign) ...[
                     RedButton(label: context.t('add_staff'), onPressed: () => _changeRole()),
                     const SizedBox(height: 10),
                   ],
-                  OutlinedButton.icon(
+                  if (session.allows('members.create')) OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: C.white,
                       side: const BorderSide(color: C.border),
@@ -1561,7 +1590,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isAdmin = context.read<Session>().member?.role == 'admin';
+    final canAssign = context.watch<Session>().allows('positions.assign');
     return InnerScaffold(
       title: context.t('new_member'),
       body: Form(
@@ -1584,7 +1613,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
             const SizedBox(height: 12),
             _Field(_category, context.t('f_category')),
             _DateTile(label: context.t('f_expires'), value: _expires, optional: true, onChanged: (d) => setState(() => _expires = d)),
-            if (isAdmin) ...[
+            if (canAssign) ...[
               _Label(context.t('f_role')),
               RadioGroup<String>(
                 groupValue: _role,

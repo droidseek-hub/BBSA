@@ -14,6 +14,7 @@ class AppException implements Exception {
 /// Everything the app reads or writes. [SupabaseRepository] talks to the BBSA backend.
 abstract class Repository {
   // account
+  Future<MemberAccess> myAccess();
   Future<Member?> restoreSession();
   Future<Member> signIn(String identifier, String password);
   Future<void> signOut();
@@ -38,9 +39,24 @@ abstract class Repository {
   // fees
   Future<double> annualFee();
   Future<List<Payment>> payments();
-  Future<PaymentStart> startPayment();
-  Future<PaymentOutcome> completeSandboxPayment(String paymentId, PaymentStatus outcome);
-  Future<PaymentOutcome> paymentStatus(String paymentId);
+  Future<String> uploadReceipt(Uint8List bytes, String extension);
+  Future<void> submitFeePayment(String path, String? note);
+  Future<List<Payment>> paymentQueue(String? status);
+  Future<String> receiptUrl(String path);
+  Future<void> reviewPayment(String id, bool approve, String? note);
+  Future<PaymentStatus> recordPayment(String memberNo, String method, String? path, String? note);
+  Future<void> voidPayment(String id, String note);
+  Future<void> updateAnnualFee(double amount);
+
+  Future<List<Member>> members();
+  Future<void> updateMember(String memberNo, Map<String, dynamic> fields);
+  Future<List<Map<String, dynamic>>> positionHolders();
+  Future<String?> assignPosition(String memberNo, String? position);
+  Future<void> setActing(String memberNo, DateTime? until);
+  Future<Map<int, int>> pointsRules();
+  Future<void> savePoints(int position, int points);
+  Future<void> deletePoints(int position);
+  Future<List<Map<String, dynamic>>> auditEntries(String? table);
 
   // association info
   Future<List<Announcement>> announcements();
@@ -49,13 +65,15 @@ abstract class Repository {
   Future<void> markRead(String notificationId);
   Future<List<Album>> albums();
   Future<List<Photo>> photos(String albumId);
+  Future<Uint8List> downloadPhoto(String path);
+  Future<String> uploadAlbumPhoto(String albumId, Uint8List bytes, String extension);
   Future<List<CommitteeMember>> committee();
   Future<List<ContactChannel>> contacts();
 
   // officials
   Future<VerifiedMember?> verifyMember(String memberNo);
 
-  // admin (committee / admin roles; the database refuses everyone else)
+  // administration
   Future<List<PendingApplication>> pendingApplications();
   Future<ApplicationApproval> approveApplication(String id, {String? category, DateTime? expiresOn});
   Future<void> rejectApplication(String id, {String? note});
@@ -65,8 +83,9 @@ abstract class Repository {
   Future<void> deleteTournament(String id);
   Future<List<EntryRow>> tournamentEntries(String tournamentId);
   Future<List<ResultRow>> adminResults(String tournamentId);
-  /// Replaces all results. Publishing also marks the tournament completed.
-  Future<void> saveResults(String tournamentId, List<ResultRow> rows, {required bool publish});
+  /// Replaces results. A null publish value leaves publication unchanged.
+  Future<void> saveResults(String tournamentId, List<ResultRow> rows, {required bool? publish});
+  Future<void> setResultsPublished(String tournamentId, bool publish);
   /// Uploads to the public gallery bucket under [folder]; returns the URL.
   Future<String> uploadImage(Uint8List bytes, String extension, String folder);
   Future<String> saveAlbum(String? id, {required String title, DateTime? date, String? coverUrl});
@@ -75,7 +94,7 @@ abstract class Repository {
   Future<void> addPhotos(String albumId, List<String> urls);
   Future<void> deletePhoto(AdminPhoto photo);
 
-  // people (admins change roles; committee may only add ordinary members)
+  // system roles and account creation
   /// Members whose role is not 'member' (admins, committee, officials).
   Future<List<StaffMember>> staff();
   Future<StaffMember> setRole(String memberNo, String role);

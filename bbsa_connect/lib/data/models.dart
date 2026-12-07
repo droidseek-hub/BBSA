@@ -20,6 +20,20 @@ DateTime renewalUntil(DateTime? currentExpiry, {DateTime? today}) {
 
 DateTime? _date(Object? v) => v == null ? null : DateTime.parse(v as String);
 
+class MemberAccess {
+  const MemberAccess({this.perms = const {}, this.position, this.actingAs});
+
+  final Set<String> perms;
+  final String? position;
+  final String? actingAs;
+
+  factory MemberAccess.fromJson(Map<String, dynamic> row) => MemberAccess(
+        perms: Set.unmodifiable((row['perms'] as List).cast<String>()),
+        position: row['position'] as String?,
+        actingAs: row['acting_as'] as String?,
+      );
+}
+
 class Member {
   const Member({
     required this.id,
@@ -31,6 +45,7 @@ class Member {
     required this.category,
     required this.photoUrl,
     required this.role,
+    this.shortName,
     required this.joinedOn,
     required this.expiresOn,
   });
@@ -44,14 +59,12 @@ class Member {
   final String category;
   final String? photoUrl;
   final String role; // member, official, committee, admin
+  final String? shortName;
   final DateTime joinedOn;
   final DateTime? expiresOn;
 
   MemberStatus get status => statusFor(expiresOn);
-  bool get canVerify => role == 'official' || role == 'committee' || role == 'admin';
 
-  /// Committee and admins manage tournaments and the gallery (enforced by RLS too).
-  bool get canManage => role == 'committee' || role == 'admin';
 
   /// 0123456789 -> 012-345 6789
   String get phoneDisplay {
@@ -71,6 +84,7 @@ class Member {
         category: category,
         photoUrl: photoUrl ?? this.photoUrl,
         role: role,
+        shortName: shortName,
         joinedOn: joinedOn,
         expiresOn: expiresOn ?? this.expiresOn,
       );
@@ -85,6 +99,7 @@ class Member {
         category: j['category'] as String,
         photoUrl: j['photo_url'] as String?,
         role: j['role'] as String,
+        shortName: j['short_name'] as String?,
         joinedOn: _date(j['joined_on'])!,
         expiresOn: _date(j['expires_on']),
       );
@@ -188,42 +203,37 @@ class TournamentResult {
 }
 
 class RankingEntry {
-  const RankingEntry({required this.rank, required this.name, required this.points});
+  const RankingEntry({required this.rank, required this.name, required this.points, this.season});
+  final int? season;
   final int rank;
   final String name;
   final int points;
 }
 
-enum PaymentStatus { success, pending, failed }
+enum PaymentStatus { success, pending, failed, rejected, voided }
 
 class Payment {
-  const Payment({required this.id, required this.date, required this.amount, required this.status});
+  const Payment({required this.id, required this.date, required this.amount, required this.status, this.method, this.reviewNote, this.receiptPath, this.memberNote, this.memberNo, this.name});
+  final String? method, reviewNote, receiptPath, memberNote, memberNo, name;
   final String id;
   final DateTime date;
   final double amount;
   final PaymentStatus status;
 
   factory Payment.fromJson(Map<String, dynamic> j) => Payment(
-        id: j['id'] as String,
+        id: (j['id'] ?? j['payment_id']) as String,
+        method: j['method'] as String?,
+        reviewNote: j['review_note'] as String?,
+        receiptPath: j['receipt_path'] as String?,
+        memberNote: j['member_note'] as String?,
+        memberNo: j['member_no'] as String?,
+        name: j['full_name'] as String?,
         date: DateTime.parse((j['paid_at'] ?? j['created_at']) as String).toLocal(),
         amount: (j['amount'] as num).toDouble(),
-        status: PaymentStatus.values.byName(j['status'] as String),
+        status: j['status'] == 'void' ? PaymentStatus.voided : PaymentStatus.values.byName(j['status'] as String),
       );
 }
 
-class PaymentStart {
-  const PaymentStart({required this.paymentId, required this.amount, required this.sandbox, this.checkoutUrl});
-  final String paymentId;
-  final double amount;
-  final bool sandbox;
-  final String? checkoutUrl;
-}
-
-class PaymentOutcome {
-  const PaymentOutcome(this.status, this.coversUntil);
-  final PaymentStatus status;
-  final DateTime? coversUntil;
-}
 
 class Announcement {
   const Announcement({required this.id, required this.title, required this.body, required this.date});
@@ -260,7 +270,8 @@ class AppNotification {
 }
 
 class Album {
-  const Album({required this.id, required this.title, required this.date, required this.coverUrl, required this.count});
+  const Album({required this.id, required this.title, required this.date, required this.coverUrl, this.coverPath, required this.count});
+  final String? coverPath;
   final String id;
   final String title;
   final DateTime? date;
@@ -269,7 +280,8 @@ class Album {
 }
 
 class Photo {
-  const Photo({required this.url, this.caption});
+  const Photo({required this.url, required this.path, this.caption});
+  final String path;
   final String url;
   final String? caption;
 }
@@ -278,7 +290,8 @@ class Photo {
 
 /// A gallery photo as the admin screens see it (with id, for delete/cover).
 class AdminPhoto {
-  const AdminPhoto({required this.id, required this.url});
+  const AdminPhoto({required this.id, required this.url, required this.path});
+  final String path;
   final String id;
   final String url;
 }
@@ -286,11 +299,12 @@ class AdminPhoto {
 /// One finishing place in a tournament's results. [memberNos] are the
 /// players who earn ranking points for it (empty = no points).
 class ResultRow {
-  ResultRow({required this.position, required this.label, List<String>? memberNos})
+  ResultRow({required this.position, required this.label, List<String>? memberNos, this.unresolvedMemberIds = const []})
       : memberNos = memberNos ?? [];
   int position;
   String label;
   List<String> memberNos;
+  final List<String> unresolvedMemberIds;
 }
 
 /// One entry in a tournament, for the committee's entry list.

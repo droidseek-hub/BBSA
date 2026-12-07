@@ -50,12 +50,13 @@ class _RankingScreenState extends State<RankingScreen> {
             child: AsyncView<List<RankingEntry>>(
               key: ValueKey(_tab),
               load: () => repo.rankings(_tab == 0 ? 'L' : 'W'),
-              isEmpty: (l) => l.isEmpty,
               builder: (context, list, reload) => RefreshIndicator(
                 onRefresh: () async => reload(),
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(10, 0, 1, 24),
                   children: [
+                    ListTile(title: Text(context.t('ranking_season', {'year': list.firstOrNull?.season ?? DateTime.now().year}))),
+                    if (list.isEmpty) ListTile(title: Text(context.t('empty'))),
                     Container(
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(12)),

@@ -1,3 +1,4 @@
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -306,11 +307,7 @@ class AlbumScreen extends StatelessWidget {
           itemBuilder: (context, i) => GestureDetector(
             onTap: () => showDialog<void>(
               context: context,
-              builder: (_) => Dialog(
-                backgroundColor: Colors.black,
-                insetPadding: const EdgeInsets.all(12),
-                child: InteractiveViewer(child: BbsaImage(list[i].url, fit: BoxFit.contain)),
-              ),
+              builder: (_) => _AlbumPhoto(photo: list[i]),
             ),
             child: ClipRRect(borderRadius: BorderRadius.circular(8), child: BbsaImage(list[i].url)),
           ),
@@ -318,6 +315,50 @@ class AlbumScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AlbumPhoto extends StatefulWidget {
+  const _AlbumPhoto({required this.photo});
+  final Photo photo;
+
+  @override
+  State<_AlbumPhoto> createState() => _AlbumPhotoState();
+}
+
+class _AlbumPhotoState extends State<_AlbumPhoto> {
+  bool _saving = false;
+
+  Future<void> _download() async {
+    final repo = context.read<Session>().repo;
+    setState(() => _saving = true);
+    try {
+      final bytes = await repo.downloadPhoto(widget.photo.path);
+      await Gal.putImageBytes(bytes);
+      if (mounted) showSnack(context, context.tr('photo_downloaded'));
+    } catch (_) {
+      if (mounted) showSnack(context, context.tr('photo_download_failed'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+    backgroundColor: Colors.black,
+    insetPadding: const EdgeInsets.all(12),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: InteractiveViewer(child: BbsaImage(widget.photo.url, fit: BoxFit.contain))),
+        if (widget.photo.caption case final caption?) Text(caption),
+        TextButton.icon(
+          onPressed: _saving ? null : _download,
+          icon: const Icon(Icons.download),
+          label: Text(context.t('download_photo')),
+        ),
+      ],
+    ),
+  );
 }
 
 // --------------------------------------------------------------- AJK BBSA
@@ -354,7 +395,7 @@ class CommitteeScreen extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(list[i].name, style: roboto(size: 16.5, weight: FontWeight.w700)),
                   const SizedBox(height: 3),
-                  Text(list[i].role, style: roboto(size: 14, color: C.red, weight: FontWeight.w600)),
+                  Text(context.t('position_${list[i].role}'), style: roboto(size: 14, color: C.red, weight: FontWeight.w600)),
                 ]),
               ),
             ]),
