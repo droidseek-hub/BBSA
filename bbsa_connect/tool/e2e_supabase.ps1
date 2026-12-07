@@ -333,6 +333,20 @@ Test-Check 'setiausaha saves and publishes' ($r.data.ok -eq $true -and $r.data.s
 $r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = @(); p_publish = $false } $ajk
 Test-Check 'setiausaha clears and unpublishes' ($r.data.ok -eq $true -and $r.data.saved -eq 0 -and $r.data.published -eq $false) ($r.data | ConvertTo-Json -Compress)
 
+# --- Profile photo (upsert, as the app does) --------------------------------
+$muid = (Invoke-Api GET '/auth/v1/user' $null $tok).data.id
+function Send-Avatar($token, $path) {
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing -Method POST -Uri "$api/storage/v1/object/avatars/$path" `
+      -Headers @{ apikey = $key; Authorization = "Bearer $token"; 'Content-Type' = 'image/jpeg'; 'x-upsert' = 'true' } `
+      -Body ([byte[]](255, 216, 255, 224))
+    return [int]$r.StatusCode
+  } catch { return [int]$_.Exception.Response.StatusCode }
+}
+Test-Check 'member uploads profile photo with upsert' ((Send-Avatar $tok "$muid/photo_1.jpg") -eq 200) $muid
+Test-Check 'member replaces profile photo' ((Send-Avatar $tok "$muid/photo_1.jpg") -eq 200) 'second upsert'
+Test-Check 'member cannot write another avatar folder' ((Send-Avatar $ajk2 "$muid/photo_2.jpg") -ge 400) 'ajk2'
+
 # --- Fee payments (receipt + Bendahari review) ------------------------------
 $uid = '11111111-1111-1111-1111-111111111111'
 $exp0 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
