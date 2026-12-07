@@ -305,6 +305,11 @@ Test-Check 'edit refuses a taken phone' ($r.data.code -eq 'phone_taken') ($r.dat
 $r = Invoke-Api POST '/rest/v1/rpc/update_member' @{ p_member_no = 'BBSA-9101'; p_fields = @{ short_name = 'X' } } $tok
 Test-Check 'member cannot edit others' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 
+$r = Invoke-Api POST '/rest/v1/rpc/search_members' @{ p_query = 'Pemain Ujian' } $ajk2
+Test-Check 'AJK searches players for results' ($r.code -eq 200 -and @($r.data).Count -ge 5 -and -not $r.data[0].phone) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/search_members' @{ p_query = 'Pemain' } $tok
+Test-Check 'member cannot search members' ($r.code -ge 400) $r.code
+
 # --- Fee payments (receipt + Bendahari review) ------------------------------
 $uid = '11111111-1111-1111-1111-111111111111'
 $exp0 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on

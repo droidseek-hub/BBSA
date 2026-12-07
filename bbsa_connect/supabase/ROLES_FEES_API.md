@@ -115,6 +115,18 @@ await _sb.rpc('update_member', params: {'p_member_no': no, 'p_fields': {
 
 The edit can't change the email, expiry, role or position. Each has its own flow.
 
+**Player search.** Use this for result entry, teammates and tournament work. It needs
+`results.enter`, `tournaments.manage` or `members.view`, so AJK can use it.
+
+```dart
+final rows = await _sb.rpc('search_members', params: {'p_query': 'ali', 'p_limit': 20}) as List;
+// [{member_id, member_no, full_name, short_name, gender, status:'aktif'|'tamat'|'tidak_aktif'}]
+// fewer than 2 characters -> []; raises 42501 without one of those perms
+```
+
+It matches the member number or the name, and an exact member number comes first. It
+returns no phone, email or IC.
+
 ---
 
 ## 2. Membership fees (RM50 a year, valid to 31 December)
