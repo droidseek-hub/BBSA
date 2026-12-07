@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/tournament_date_filter.dart';
 
 // ---------------------------------------------------------------- list
 class EventsScreen extends StatefulWidget {
@@ -17,11 +18,14 @@ class EventsScreen extends StatefulWidget {
 }
 
 class _EventsScreenState extends State<EventsScreen> {
+  final _filters = [const TournamentDates(), const TournamentDates()];
   int _tab = 0;
 
   @override
   Widget build(BuildContext context) {
     final repo = context.read<Session>().repo;
+    final tab = _tab;
+    final dates = _filters[tab];
     return InnerScaffold(
       title: context.t('kej_title'),
       centerY: 38,
@@ -38,10 +42,14 @@ class _EventsScreenState extends State<EventsScreen> {
             ),
           ),
           const SizedBox(height: 13),
+          TournamentDateFilter(
+            value: dates,
+            onChanged: (value) => setState(() => _filters[tab] = value),
+          ),
           Expanded(
             child: AsyncView<List<Tournament>>(
-              key: ValueKey(_tab),
-              load: () => repo.tournaments(completed: _tab == 1),
+              key: ValueKey((tab, dates)),
+              load: () => repo.tournaments(completed: tab == 1, from: dates.range?.start, to: dates.range?.end),
               isEmpty: (l) => l.isEmpty,
               emptyKey: 'no_events',
               builder: (context, list, reload) => RefreshIndicator(

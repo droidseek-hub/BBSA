@@ -298,13 +298,33 @@ class AdminPhoto {
 
 /// One finishing place in a tournament's results. [memberNos] are the
 /// players who earn ranking points for it (empty = no points).
+class PlayerSearchResult {
+  const PlayerSearchResult({required this.memberNo, required this.fullName});
+
+  final String memberNo;
+  final String fullName;
+
+  factory PlayerSearchResult.fromJson(Map<String, dynamic> row) =>
+      PlayerSearchResult(
+        memberNo: row['member_no'] as String,
+        fullName: row['full_name'] as String,
+      );
+}
+
 class ResultRow {
-  ResultRow({required this.position, required this.label, List<String>? memberNos, this.unresolvedMemberIds = const []})
+  ResultRow({required this.position, required this.label, List<String>? memberNos, this.unresolvedMemberIds = const [], this.memberIdsByNo = const {}})
       : memberNos = memberNos ?? [];
   int position;
   String label;
   List<String> memberNos;
   final List<String> unresolvedMemberIds;
+  final Map<String, String> memberIdsByNo;
+
+  Set<String> get linkedMemberIds => {
+    ...unresolvedMemberIds,
+    for (final no in memberNos)
+      ?memberIdsByNo[no.trim().toUpperCase()],
+  };
 }
 
 /// One entry in a tournament, for the committee's entry list.

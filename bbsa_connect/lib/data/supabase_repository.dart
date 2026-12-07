@@ -197,13 +197,12 @@ class SupabaseRepository implements Repository {
 
   // ------------------------------------------------------------ tournaments
   @override
-  Future<List<Tournament>> tournaments({required bool completed}) => _guard(() async {
-        final rows = await _sb
-            .from('tournaments')
-            .select()
-            .eq('status', completed ? 'completed' : 'upcoming')
-            .order('sort', ascending: true)
-            .order('starts_on', ascending: !completed);
+  Future<List<Tournament>> tournaments({required bool completed, DateTime? from, DateTime? to}) => _guard(() async {
+        var query = _sb.from('tournaments').select()
+            .eq('status', completed ? 'completed' : 'upcoming');
+        if (from != null) query = query.gte('ends_on', _day(from));
+        if (to != null) query = query.lte('starts_on', _day(to));
+        final rows = await query.order('sort', ascending: true).order('starts_on', ascending: !completed);
         return rows.map(Tournament.fromJson).toList();
       });
 
@@ -518,12 +517,12 @@ class SupabaseRepository implements Repository {
   static const _bucket = 'gallery';
 
   @override
-  Future<List<Tournament>> adminTournaments({required bool completed}) => _guard(() async {
-        final rows = await _sb
-            .from('tournaments')
-            .select('*, registrations(count)')
-            .eq('status', completed ? 'completed' : 'upcoming')
-            .order('starts_on', ascending: !completed);
+  Future<List<Tournament>> adminTournaments({required bool completed, DateTime? from, DateTime? to}) => _guard(() async {
+        var query = _sb.from('tournaments').select('*, registrations(count)')
+            .eq('status', completed ? 'completed' : 'upcoming');
+        if (from != null) query = query.gte('ends_on', _day(from));
+        if (to != null) query = query.lte('starts_on', _day(to));
+        final rows = await query.order('starts_on', ascending: !completed);
         return [
           for (final r in rows)
             Tournament.fromJson(r).withEntries(((r['registrations'] as List).firstOrNull?['count'] as int?) ?? 0),
@@ -568,6 +567,18 @@ class SupabaseRepository implements Repository {
       });
 
   @override
+  Future<List<PlayerSearchResult>> searchMembers(String query, {int limit = 20}) =>
+      _guard(() async {
+        final text = query.trim();
+        if (text.runes.length < 2) return [];
+        final rows = await _sb.rpc('search_members', params: {
+          'p_query': text,
+          'p_limit': limit,
+        }) as List;
+        return rows.cast<Map<String, dynamic>>().map(PlayerSearchResult.fromJson).toList();
+      });
+
+  @override
   Future<List<ResultRow>> adminResults(String tournamentId) => _guard(() async {
         final rows = await _sb
             .from('tournament_results')
@@ -588,6 +599,10 @@ class SupabaseRepository implements Repository {
               position: r['position'] as int,
               label: r['entry_label'] as String,
               memberNos: [for (final id in (r['member_ids'] as List).cast<String>()) ?nos[id]],
+              memberIdsByNo: {
+                for (final id in (r['member_ids'] as List).cast<String>())
+                  if (nos[id] case final no?) no.toUpperCase(): id,
+              },
               unresolvedMemberIds: (r['member_ids'] as List).cast<String>().where((id) => !nos.containsKey(id)).toList(),
             ),
         ];
@@ -595,45 +610,26 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<void> saveResults(String tournamentId, List<ResultRow> rows, {required bool? publish}) => _guard(() async {
-        // Resolve member numbers first so nothing is written if one is wrong.
-        final wanted = {for (final r in rows) ...r.memberNos.map((n) => n.trim().toUpperCase())}..remove('');
-        final idOf = <String, String>{};
-        if (wanted.isNotEmpty) {
-          final ms = await _sb.from('members').select('id, member_no').inFilter('member_no', wanted.toList());
-          for (final m in ms) {
-            idOf[(m['member_no'] as String).toUpperCase()] = m['id'] as String;
-          }
-          for (final n in wanted) {
-            if (!idOf.containsKey(n)) throw AppException('member_not_found', n);
-          }
-        }
-        final places = {for (final row in rows) (row.position, row.label.trim())};
-        if (places.length != rows.length) throw const AppException('duplicate_result');
-        final previous = await _sb.from('tournament_results').select('id, position, entry_label')
-            .eq('tournament_id', tournamentId);
-        if (rows.isNotEmpty) {
-          await _sb.from('tournament_results').upsert([
-            for (final r in rows)
+        final result = await _sb.rpc('save_results', params: {
+          'p_tournament_id': tournamentId,
+          'p_rows': [
+            for (final row in rows)
               {
-                'tournament_id': tournamentId,
-                'position': r.position,
-                'entry_label': r.label.trim(),
-                'member_ids': {
-                  ...r.unresolvedMemberIds,
-                  for (final n in r.memberNos.map((n) => n.trim().toUpperCase()))
-                    if (n.isNotEmpty) idOf[n]!,
-                }.toList(),
+                'position': row.position,
+                'entry_label': row.label,
+                'member_nos': row.memberNos,
+                'member_ids': row.linkedMemberIds.toList(),
               },
-          ], onConflict: 'tournament_id,position,entry_label');
-        }
-        final obsolete = [
-          for (final row in previous)
-            if (!places.contains((row['position'], row['entry_label']))) row['id'],
-        ];
-        if (obsolete.isNotEmpty) {
-          await _sb.from('tournament_results').delete().eq('tournament_id', tournamentId).inFilter('id', obsolete);
-        }
-        if (publish != null) await setResultsPublished(tournamentId, publish);
+          ],
+          'p_publish': publish,
+        }) as Map;
+        if (result['ok'] == true) return;
+        final code = switch (result['code']) {
+          'bad_position' => 'result_bad_position',
+          final String code => code,
+          _ => 'error_generic',
+        };
+        throw AppException(code, result['member_no'] as String?);
       });
 
   @override

@@ -313,4 +313,103 @@ void main() {
       );
     },
   );
+
+  test(
+    'result save uses one RPC with typed numbers and existing links',
+    () async {
+      response = {'ok': true, 'saved': 1, 'published': true};
+      await repo.saveResults('event', [
+        ResultRow(
+          position: 2,
+          label: 'Pair',
+          memberNos: ['bbsa-0002'],
+          unresolvedMemberIds: ['existing'],
+        ),
+      ], publish: true);
+      expect(requestUri.path, '/rest/v1/rpc/save_results');
+      expect(body, {
+        'p_tournament_id': 'event',
+        'p_rows': [
+          {
+            'position': 2,
+            'entry_label': 'Pair',
+            'member_nos': ['bbsa-0002'],
+            'member_ids': ['existing'],
+          },
+        ],
+        'p_publish': true,
+      });
+    },
+  );
+
+  test('result save passes server validation errors through', () async {
+    response = {
+      'ok': false,
+      'code': 'member_not_found',
+      'member_no': 'BBSA-0000',
+    };
+    await expectLater(
+      repo.saveResults('event', [], publish: null),
+      throwsA(
+        isA<AppException>()
+            .having((e) => e.code, 'code', 'member_not_found')
+            .having((e) => e.detail, 'detail', 'BBSA-0000'),
+      ),
+    );
+    expect(body['p_rows'], isEmpty);
+    expect(body['p_publish'], isNull);
+  });
+
+  test('player search uses its RPC and maps insufficient privilege', () async {
+    response = [
+      {'member_no': 'BBSA-0001', 'full_name': 'Ali'},
+    ];
+    final players = await repo.searchMembers(' Ali ', limit: 5);
+    expect(requestUri.path, '/rest/v1/rpc/search_members');
+    expect(body, {'p_query': 'Ali', 'p_limit': 5});
+    expect(players.single.memberNo, 'BBSA-0001');
+    expect(players.single.fullName, 'Ali');
+    expect(await repo.searchMembers(' A '), isEmpty);
+
+    statusCode = 403;
+    response = {'code': '42501', 'message': 'permission denied'};
+    await expectLater(
+      repo.searchMembers('Ali'),
+      throwsA(
+        isA<AppException>().having((e) => e.code, 'code', 'not_authorized'),
+      ),
+    );
+  });
+
+  test(
+    'member and admin tournament requests use overlap and preserve ordering',
+    () async {
+      response = [];
+      final from = DateTime(2026, 12, 1);
+      final to = DateTime(2026, 12, 31);
+      await repo.tournaments(completed: false, from: from, to: to);
+      expect(
+        requestUri.queryParameters,
+        containsPair('ends_on', 'gte.2026-12-01'),
+      );
+      expect(
+        requestUri.queryParameters,
+        containsPair('starts_on', 'lte.2026-12-31'),
+      );
+      expect(requestUri.queryParameters['order'], startsWith('sort.asc'));
+      expect(requestUri.queryParameters['order'], contains('starts_on.asc'));
+
+      await repo.adminTournaments(completed: true, to: to);
+      expect(
+        requestUri.queryParameters,
+        containsPair('status', 'eq.completed'),
+      );
+      expect(
+        requestUri.queryParameters,
+        containsPair('starts_on', 'lte.2026-12-31'),
+      );
+      expect(requestUri.queryParameters, isNot(contains('ends_on')));
+      expect(requestUri.queryParameters['order'], startsWith('starts_on.desc'));
+    },
+  );
 }

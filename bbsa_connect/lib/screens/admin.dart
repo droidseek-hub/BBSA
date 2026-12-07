@@ -13,6 +13,8 @@ import '../data/models.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/tournament_date_filter.dart';
+import 'player_picker.dart';
 
 // Admin screens for committee members and admins: tournaments (details,
 // entries, results), gallery albums and photos, and people (roles, new
@@ -451,6 +453,7 @@ class AdminTournamentsScreen extends StatefulWidget {
 }
 
 class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
+  final _filters = [const TournamentDates(), const TournamentDates()];
   int _tab = 0;
   int _version = 0;
 
@@ -463,6 +466,8 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
   Widget build(BuildContext context) {
     final repo = _repo(context);
     final manageTournaments = context.watch<Session>().allows('tournaments.manage');
+    final tab = _tab;
+    final dates = _filters[tab];
     return InnerScaffold(
       title: context.t('admin_tournaments'),
       body: Column(
@@ -477,10 +482,14 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
               onChanged: (i) => setState(() => _tab = i),
             ),
           ),
+          TournamentDateFilter(
+            value: dates,
+            onChanged: (value) => setState(() => _filters[tab] = value),
+          ),
           Expanded(
             child: AsyncView<List<Tournament>>(
-              key: ValueKey('$_tab-$_version'),
-              load: () => repo.adminTournaments(completed: _tab == 1),
+              key: ValueKey((tab, _version, dates)),
+              load: () => repo.adminTournaments(completed: tab == 1, from: dates.range?.start, to: dates.range?.end),
               isEmpty: (l) => l.isEmpty,
               emptyKey: 'no_events',
               builder: (context, list, _) => ListView(
@@ -873,7 +882,9 @@ class _RowCtl {
       : pos = TextEditingController(text: '${r.position}'),
         label = TextEditingController(text: r.label),
         members = TextEditingController(text: r.memberNos.join(', ')),
-        unresolvedMemberIds = r.unresolvedMemberIds;
+        unresolvedMemberIds = r.unresolvedMemberIds,
+        memberIdsByNo = r.memberIdsByNo;
+  final Map<String, String> memberIdsByNo;
   final List<String> unresolvedMemberIds;
 
   void dispose() {
@@ -931,20 +942,34 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
+  Future<void> _pickPlayer(_RowCtl row) async {
+    final repo = _repo(context);
+    final player = await showDialog<PlayerSearchResult>(
+      context: context,
+      builder: (_) => PlayerPicker(repo: repo),
+    );
+    if (!mounted || player == null || !_rows.contains(row)) return;
+    final text = row.members.text.trim();
+    final numbers = text.split(RegExp(r'[,\s]+'));
+    if (numbers.any((number) => number.toUpperCase() == player.memberNo.toUpperCase())) return;
+    row.members.text = text.isEmpty ? player.memberNo : '$text, ${player.memberNo}';
+  }
+
   Future<void> _save() async {
     final rows = <ResultRow>[];
     for (final r in _rows) {
       final label = r.label.text.trim();
-      if (label.isEmpty) continue;
+      if (label.isEmpty && r.members.text.trim().isEmpty && r.unresolvedMemberIds.isEmpty) continue;
       final pos = int.tryParse(r.pos.text.trim());
-      if (pos == null || pos < 1) {
-        setState(() => _error = context.tr('position_invalid'));
+      if (pos == null || pos < 1 || pos > 64) {
+        setState(() => _error = context.tr('result_bad_position'));
         return;
       }
       rows.add(ResultRow(
         position: pos,
         label: label,
         unresolvedMemberIds: r.unresolvedMemberIds,
+        memberIdsByNo: r.memberIdsByNo,
         memberNos: r.members.text.split(RegExp(r'[,\s]+')).where((s) => s.isNotEmpty).toList(),
       ));
     }
@@ -976,7 +1001,6 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
     final session = context.watch<Session>();
     final publish = session.allows('results.publish');
     final edit = session.allows('results.enter') && (!_wasPublished || publish);
-    final linkPlayers = session.allows('members.view');
     return InnerScaffold(
       title: context.t('results_title'),
       body: _loading
@@ -987,7 +1011,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
               children: [
                 Text(_title, style: roboto(size: 17, weight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                Text(context.t(linkPlayers ? 'results_help' : 'result_member_lookup_unavailable'), style: roboto(size: 13.5, color: C.grey, height: 1.4)),
+                if (edit) Text(context.t('results_help'), style: roboto(size: 13.5, color: C.grey, height: 1.4)),
                 const SizedBox(height: 14),
                 if (edit) for (var i = 0; i < _rows.length; i++)
                   Container(
@@ -1003,7 +1027,12 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                           child: Column(
                             children: [
                               _Field(_rows[i].label, context.t('f_result_label')),
-                              if (linkPlayers) _Field(_rows[i].members, context.t('f_result_members'), hint: 'BBSA-0001, BBSA-0002'),
+                              _Field(_rows[i].members, context.t('f_result_members'), hint: 'BBSA-0001, BBSA-0002'),
+                              TextButton.icon(
+                                icon: const Icon(Icons.search),
+                                label: Text(context.t('search_players')),
+                                onPressed: _busy ? null : () => _pickPlayer(_rows[i]),
+                              ),
                             ],
                           ),
                         ),

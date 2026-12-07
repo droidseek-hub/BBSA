@@ -61,6 +61,30 @@ const Map<String, List<String>> _strings = {
   'empty': ['Tiada rekod.', 'No records.'],
   'required': ['Wajib diisi', 'Required'],
 
+  'dates_all': ['Semua', 'All'],
+  'dates_month': ['Bulan ini', 'This month'],
+  'dates_year': ['Tahun ini', 'This year'],
+  'dates_custom': ['Pilih tarikh', 'Choose dates'],
+  'dates_clear': ['Kosongkan julat tarikh', 'Clear date range'],
+  'search_players': ['Cari pemain', 'Search players'],
+  'player_query': ['Nama atau No. Ahli (sekurang-kurangnya 2 aksara)', 'Name or member number (at least 2 characters)'],
+  'players_empty': ['Tiada pemain ditemui.', 'No players found.'],
+  'bad_rows': ['Senarai keputusan tidak sah.', 'The results list is invalid.'],
+  'result_bad_position': ['Tempat mestilah nombor 1 hingga 64.', 'Place must be a number from 1 to 64.'],
+  'label_required': ['Masukkan nama penyertaan.', 'Enter the name of the entry.'],
+
+  'update_check': ['Semak kemas kini', 'Check for updates'],
+  'update_available': ['Versi baharu {version} tersedia', 'Version {version} is available'],
+  'update_install': ['Kemas kini', 'Update'],
+  'update_later': ['Nanti', 'Later'],
+  'update_current': ['Anda sudah menggunakan versi terkini.', 'You already have the latest version.'],
+  'update_check_error': ['Semakan kemas kini gagal. Sila cuba lagi.', 'Could not check for updates. Please try again.'],
+  'update_progress': ['Memuat turun {percent}%', 'Downloading {percent}%'],
+  'update_permission_error': ['Dalam Tetapan Android, pilih Pasang apl tidak diketahui, pilih BBSA dan benarkan pemasangan daripada sumber ini. Kemudian cuba lagi.', 'In Android Settings, open Install unknown apps, select BBSA and allow installation from this source. Then try again.'],
+  'update_checksum_error': ['Fail yang dimuat turun rosak. Sila cuba lagi.', 'The downloaded file is corrupt. Please try again.'],
+  'update_download_error': ['Muat turun atau pemasangan gagal. Sila cuba lagi.', 'The download or installation failed. Please try again.'],
+  'update_installer_opened': ['Ikut arahan pemasangan Android untuk meneruskan.', 'Follow the Android installer prompts to continue.'],
+
   // language
   'choose_language': ['Pilih Bahasa', 'Choose Language'],
   'choose_language_hint': ['Anda boleh menukar bahasa kemudian melalui menu.', 'You can change the language later from the menu.'],
@@ -270,7 +294,6 @@ const Map<String, List<String>> _strings = {
   'system_actor': ['Sistem', 'System'],
   'duplicate_result': ['Kedudukan dan nama keputusan berulang.', 'A result has the same place and label as another row.'],
   'not_member': ['Akaun ini tiada rekod keahlian.', 'This account has no membership record.'],
-  'result_member_lookup_unavailable': ['Carian pemain memerlukan akses senarai ahli. Hubungi Setiausaha untuk memautkan pemain.', 'Player lookup requires access to the member directory. Ask the Secretary to link players.'],
 
   // announcements / notifications
   'pengumuman_title': ['Pengumuman', 'Announcements'],
@@ -412,7 +435,6 @@ const Map<String, List<String>> _strings = {
   'f_result_label': ['Pemenang / pasukan', 'Winner / team'],
   'f_result_members': ['No. Ahli pemain', 'Players\' member no.'],
   'add_place': ['Tambah Tempat', 'Add Place'],
-  'position_invalid': ['Tempat mestilah nombor 1 ke atas.', 'Place must be a number from 1.'],
   'publish_results': ['Terbitkan keputusan', 'Publish results'],
   'publish_results_sub': ['Ahli boleh melihat keputusan dan ranking dikemas kini.', 'Members can see the results and rankings are updated.'],
   'results_saved_published': ['Keputusan disimpan dan diterbitkan.', 'Results saved and published.'],

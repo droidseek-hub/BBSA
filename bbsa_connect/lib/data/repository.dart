@@ -27,7 +27,7 @@ abstract class Repository {
   Future<Member> uploadPhoto(Uint8List bytes, String extension);
 
   // tournaments
-  Future<List<Tournament>> tournaments({required bool completed});
+  Future<List<Tournament>> tournaments({required bool completed, DateTime? from, DateTime? to});
   Future<Tournament> tournament(String id);
   Future<List<TournamentResult>> results(String tournamentId);
   Future<RegistrationResult> register(String tournamentId, {String? teamName, List<String> teammates});
@@ -77,11 +77,13 @@ abstract class Repository {
   Future<List<PendingApplication>> pendingApplications();
   Future<ApplicationApproval> approveApplication(String id, {String? category, DateTime? expiresOn});
   Future<void> rejectApplication(String id, {String? note});
-  Future<List<Tournament>> adminTournaments({required bool completed});
+  Future<List<Tournament>> adminTournaments({required bool completed, DateTime? from, DateTime? to});
   /// Inserts when [id] is null. [fields] are tournaments columns. Returns the id.
   Future<String> saveTournament(String? id, Map<String, dynamic> fields);
   Future<void> deleteTournament(String id);
   Future<List<EntryRow>> tournamentEntries(String tournamentId);
+  Future<List<PlayerSearchResult>> searchMembers(String query, {int limit = 20});
+
   Future<List<ResultRow>> adminResults(String tournamentId);
   /// Replaces results. A null publish value leaves publication unchanged.
   Future<void> saveResults(String tournamentId, List<ResultRow> rows, {required bool? publish});

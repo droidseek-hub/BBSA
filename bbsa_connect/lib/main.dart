@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'data/repository.dart';
 import 'data/supabase_repository.dart';
 import 'router.dart';
 import 'state/session.dart';
+import 'widgets/app_update.dart';
 
 /// Backend settings, passed at build time:
 /// `flutter build apk --dart-define=SUPABASE_KEY=<publishable key>`
@@ -50,7 +52,10 @@ Future<void> main() async {
   final session = Session(repo);
   await session.init();
 
-  runApp(BbsaApp(settings: settings, session: session));
+  final updater = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? AppUpdateController(prefs)
+      : null;
+  runApp(BbsaApp(settings: settings, session: session, updater: updater));
 }
 
 class _NotConfiguredApp extends StatelessWidget {
@@ -77,9 +82,10 @@ class _NotConfiguredApp extends StatelessWidget {
 }
 
 class BbsaApp extends StatefulWidget {
-  const BbsaApp({super.key, required this.settings, required this.session});
+  const BbsaApp({super.key, required this.settings, required this.session, this.updater});
   final AppSettings settings;
   final Session session;
+  final AppUpdateController? updater;
 
   @override
   State<BbsaApp> createState() => _BbsaAppState();
@@ -92,6 +98,11 @@ class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final context = _router.routerDelegate.navigatorKey.currentContext;
+      if (context != null) widget.updater?.check(context);
+    });
   }
 
   @override
@@ -110,6 +121,7 @@ class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider<AppUpdateController?>.value(value: widget.updater),
         ChangeNotifierProvider.value(value: widget.settings),
         ChangeNotifierProvider.value(value: widget.session),
       ],

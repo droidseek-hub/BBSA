@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
+import '../widgets/app_update.dart';
 import '../widgets/common.dart';
 import 'payment_form.dart';
 
@@ -65,6 +66,7 @@ class ProfileScreen extends StatelessWidget {
     final m = context.watch<Session>().member!;
     final lang = context.lang;
     final status = m.status;
+    final updater = context.read<AppUpdateController?>();
     final rows = <(IconData, String, String)>[
       (Icons.call, context.t('f_phone'), m.phoneDisplay),
       (Icons.mail, context.t('f_email'), m.email ?? '-'),
@@ -80,6 +82,15 @@ class ProfileScreen extends StatelessWidget {
           padding: EdgeInsets.only(top: topInset(context), bottom: 24),
           children: [
             BbsaHeader(title: context.t('profil_title')),
+            if (updater != null)
+              ListTile(
+                leading: const Icon(Icons.system_update),
+                title: Text(context.t('update_check')),
+                onTap: () => updater.check(
+                  Navigator.of(context, rootNavigator: true).context,
+                  manual: true,
+                ),
+              ),
             const SizedBox(height: 13),
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 10),
