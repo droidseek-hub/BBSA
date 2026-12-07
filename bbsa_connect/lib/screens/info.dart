@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -295,45 +297,294 @@ class AlbumScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = context.read<Session>().repo;
-    return InnerScaffold(
-      title: title.isEmpty ? context.t('galeri_title') : title,
-      body: AsyncView<List<Photo>>(
-        load: () => repo.photos(id),
-        isEmpty: (l) => l.isEmpty,
-        builder: (context, list, _) => GridView.builder(
+    final albumTitle = title.isEmpty ? context.t('galeri_title') : title;
+    return AsyncView<List<Photo>>(
+      key: ValueKey(id),
+      load: () => repo.photos(id),
+      builder: (context, photos, reload) => _AlbumGrid(
+        title: albumTitle,
+        photos: photos,
+      ),
+      isEmpty: (photos) => photos.isEmpty,
+      // Keep the album's back button available while loading or retrying.
+      placeholderFrame: (body) => InnerScaffold(title: albumTitle, body: body),
+    );
+  }
+}
+
+class _AlbumGrid extends StatefulWidget {
+  const _AlbumGrid({required this.title, required this.photos});
+  final String title;
+  final List<Photo> photos;
+
+  @override
+  State<_AlbumGrid> createState() => _AlbumGridState();
+}
+
+class _AlbumGridState extends State<_AlbumGrid> {
+  final _selected = <int>{};
+  bool _saving = false;
+
+  void _toggle(int index) => setState(() {
+    if (!_selected.add(index)) _selected.remove(index);
+  });
+
+  Future<void> _download(List<Photo> photos) async {
+    if (_saving) return;
+    final repo = context.read<Session>().repo;
+    setState(() => _saving = true);
+    try {
+      final access = await _requestAlbumAccess();
+      if (!mounted) return;
+      if (!access) {
+        showSnack(context, context.tr('gallery_access_denied'));
+        return;
+      }
+      final result = await showDialog<(int, int)>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _AlbumDownloadDialog(
+          photos: photos,
+          download: (photo) => repo.downloadPhoto(photo.path),
+        ),
+      );
+      if (!mounted || result == null) return;
+      final (saved, failed) = result;
+      showSnack(
+        context,
+        failed == 0
+            ? context.tr('gallery_saved', {'n': saved})
+            : context.tr('gallery_saved_with_errors', {
+                'saved': saved,
+                'failed': failed,
+              }),
+      );
+    } catch (_) {
+      if (mounted) showSnack(context, context.tr('photo_download_failed'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selecting = _selected.isNotEmpty;
+    final photos = widget.photos;
+    return PopScope(
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && selecting) setState(_selected.clear);
+      },
+      child: Scaffold(
+        backgroundColor: C.black,
+        appBar: AppBar(
+          leading: selecting
+              ? IconButton(
+                  tooltip: context.t('cancel'),
+                  onPressed: () => setState(_selected.clear),
+                  icon: const Icon(Icons.close),
+                )
+              : null,
+          title: Text(selecting
+              ? context.t('gallery_selected', {'n': _selected.length})
+              : widget.title),
+          actions: selecting
+              ? [
+                  IconButton(
+                    tooltip: context.t('gallery_select_all'),
+                    onPressed: () => setState(
+                      () => _selected.addAll(Iterable<int>.generate(photos.length)),
+                    ),
+                    icon: const Icon(Icons.select_all),
+                  ),
+                  IconButton(
+                    tooltip: context.t('download_photo'),
+                    onPressed: _saving
+                        ? null
+                        : () => _download([
+                            for (final index in _selected) photos[index],
+                          ]),
+                    icon: const Icon(Icons.download),
+                  ),
+                ]
+              : [
+                  PopupMenuButton<void>(
+                    enabled: !_saving,
+                    itemBuilder: (_) => [
+                      PopupMenuItem<void>(
+                        onTap: () => _download(photos),
+                        child: Text(context.t('gallery_download_all')),
+                      ),
+                    ],
+                  ),
+                ],
+        ),
+        body: GridView.builder(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 24),
-          itemCount: list.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 6, crossAxisSpacing: 6),
-          itemBuilder: (context, i) => GestureDetector(
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (_) => _AlbumPhoto(photo: list[i]),
-            ),
-            child: ClipRRect(borderRadius: BorderRadius.circular(8), child: BbsaImage(list[i].url)),
+          itemCount: photos.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
           ),
+          itemBuilder: (context, index) {
+            final selected = _selected.contains(index);
+            return Semantics(
+              selected: selecting ? selected : null,
+              child: Material(
+                borderRadius: BorderRadius.circular(8),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('album-photo-$index'),
+                  onLongPress: () => _toggle(index),
+                  onTap: () {
+                    if (selecting) {
+                      _toggle(index);
+                      return;
+                    }
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => _AlbumPhotoViewer(
+                          photos: photos,
+                          initialIndex: index,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      BbsaImage(photos[index].url),
+                      if (selected) ...[
+                        const ColoredBox(color: Colors.black45),
+                        const Positioned(
+                          top: 6,
+                          right: 6,
+                          child: Icon(Icons.check_circle, color: Colors.white),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _AlbumPhoto extends StatefulWidget {
-  const _AlbumPhoto({required this.photo});
-  final Photo photo;
+Future<bool> _requestAlbumAccess() async =>
+    await Gal.hasPermission(toAlbum: true) ||
+    await Gal.requestPermission(toAlbum: true);
+
+class _AlbumDownloadDialog extends StatefulWidget {
+  const _AlbumDownloadDialog({required this.photos, required this.download});
+  final List<Photo> photos;
+  final Future<Uint8List> Function(Photo) download;
 
   @override
-  State<_AlbumPhoto> createState() => _AlbumPhotoState();
+  State<_AlbumDownloadDialog> createState() => _AlbumDownloadDialogState();
 }
 
-class _AlbumPhotoState extends State<_AlbumPhoto> {
+class _AlbumDownloadDialogState extends State<_AlbumDownloadDialog> {
+  int _current = 1;
+  bool _cancelled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _download();
+    });
+  }
+
+  Future<void> _download() async {
+    int saved = 0;
+    int failed = 0;
+    for (final photo in widget.photos) {
+      if (_cancelled || !mounted) break;
+      try {
+        final bytes = await widget.download(photo);
+        if (_cancelled || !mounted) break;
+        await Gal.putImageBytes(bytes, album: 'BBSA');
+        saved++;
+      } catch (_) {
+        if (!_cancelled) failed++;
+      }
+      if (mounted && !_cancelled && saved + failed < widget.photos.length) {
+        setState(() => _current = saved + failed + 1);
+      }
+    }
+    if (mounted) Navigator.of(context).pop((saved, failed));
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    child: AlertDialog(
+      content: Text(context.t('gallery_download_progress', {
+        'current': _current,
+        'total': widget.photos.length,
+      })),
+      actions: [
+        TextButton(
+          onPressed: _cancelled ? null : () => setState(() => _cancelled = true),
+          child: Text(context.t('cancel')),
+        ),
+      ],
+    ),
+  );
+}
+
+class _AlbumPhotoViewer extends StatefulWidget {
+  const _AlbumPhotoViewer({required this.photos, required this.initialIndex});
+  final List<Photo> photos;
+  final int initialIndex;
+
+  @override
+  State<_AlbumPhotoViewer> createState() => _AlbumPhotoViewerState();
+}
+
+class _AlbumPhotoViewerState extends State<_AlbumPhotoViewer> {
+  late int _index = widget.initialIndex;
+  late final _pages = PageController(initialPage: widget.initialIndex);
+  final _transform = TransformationController();
+  bool _zoomed = false;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _transform.addListener(_updateZoom);
+  }
+
+  void _updateZoom() {
+    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.001;
+    if (_zoomed != zoomed) setState(() => _zoomed = zoomed);
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    _transform.dispose();
+    super.dispose();
+  }
 
   Future<void> _download() async {
     final repo = context.read<Session>().repo;
+    final photo = widget.photos[_index];
     setState(() => _saving = true);
     try {
-      final bytes = await repo.downloadPhoto(widget.photo.path);
-      await Gal.putImageBytes(bytes);
+      final access = await _requestAlbumAccess();
+      if (!mounted) return;
+      if (!access) {
+        showSnack(context, context.tr('gallery_access_denied'));
+        return;
+      }
+      final bytes = await repo.downloadPhoto(photo.path);
+      await Gal.putImageBytes(bytes, album: 'BBSA');
       if (mounted) showSnack(context, context.tr('photo_downloaded'));
     } catch (_) {
       if (mounted) showSnack(context, context.tr('photo_download_failed'));
@@ -343,24 +594,59 @@ class _AlbumPhotoState extends State<_AlbumPhoto> {
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
+  Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
-    insetPadding: const EdgeInsets.all(12),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(child: InteractiveViewer(child: BbsaImage(widget.photo.url, fit: BoxFit.contain))),
-        if (widget.photo.caption case final caption?) Text(caption),
-        TextButton.icon(
+    appBar: AppBar(
+      backgroundColor: Colors.black,
+      foregroundColor: Colors.white,
+      centerTitle: true,
+      title: Text('${_index + 1} / ${widget.photos.length}'),
+      actions: [
+        IconButton(
+          tooltip: context.t('download_photo'),
           onPressed: _saving ? null : _download,
           icon: const Icon(Icons.download),
-          label: Text(context.t('download_photo')),
         ),
       ],
     ),
+    body: SafeArea(
+      child: PageView.builder(
+        controller: _pages,
+        physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+        itemCount: widget.photos.length,
+        onPageChanged: (index) => setState(() => _index = index),
+        itemBuilder: (context, index) {
+          final photo = widget.photos[index];
+          final caption = photo.caption;
+          return Column(
+            children: [
+              Expanded(
+                child: InteractiveViewer(
+                  transformationController: index == _index ? _transform : null,
+                  panEnabled: index == _index && _zoomed,
+                  child: SizedBox.expand(
+                    child: BbsaImage(photo.url, fit: BoxFit.contain),
+                  ),
+                ),
+              ),
+              if (caption != null && caption.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    caption,
+                    textAlign: TextAlign.center,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ),
   );
 }
-
 // --------------------------------------------------------------- AJK BBSA
 class CommitteeScreen extends StatelessWidget {
   const CommitteeScreen({super.key});

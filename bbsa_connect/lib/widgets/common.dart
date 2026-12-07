@@ -171,12 +171,13 @@ class PillTabs extends StatelessWidget {
 
 /// Loads [future] and shows loading, error-with-retry and empty states.
 class AsyncView<T> extends StatefulWidget {
-  const AsyncView({super.key, required this.load, required this.builder, this.isEmpty, this.emptyKey = 'empty'});
+  const AsyncView({super.key, required this.load, required this.builder, this.isEmpty, this.emptyKey = 'empty', this.placeholderFrame});
 
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, VoidCallback reload) builder;
   final bool Function(T data)? isEmpty;
   final String emptyKey;
+  final Widget Function(Widget body)? placeholderFrame;
 
   @override
   State<AsyncView<T>> createState() => _AsyncViewState<T>();
@@ -192,16 +193,17 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
     return FutureBuilder<T>(
       future: _future,
       builder: (context, snap) {
+        Widget placeholder(Widget body) => widget.placeholderFrame?.call(body) ?? body;
         if (snap.connectionState != ConnectionState.done) {
-          return const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()));
+          return placeholder(const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())));
         }
         if (snap.hasError) {
           final code = snap.error is AppException ? (snap.error as AppException).code : 'error_generic';
-          return MessageView(icon: Icons.wifi_off_rounded, text: context.t(code), actionLabel: context.t('retry'), onAction: _reload);
+          return placeholder(MessageView(icon: Icons.wifi_off_rounded, text: context.t(code), actionLabel: context.t('retry'), onAction: _reload));
         }
         final data = snap.data as T;
         if (widget.isEmpty?.call(data) ?? false) {
-          return MessageView(icon: Icons.inbox_outlined, text: context.t(widget.emptyKey));
+          return placeholder(MessageView(icon: Icons.inbox_outlined, text: context.t(widget.emptyKey)));
         }
         return widget.builder(context, data, _reload);
       },

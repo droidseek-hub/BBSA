@@ -131,6 +131,9 @@ const Map<String, List<String>> _strings = {
   'f_expires': ['Tarikh Tamat', 'Expiry Date'],
   'f_category': ['Kategori', 'Category'],
   'photo_updated': ['Gambar profil dikemas kini.', 'Profile photo updated.'],
+  'profile_photo_too_large': ['Saiz gambar profil mesti 5 MB atau kurang.', 'The profile photo must be 5 MB or smaller.'],
+  'profile_photo_invalid_type': ['Pilih gambar JPEG, PNG, WebP atau HEIC.', 'Choose a JPEG, PNG, WebP or HEIC image.'],
+  'profile_photo_upload_failed': ['Gambar profil gagal dimuat naik. Sila cuba lagi.', 'Could not upload the profile photo. Please try again.'],
   'tap_card': ['Ketik kod QR untuk Kad Ahli Digital', 'Tap the QR code for your Digital Card'],
 
   // digital card
@@ -266,6 +269,13 @@ const Map<String, List<String>> _strings = {
   'email_change_unsupported': ['E-mel tidak boleh disunting di sini.', 'Email cannot be changed here.'],
   'invalid_category': ['Kategori tidak sah.', 'Invalid category.'],
   'download_photo': ['Muat turun', 'Download'],
+  'gallery_download_all': ['Muat turun semua', 'Download all'],
+  'gallery_select_all': ['Pilih semua', 'Select all'],
+  'gallery_selected': ['{n} dipilih', '{n} selected'],
+  'gallery_download_progress': ['Memuat turun {current} / {total}', 'Downloading {current} / {total}'],
+  'gallery_saved': ['{n} gambar disimpan', '{n} saved to your gallery'],
+  'gallery_saved_with_errors': ['{saved} disimpan, {failed} gagal', '{saved} saved, {failed} failed'],
+  'gallery_access_denied': ['Benarkan akses galeri untuk menyimpan gambar.', 'Allow gallery access to save photos.'],
   'photo_downloaded': ['Foto disimpan dalam galeri peranti.', 'Photo saved to your device gallery.'],
   'photo_download_failed': ['Foto gagal disimpan.', 'Could not save the photo.'],
   'ranking_season': ['Musim {year}', 'Season {year}'],

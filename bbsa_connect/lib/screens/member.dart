@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,16 +51,49 @@ class ProfileScreen extends StatelessWidget {
 
   Future<void> _pickPhoto(BuildContext context) async {
     final session = context.read<Session>();
-    final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 800, imageQuality: 85);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    final ext = file.name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
     try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (file == null || !context.mounted) return;
+      if (await file.length() > 5 * 1024 * 1024) {
+        if (context.mounted) showSnack(context, context.tr('profile_photo_too_large'));
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      final ext = _profilePhotoExtension(bytes);
+      if (!context.mounted) return;
+      if (ext == null) {
+        showSnack(context, context.tr('profile_photo_invalid_type'));
+        return;
+      }
       await session.uploadPhoto(bytes, ext);
       if (context.mounted) showSnack(context, context.tr('photo_updated'));
-    } on AppException catch (e) {
-      if (context.mounted) showSnack(context, context.tr(e.code));
+    } catch (_) {
+      if (context.mounted) showSnack(context, context.tr('profile_photo_upload_failed'));
     }
+  }
+
+  // The picker can re-encode a resized photo and keep the original extension.
+  String? _profilePhotoExtension(Uint8List bytes) {
+    if (bytes case [0xff, 0xd8, 0xff, ...]) return 'jpeg';
+    if (bytes case [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...]) {
+      return 'png';
+    }
+    if (bytes.length < 12) return null;
+    String tag(int offset) => String.fromCharCodes(bytes, offset, offset + 4);
+    if (tag(0) == 'RIFF' && tag(8) == 'WEBP') return 'webp';
+    if (tag(4) != 'ftyp' || bytes.length < 16) return null;
+    const heicBrands = {'heic', 'heix', 'hevc', 'hevx'};
+    if (heicBrands.contains(tag(8))) return 'heic';
+    final boxSize = ByteData.sublistView(bytes).getUint32(0);
+    for (var offset = 16; offset + 4 <= boxSize && offset + 4 <= bytes.length; offset += 4) {
+      if (heicBrands.contains(tag(offset))) return 'heic';
+    }
+    return null;
   }
 
   @override
