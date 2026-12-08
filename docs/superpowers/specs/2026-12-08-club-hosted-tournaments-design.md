@@ -235,6 +235,25 @@ New columns on `tournaments`:
 - **Public:** "Anjuran: …" on the tournament card, the detail screen and Takwim. Nothing
   else changes.
 
+## Club logos and public host names (owner request, 2026-12-08)
+
+The owner sent the 4 current Kelab gabungan with their logos and asked for logos in
+v0.5. Officers create the club logins in the app (Urus Kelab); nothing about these clubs
+goes into the public repo.
+
+- `clubs.logo_url text`: the full public URL of the logo in the `gallery` bucket, under
+  `club-logos/<club id>/`. Officers (`members.edit`) upload, replace and remove it, and
+  set the column through REST.
+- `my_club()` also returns `logo_url`, for the club card.
+- **`public_clubs()`**, for anyone, no login: `club_id, club_no, name, logo_url` of each
+  club that is not terminated, by name. No phones and no contact names.
+  - This also closes a gap: the public cannot read `clubs`, so a tournament card read
+    through REST had no way to show "Anjuran: <club>". The app maps `host_club_id`
+    through `public_clubs()`.
+  - A terminated club's tournaments still show its name through `takwim.host_name`.
+- The logo shows on the club card, beside "Anjuran: <club>", and in the officers' club
+  list.
+
 ## Left to the builder
 
 - Exact BM wording of the new notifications and codes, following the style of

@@ -347,6 +347,35 @@ registration. The host club helps run it.
 - [ ] **Step 4:** Run the suite. Expected: all checks pass.
 - [ ] **Step 5:** Commit with the message "Host clubs run their tournaments; lapse rules".
 
+### Task 4b: Club logos and public club names (owner request)
+
+**Files:**
+- Create: `supabase/migrations/20261210000004_club_logos.sql`
+- Modify: `tool/e2e_supabase.ps1`
+
+**Interfaces:**
+- Produces `clubs.logo_url text`, column update granted to `authenticated` (the
+  "officers edit clubs" policy limits it to `members.edit`).
+- `my_club()` adds the key `logo_url`.
+- `public_clubs() returns table (club_id uuid, club_no text, name text, logo_url text)`,
+  security definer, granted to `anon` and `authenticated`. Clubs with
+  `status <> 'terminated'`, ordered by name.
+- Storage: insert, update and delete on `gallery` objects under `club-logos/` for
+  `has_perm('members.edit')`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `'officer sets club logo'`: upload a PNG to `gallery/club-logos/<K901 id>/logo.png` as
+    `$bnd`, then PATCH `clubs?club_no=eq.BBSA-K901` with `logo_url`. Expect 2xx and the
+    value read back.
+  - `'club cannot upload a logo'`: the same upload as `$club3` to its own id. Expect >= 400.
+  - `'my_club returns logo'`: `my_club` as `$club`. Expect the URL.
+  - `'public_clubs lists active clubs without contacts'`: as anon. Expect K901 with the
+    logo, no K902, and no `contact1_phone` property.
+- [ ] **Step 2:** Run the suite. Expected: the 4 checks FAIL.
+- [ ] **Step 3:** Write the migration.
+- [ ] **Step 4:** Run the suite. Expected: all checks pass.
+- [ ] **Step 5:** Commit with the message "Club logos and public club names".
+
 ### Task 5: Contract and docs
 
 **Files:**
