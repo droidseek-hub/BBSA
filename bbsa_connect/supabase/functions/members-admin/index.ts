@@ -7,7 +7,7 @@
 //
 // Permissions (see AGENTS.md): "create" needs members.create, plus
 // positions.assign for any role other than member or any position (admin
-// only by admins). A position other than ajk that is already held returns
+// only by admins). A position that is already held returns
 // 409 position_taken with the holder; move it on the Jawatan screen instead;
 // approving or rejecting an application needs applications.review. The
 // sign-in account and the member row are created together; the member
@@ -18,10 +18,8 @@ import { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { admin, anon, asUser, cors, json } from "../_shared/common.ts";
 
 const ROLES = ["member", "official", "committee", "admin"];
-const POSITIONS = [
-  "pengerusi", "timbalan_pengerusi", "setiausaha", "penolong_setiausaha",
-  "bendahari", "penolong_bendahari", "pemeriksa_kira_kira", "ajk",
-];
+// v0.4: the four officer positions, each with full access.
+const POSITIONS = ["pengerusi", "timbalan_pengerusi", "setiausaha", "bendahari"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -45,7 +43,7 @@ type Created =
 async function createAccount(db: SupabaseClient, a: NewAccount): Promise<Created> {
   const { data: dup } = await db.from("members").select("id").eq("phone", a.phone).maybeSingle();
   if (dup) return { ok: false, code: "phone_taken", status: 409 };
-  if (a.position && a.position !== "ajk") {
+  if (a.position) {
     const { data: held } = await db.from("members").select("member_no").eq("position", a.position).maybeSingle();
     if (held) return { ok: false, code: "position_taken", status: 409, holder: held.member_no };
   }

@@ -65,9 +65,8 @@ insert into public.members (id, user_id, member_no, full_name, short_name, phone
 -- Association positions (test accounts).
 update public.members set position = 'setiausaha' where member_no = 'BBSA-9050';
 update public.members set position = 'bendahari' where member_no = 'BBSA-9060';
-update public.members set position = 'penolong_bendahari' where member_no = 'BBSA-9061';
-update public.members set position = 'pemeriksa_kira_kira' where member_no = 'BBSA-9070';
-update public.members set position = 'ajk' where member_no = 'BBSA-9080';
+-- 9061, 9070 and 9080 hold no position: plain accounts with no permissions (v0.4).
+update public.members set role = 'member' where member_no in ('BBSA-9061', 'BBSA-9070', 'BBSA-9080');
 
 insert into public.members (member_no, full_name, phone, gender, expires_on)
 select 'BBSA-91' || lpad(n::text, 2, '0'), 'Pemain Ujian ' || n, '01000091' || lpad(n::text, 2, '0'), g, '2026-12-31'
