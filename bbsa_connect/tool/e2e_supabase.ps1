@@ -787,6 +787,21 @@ $r = Invoke-Api DELETE '/rest/v1/clubs?club_no=eq.BBSA-K903' $null $bnd
 $n = @((Invoke-Api GET '/rest/v1/clubs?select=id&club_no=eq.BBSA-K903' $null $bnd).data).Count
 Test-Check 'club hosting tournaments cannot be deleted' ($r.code -ge 400 -and $n -eq 1) "$($r.code) $n"
 
+# --- Club logos and public club names (v0.5) -----------------------------
+$k1 = 'd0000000-0000-0000-0000-000000000901'; $k3 = 'd0000000-0000-0000-0000-000000000903'
+$logo = "$pub/club-logos/$k1/logo.png"
+$code = Send-File $bnd 'gallery' "club-logos/$k1/logo.png"
+$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ logo_url = $logo } $bnd
+$l = @((Invoke-Api GET '/rest/v1/clubs?select=logo_url&club_no=eq.BBSA-K901' $null $bnd).data)[0].logo_url
+Test-Check 'officer sets club logo' ($code -lt 300 -and $r.code -lt 300 -and $l -eq $logo) "$code $($r.code) $l"
+$code = Send-File $club3 'gallery' "club-logos/$k3/logo.png"
+Test-Check 'club cannot upload a logo' ($code -ge 400) $code
+$r = Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club
+Test-Check 'my_club returns logo' ($r.data.logo_url -eq $logo) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/public_clubs' @{} $null
+$k = @($r.data | Where-Object { $_.club_no -eq 'BBSA-K901' })
+Test-Check 'public_clubs lists active clubs without contacts' ($r.code -eq 200 -and $k.Count -eq 1 -and $k[0].logo_url -eq $logo -and $k[0].name -eq 'Kelab Ujian Satu' -and @($r.data | Where-Object { $_.club_no -eq 'BBSA-K902' }).Count -eq 0 -and -not ($k[0].PSObject.Properties.Name -contains 'contact1_phone')) ($r.data | ConvertTo-Json -Compress)
+
 # --- v0.4 review minors ---------------------------------------------------
 $e0 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on&club_no=eq.BBSA-K901' $null $bnd).data[0].expires_on
 $r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ expires_on = '2099-12-31' } $bnd
