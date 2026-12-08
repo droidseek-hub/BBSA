@@ -411,6 +411,13 @@ changed by Codex.
     - "Anjuran: <host_name>" on cards, the detail screen and Takwim;
     - a Dibatalkan chip and the note;
     - cancelled tournaments listed in Takwim.
+  - **Stale Home (owner report, 2026-12-08):** Home loads tournaments once and kept
+    showing a tournament deleted by an officer. Home (and the Kejohanan list) must reload
+    on pull-to-refresh, when the user returns to it, and when the app resumes.
+  - **Club logos (Task 4b):** the logo on the club card (`my_club().logo_url`), beside
+    "Anjuran: <club>" (map `host_club_id` through `public_clubs()`), and in the officers'
+    club list. Officers pick, upload (`gallery/club-logos/<club id>/`) and remove a logo in
+    the club editor.
   - Set `pubspec` to `0.5.0+11`.
   - Tests: code-to-BM mapping for every new code; layouts at 343×740 and 360×690 with a
     24 dp inset; repository parsing of `tournament_queue`, `booked_dates` and `takwim`
