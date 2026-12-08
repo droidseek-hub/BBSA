@@ -416,8 +416,9 @@ changed by Codex.
     on pull-to-refresh, when the user returns to it, and when the app resumes.
   - **Club logos (Task 4b):** the logo on the club card (`my_club().logo_url`), beside
     "Anjuran: <club>" (map `host_club_id` through `public_clubs()`), and in the officers'
-    club list. Officers pick, upload (`gallery/club-logos/<club id>/`) and remove a logo in
-    the club editor.
+    club list. A club picks, uploads (`gallery/club-logos/<its club id>/`) and removes its
+    own logo from its club card (`set_my_club_logo`). Officers can do the same in the club
+    editor.
   - Set `pubspec` to `0.5.0+11`.
   - Tests: code-to-BM mapping for every new code; layouts at 343×740 and 360×690 with a
     24 dp inset; repository parsing of `tournament_queue`, `booked_dates` and `takwim`

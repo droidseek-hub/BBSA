@@ -42,3 +42,45 @@ create policy "club logos delete" on storage.objects for delete to authenticated
   using (bucket_id = 'gallery' and name like 'club-logos/%' and public.has_perm('members.edit'));
 create policy "club logos select" on storage.objects for select to authenticated
   using (bucket_id = 'gallery' and name like 'club-logos/%' and public.has_perm('members.edit'));
+
+-- A club sets or removes its own logo (owner, 2026-12-08: clubs manage their
+-- own logo; officers can still change it). The file goes in
+-- gallery/club-logos/<its club id>/. Returns the old file's path for the app to
+-- delete through the Storage API.
+create or replace function public.set_my_club_logo(p_url text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  c     public.clubs;
+  v_url text := nullif(trim(coalesce(p_url, '')), '');
+begin
+  select * into c from public.clubs where user_id = auth.uid();
+  if c.id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_club');
+  end if;
+  if v_url is not null and (
+       v_url !~ '^https?://'
+       or position('..' in v_url) > 0
+       or position('/object/public/gallery/club-logos/' || c.id::text || '/' in v_url) = 0) then
+    return jsonb_build_object('ok', false, 'code', 'bad_image');
+  end if;
+  update public.clubs set logo_url = v_url where id = c.id;
+  return jsonb_build_object('ok', true, 'logo_url', v_url,
+    'old_image_path', case when c.logo_url is distinct from v_url
+                           then public.gallery_path(c.logo_url) end);
+end;
+$$;
+revoke execute on function public.set_my_club_logo(text) from public, anon;
+grant execute on function public.set_my_club_logo(text) to authenticated, service_role;
+
+drop policy if exists "own club logo insert" on storage.objects;
+drop policy if exists "own club logo update" on storage.objects;
+drop policy if exists "own club logo delete" on storage.objects;
+drop policy if exists "own club logo select" on storage.objects;
+create policy "own club logo insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'gallery' and name like 'club-logos/' || public.my_club_id()::text || '/%');
+create policy "own club logo update" on storage.objects for update to authenticated
+  using (bucket_id = 'gallery' and name like 'club-logos/' || public.my_club_id()::text || '/%');
+create policy "own club logo delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'gallery' and name like 'club-logos/' || public.my_club_id()::text || '/%');
+create policy "own club logo select" on storage.objects for select to authenticated
+  using (bucket_id = 'gallery' and name like 'club-logos/' || public.my_club_id()::text || '/%');

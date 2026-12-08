@@ -237,13 +237,17 @@ New columns on `tournaments`:
 
 ## Club logos and public host names (owner request, 2026-12-08)
 
-The owner sent the 4 current Kelab gabungan with their logos and asked for logos in
-v0.5. Officers create the club logins in the app (Urus Kelab); nothing about these clubs
-goes into the public repo.
+The owner asked for club logos in v0.5. Nothing about real clubs goes into the public
+repo.
 
 - `clubs.logo_url text`: the full public URL of the logo in the `gallery` bucket, under
   `club-logos/<club id>/`. Officers (`members.edit`) upload, replace and remove it, and
   set the column through REST.
+- **Update, owner 2026-12-08:** the 4 logos sent are discarded. Each club will register
+  itself in the app later (a separate feature after v0.5) and manages its own logo.
+  - `set_my_club_logo(p_url)` lets a club set or remove it, in
+    `club-logos/<its club id>/` only.
+  - Officers can still change any club's logo.
 - `my_club()` also returns `logo_url`, for the club card.
 - **`public_clubs()`**, for anyone, no login: `club_id, club_no, name, logo_url` of each
   club that is not terminated, by name. No phones and no contact names.

@@ -543,7 +543,14 @@ All of these need `tournaments.manage`. A caller without it gets `not_authorized
 
 - `clubs.logo_url`: the public URL of the logo in bucket `gallery`, at
   `club-logos/<club id>/<name>`.
-- Officers with `members.edit` upload, replace and remove it, and PATCH `clubs.logo_url`.
+- **A club manages its own logo:**
+  - Upload it to `gallery` at `club-logos/<its club id>/<name>`. The club id is `id` from
+    REST `clubs`, which a club can read for its own row.
+  - Then call `set_my_club_logo(p_url)`. Pass null to remove the logo.
+  - It returns `{ok, logo_url, old_image_path}`. Delete `old_image_path` through Storage.
+  - Codes: `not_club`, and `bad_image` (a URL outside the club's own folder).
+- **Officers** with `members.edit` can also upload, replace and remove any club's logo,
+  and PATCH `clubs.logo_url`.
 - `my_club()` returns `logo_url` for the club card.
 
 ### 9.7 Notifications

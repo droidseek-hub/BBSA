@@ -794,8 +794,19 @@ $code = Send-File $bnd 'gallery' "club-logos/$k1/logo.png"
 $r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ logo_url = $logo } $bnd
 $l = @((Invoke-Api GET '/rest/v1/clubs?select=logo_url&club_no=eq.BBSA-K901' $null $bnd).data)[0].logo_url
 Test-Check 'officer sets club logo' ($code -lt 300 -and $r.code -lt 300 -and $l -eq $logo) "$code $($r.code) $l"
+$code = Send-File $club3 'gallery' "club-logos/$k1/lain.png"
+Test-Check 'club cannot upload another club logo' ($code -ge 400) $code
 $code = Send-File $club3 'gallery' "club-logos/$k3/logo.png"
-Test-Check 'club cannot upload a logo' ($code -ge 400) $code
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = "$pub/club-logos/$k3/logo.png" } $club3
+$l3 = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club3).data.logo_url
+Test-Check 'club sets its own logo' ($code -lt 300 -and $r.data.ok -eq $true -and $l3 -eq "$pub/club-logos/$k3/logo.png") "$code $($r.data | ConvertTo-Json -Compress) $l3"
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = "$pub/club-logos/$k1/logo.png" } $club3
+Test-Check 'club cannot use another club logo url' ($r.data.code -eq 'bad_image') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = $null } $club3
+$l3 = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club3).data.logo_url
+Test-Check 'club removes its logo' ($r.data.ok -eq $true -and $null -eq $l3 -and $r.data.old_image_path -eq "club-logos/$k3/logo.png") ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = $null } $bnd
+Test-Check 'officer is not a club for set_my_club_logo' ($r.data.code -eq 'not_club') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club
 Test-Check 'my_club returns logo' ($r.data.logo_url -eq $logo) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/public_clubs' @{} $null
