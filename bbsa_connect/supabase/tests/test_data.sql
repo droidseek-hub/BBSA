@@ -82,14 +82,17 @@ values
   ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2025', '2025-12-31', '2025-01-01', '2025-01-01'),
   ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2024', '2024-12-31', '2024-01-01', '2024-01-01');
 
--- Clubs (v0.4). Logins: BBSA-K901 / 0100007001 (active), BBSA-K902 (terminated), password ujian1234.
+-- Clubs (v0.4). Logins: BBSA-K901 / 0100007001 (active), BBSA-K902 (terminated),
+-- BBSA-K903 (active), BBSA-K904 (fee expired: tamat), password ujian1234.
 do $$
 declare
   u record;
 begin
   for u in select * from (values
     ('c1000000-0000-0000-0000-000000000001'::uuid, 'kelab1.ujian@bbsa.test'),
-    ('c2000000-0000-0000-0000-000000000002'::uuid, 'kelab2.ujian@bbsa.test')
+    ('c2000000-0000-0000-0000-000000000002'::uuid, 'kelab2.ujian@bbsa.test'),
+    ('c3000000-0000-0000-0000-000000000003'::uuid, 'kelab3.ujian@bbsa.test'),
+    ('c4000000-0000-0000-0000-000000000004'::uuid, 'kelab4.ujian@bbsa.test')
   ) as t(id, email) loop
     insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
       email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
@@ -111,7 +114,13 @@ insert into public.clubs (id, user_id, club_no, name, contact1_name, contact1_ph
    '2024-01-01', (date_trunc('year', current_date) + interval '1 year - 1 day')::date, 'active', null, null),
   ('d0000000-0000-0000-0000-000000000902', 'c2000000-0000-0000-0000-000000000002', 'BBSA-K902',
    'Kelab Ujian Dua', 'Ketua Dua', '0100007002', null, null,
-   '2024-01-01', '2025-12-31', 'terminated', now(), 'Yuran 2026 tidak dibayar');
+   '2024-01-01', '2025-12-31', 'terminated', now(), 'Yuran 2026 tidak dibayar'),
+  ('d0000000-0000-0000-0000-000000000903', 'c3000000-0000-0000-0000-000000000003', 'BBSA-K903',
+   'Kelab Ujian Tiga', 'Ketua Tiga', '0100007009', null, null,
+   '2024-01-01', (date_trunc('year', current_date) + interval '1 year - 1 day')::date, 'active', null, null),
+  ('d0000000-0000-0000-0000-000000000904', 'c4000000-0000-0000-0000-000000000004', 'BBSA-K904',
+   'Kelab Ujian Empat', 'Ketua Empat', '0100007010', null, null,
+   '2024-01-01', current_date - 1, 'active', null, null);
 
 insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short,
   format, team_size, capacity, status, results_published, sort) values
@@ -147,6 +156,14 @@ insert into public.entry_players (entry_id, tournament_id, ord, full_name, id_ty
   ('e0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000a', 2, 'Lama Dua', 'other', 'B7654321', 'Brunei', 1985, 'W'),
   ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 1, 'Baru Satu', 'mykad', '810101135673', 'Malaysia', 1981, 'L'),
   ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 2, 'Baru Dua', 'mykad', '820101135672', 'Malaysia', 1982, 'W');
+
+-- v0.5 club-hosted tournaments: a pending and a rejected request by K901.
+insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short, capacity,
+  status, results_published, sort, category, host_club_id, approval, review_note, submitted_at) values
+  ('b0000000-0000-0000-0000-00000000000c', 'Kelab Pending', '2027-08-07', '2027-08-07', 'Gelanggang Kelab', 'Kelab', 16,
+   'upcoming', false, 12, 'beregu', 'd0000000-0000-0000-0000-000000000901', 'pending', null, now()),
+  ('b0000000-0000-0000-0000-00000000000d', 'Kelab Ditolak', '2027-09-04', '2027-09-04', 'Gelanggang Kelab', 'Kelab', 16,
+   'upcoming', false, 13, 'beregu', 'd0000000-0000-0000-0000-000000000901', 'rejected', 'Tarikh bertembung', now());
 
 insert into public.tournament_results (tournament_id, position, entry_label) values
   ('b0000000-0000-0000-0000-000000000004', 1, 'Pemain Ujian 1'),

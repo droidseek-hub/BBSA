@@ -627,6 +627,31 @@ Test-Check 'retention clears ids after 30 days' (@($r.data[0].players | Where-Ob
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000b' } $bnd
 Test-Check 'retention keeps recent ids' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 2) ($r.data | ConvertTo-Json -Compress -Depth 5)
 
+# --- Club-hosted tournaments (v0.5) ---------------------------------------
+$club3 = Get-Token 'BBSA-K903'; $club4 = Get-Token 'BBSA-K904'
+$tP = 'b0000000-0000-0000-0000-00000000000c'; $tR = 'b0000000-0000-0000-0000-00000000000d'
+$r = Invoke-Api GET "/rest/v1/tournaments?select=approval&id=eq.$tB" $null $null
+Test-Check 'existing tournaments are approved' ($r.code -eq 200 -and $r.data[0].approval -eq 'approved') ($r.data | ConvertTo-Json -Compress)
+$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $null).data).Count
+Test-Check 'anon cannot see pending tournament' ($n -eq 0) $n
+$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tR" $null $null).data).Count
+Test-Check 'anon cannot see rejected tournament' ($n -eq 0) $n
+$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $club).data).Count
+Test-Check 'host club sees its pending tournament' ($n -eq 1) $n
+$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $club3).data).Count
+Test-Check 'other club cannot see pending tournament' ($n -eq 0) $n
+$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $bnd).data).Count
+Test-Check 'officer sees pending tournament' ($n -eq 1) $n
+$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null
+Test-Check 'takwim hides pending' ($r.code -eq 200 -and @($r.data | Where-Object { $_.tournament_id -eq $tP -or $_.tournament_id -eq $tR }).Count -eq 0) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tP } $null
+Test-Check 'public_entries of pending is empty' ($r.code -eq 200 -and @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tP 'Pasukan Awal' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'cannot register for pending tournament' ($r.data.code -eq 'not_found') ($r.data | ConvertTo-Json -Compress)
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Pegawai v05'; starts_on = '2027-11-06'; ends_on = '2027-11-06'; venue = 'V'; venue_short = 'V'; category = 'beregu' } $bnd | Out-Null
+$r = Invoke-Api GET '/rest/v1/tournaments?select=approval,host_club_id&title=eq.Pegawai%20v05' $null $null
+Test-Check 'new officer tournament approved by default' (@($r.data).Count -eq 1 -and $r.data[0].approval -eq 'approved' -and $null -eq $r.data[0].host_club_id) ($r.data | ConvertTo-Json -Compress)
+
 # --- v0.4 review minors ---------------------------------------------------
 $e0 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on&club_no=eq.BBSA-K901' $null $bnd).data[0].expires_on
 $r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ expires_on = '2099-12-31' } $bnd
