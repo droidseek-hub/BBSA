@@ -60,6 +60,37 @@ registration. The host club helps run it.
 
 ---
 
+### Revision R (2026-12-08): approval by official letter
+
+The spec's Revision section replaces Tasks 1 to 3. Tasks 4 and 4b stay, minus the
+termination rule. Nothing is live, so the 5 unreleased migrations are rewritten as 2:
+
+- **`20261210000000_club_hosted_tournaments.sql`:**
+  - `host_club_id` (`on delete restrict`), `cancel_reason`, and status `cancelled`;
+  - `is_host`;
+  - `takwim` with `host_name` and `note` (the `cancel_reason`);
+  - `cancel_tournament`;
+  - the host-notice trigger;
+  - the host paths in `entry_list`, `cancel_entry` and `save_results`;
+  - the results read policy for the host.
+- **`20261210000001_club_logos.sql`:** the logo column, `my_club`, `public_clubs`,
+  `set_my_club_logo` and the storage policies.
+
+**Tests:** one v0.5 section that replaces the 5 sections:
+- an officer creates a club tournament, and anon sees it with its host on Takwim;
+- a club cannot insert or update tournaments through REST;
+- cancel: a reason is needed, the tournament shows as Dibatalkan, registration is closed,
+  and the host is notified;
+- officer edits notify the host;
+- the host's entry list, cancelling and drafts, and the "results ready" notice;
+- a `tamat` host keeps its rights, a terminated host loses them, and a hosting club cannot
+  be deleted;
+- the logos.
+
+The app (Task 6) drops the club request screens and the approval queue. It keeps the
+officer's host-club picker, "Anjuran", Dibatalkan, the host's entries and results
+screens, the logos, and the Home refresh.
+
 ### Task 0: Setup
 
 **Files:** the gitignored workspace `.superpowers/sdd/2026-12-08-club-hosted-tournaments/`

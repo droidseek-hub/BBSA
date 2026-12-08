@@ -3,6 +3,39 @@
 Date: 2026-12-08. Status: draft for the owner's approval.
 Builds on: `2026-12-08-customer-requirements-design.md` (v0.4) and `bbsa_connect/supabase/CLUBS_API.md`.
 
+## Revision, 2026-12-08: approval is by official letter (customer SOP)
+
+The customer says the constitution (perlembagaan) sets the SOP: a club informs BBSA of
+the tournament it wants to hold, and asks for approval **by official letter**. The owner
+chose: **the letter first, then an officer enters the tournament in the app.** This
+revision **replaces** every in-app request and approval step below.
+
+**Removed:**
+- the club RPCs `submit_tournament`, `update_my_tournament`, `withdraw_my_tournament` and
+  `booked_dates`, and the club flyer folder `club-posters/`;
+- the `approval`, `reviewed_by`, `reviewed_at` and `submitted_at` columns;
+- the officer RPCs `approve_tournament`, `reject_tournament` and `tournament_queue`, and
+  the "Kelulusan Kejohanan" screen;
+- the rejection of pending requests on Tamatkan. There are no pending requests any more.
+
+**Kept:**
+- `host_club_id`. The officer picks the host club when creating the tournament. Null
+  means BBSA.
+- "Anjuran: <club>", with the club's logo, through `public_clubs()` and `takwim.host_name`.
+- The `cancelled` status, set with `cancel_tournament(p_id, p_reason)`. The reason is
+  kept in a new column, `cancel_reason`, and shown as **Dibatalkan**.
+- **Host rights (owner confirmed):** while the club is `aktif` or `tamat`, the host club
+  can see the entry list with IDs, cancel entries and save draft results. Only officers
+  publish results.
+- Notices to the host when an officer changes, cancels or deletes its tournament,
+  cancels one of its entries, or publishes its results.
+- The officers are notified when the host saves results.
+- Club logos (`clubs.logo_url`, `set_my_club_logo`, `public_clubs()`).
+
+Clubs never write `tournaments`. Every tournament is public as soon as an officer saves
+it, as in v0.4. Sections below that describe requests, approval, booked dates or club
+flyers are history.
+
 ## Intent
 
 BBSA's affiliated clubs (Kelab gabungan) organise tournaments under BBSA, as well as
