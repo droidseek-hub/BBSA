@@ -41,16 +41,32 @@ export function asUser(req: Request): SupabaseClient {
   );
 }
 
-/** Find a member by member number (BBSA-0001) or phone number. */
+/**
+ * Find a sign-in account by number or phone: an officer or person
+ * (BBSA-0001 or phone) or, failing that, a club (BBSA-K001 or its first
+ * contact's phone). Returns the auth user id under `user_id`.
+ */
 export async function findMember(db: SupabaseClient, identifier: string) {
   const id = identifier.trim();
   const digits = id.replace(/\D/g, "");
   const isPhone = /^[+\d][\d\s-]+$/.test(id) && digits.length >= 9;
+  const phone = digits.startsWith("6") ? digits.slice(1) : digits;
   const query = db.from("members").select("id, user_id, member_no, email");
   const { data } = isPhone
-    ? await query.eq("phone", digits.startsWith("6") ? digits.slice(1) : digits).maybeSingle()
+    ? await query.eq("phone", phone).maybeSingle()
     : await query.ilike("member_no", id).maybeSingle();
-  return data;
+  if (data) return data;
+  const clubs = db.from("clubs").select("id, user_id, club_no");
+  const { data: club } = isPhone
+    ? await clubs.eq("contact1_phone", phone).maybeSingle()
+    : await clubs.ilike("club_no", id).maybeSingle();
+  return club;
+}
+
+/** Malaysian phone to digits only, without the leading 6 of +60. */
+export function phoneDigits(v: unknown): string {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return d.startsWith("6") ? d.slice(1) : d;
 }
 
 export async function authEmail(db: SupabaseClient, userId: string | null) {

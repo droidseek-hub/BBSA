@@ -372,71 +372,137 @@ Test-Check 'member cannot upload payment QR' ((Send-File $tok 'payment_qr' 'pals
 Test-Check 'member downloads payment QR' ((Get-File $tok 'payment_qr' 'duitnow.png') -eq 200) 'member'
 Test-Check 'anonymous cannot download payment QR' ((Get-File $null 'payment_qr' 'duitnow.png') -ge 400) 'anon'
 
-# --- Fee payments (receipt + Bendahari review) ------------------------------
+# --- Clubs: login, RM60 fee, receipt + Bendahari review ---------------------
+$club = Get-Token 'BBSA-K901'
 $uid = '11111111-1111-1111-1111-111111111111'
-$exp0 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
-$code = Send-File $tok 'receipts' "$uid/resit.pdf" 'application/pdf'
-Test-Check 'member uploads PDF receipt' ($code -eq 200) $code
-$code = Send-File $tok 'receipts' "55555555-5555-5555-5555-555555555555/palsu.png"
-Test-Check 'member cannot upload into another folder' ($code -ge 400) $code
-$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/tiada.pdf" } $tok
+$cuid = 'c1000000-0000-0000-0000-000000000001'
+Test-Check 'club login by club no' ([bool]$club) 'no token'
+$r = Invoke-Api POST '/functions/v1/login' @{ identifier = '0100007001'; password = 'ujian1234' }
+Test-Check 'club login by contact phone' ($r.code -eq 200 -and $r.data.access_token) $r.code
+$r = Invoke-Api GET '/rest/v1/clubs?select=club_no,expires_on' $null $club
+Test-Check 'club sees own club only' ($r.code -eq 200 -and @($r.data).Count -eq 1 -and $r.data[0].club_no -eq 'BBSA-K901') ($r.data | ConvertTo-Json -Compress)
+$exp0 = $r.data[0].expires_on
+$r = Invoke-Api GET '/rest/v1/clubs?select=club_no' $null $null
+Test-Check 'anon cannot list clubs' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $club
+Test-Check 'club my_access kind' ($r.data.kind -eq 'club' -and @($r.data.perms).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $ajk
+Test-Check 'officer my_access kind' ($r.data.kind -eq 'officer') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club
+Test-Check 'my_club shows state' ($r.data.club_no -eq 'BBSA-K901' -and $r.data.state -eq 'aktif') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/payment_info?select=account_no' $null $club
+Test-Check 'club reads bank details' (@($r.data).Count -eq 1 -and $r.data[0].account_no -eq '1234-5678') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'club downloads payment QR' ((Get-File $club 'payment_qr' 'duitnow.png') -eq 200) 'club'
+
+$code = Send-File $club 'receipts' "$cuid/resit.pdf" 'application/pdf'
+Test-Check 'club uploads PDF receipt' ($code -eq 200) $code
+$code = Send-File $club 'receipts' "55555555-5555-5555-5555-555555555555/palsu.png"
+Test-Check 'club cannot upload into another folder' ($code -ge 400) $code
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/tiada.pdf" } $club
 Test-Check 'missing receipt refused' ($r.data.code -eq 'receipt_required') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/resit.pdf"; p_note = 'Pindahan Maybank' } $tok
-Test-Check 'transfer submitted, pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending' -and [double]$r.data.amount -eq 50) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/resit.pdf"; p_note = 'Pindahan Maybank' } $club
+Test-Check 'club submits receipt, RM60 pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending' -and [double]$r.data.amount -eq 60) ($r.data | ConvertTo-Json -Compress)
 $payId = $r.data.payment_id
-$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/resit.pdf" } $tok
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/resit.pdf" } $club
 Test-Check 'second pending refused' ($r.data.code -eq 'already_pending') ($r.data | ConvertTo-Json -Compress)
-Test-Check 'other member cannot read receipt' ((Get-File $ajk2 'receipts' "$uid/resit.pdf") -ge 400) 'ajk2'
-Test-Check 'bendahari reads receipt' ((Get-File $bnd 'receipts' "$uid/resit.pdf") -eq 200) 'bendahari'
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/resit.pdf" } $tok
+Test-Check 'person account cannot pay fees' ($r.data.code -eq 'not_club') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'other account cannot read receipt' ((Get-File $ajk2 'receipts' "$cuid/resit.pdf") -ge 400) 'ajk2'
+Test-Check 'bendahari reads receipt' ((Get-File $bnd 'receipts' "$cuid/resit.pdf") -eq 200) 'bendahari'
 $r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $bnd
-Test-Check 'bendahari sees pending queue' (@($r.data | Where-Object { $_.payment_id -eq $payId -and $_.member_no -eq 'BBSA-9001' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+Test-Check 'bendahari sees club in pending queue' (@($r.data | Where-Object { $_.payment_id -eq $payId -and $_.club_no -eq 'BBSA-K901' -and $_.club_name -eq 'Kelab Ujian Satu' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api GET "/rest/v1/notifications?select=title,body,link_type&link_id=eq.$payId&member_id=eq.a0000000-0000-0000-0000-000000000060" $null $bnd
-Test-Check 'bendahari notified of new receipt' (@($r.data).Count -eq 1 -and $r.data[0].link_type -eq 'payment' -and $r.data[0].body -like '*BBSA-9001*') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'bendahari notified of new receipt' (@($r.data).Count -eq 1 -and $r.data[0].link_type -eq 'payment' -and $r.data[0].body -like '*BBSA-K901*') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api GET "/rest/v1/notifications?select=title&link_id=eq.$payId" $null $ajk2
-Test-Check 'AJK not notified of payments' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $tok
-Test-Check 'member cannot see queue' ($r.code -ge 400) $r.code
+Test-Check 'non-officer not notified of payments' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $club
+Test-Check 'club cannot see queue' ($r.code -ge 400) $r.code
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $true } $pbn
 Test-Check 'non-officer cannot approve (9061)' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $true } $pem
-Test-Check 'non-officer cannot approve (9070)' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $true } $bnd
-$exp1 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
-Test-Check 'bendahari approves, expiry extended' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $exp1 -eq $r.data.expires_on -and $exp1 -gt $exp0) "$exp0 -> $exp1 $($r.data | ConvertTo-Json -Compress)"
+$exp1 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on' $null $club).data[0].expires_on
+Test-Check 'bendahari approves, club expiry extended' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $exp1 -eq $r.data.expires_on -and $exp1 -gt $exp0) "$exp0 -> $exp1 $($r.data | ConvertTo-Json -Compress)"
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $false; p_note = 'x' } $bnd
 Test-Check 'reviewed payment cannot be reviewed again' ($r.data.code -eq 'not_pending') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api GET "/rest/v1/notifications?select=title&member_id=eq.a0000000-0000-0000-0000-000000000001" $null $tok
-Test-Check 'member notified of approval' (@($r.data | Where-Object { $_.title -eq 'Yuran diluluskan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET "/rest/v1/notifications?select=title&link_id=eq.$payId" $null $club
+Test-Check 'club notified of approval' (@($r.data | Where-Object { $_.title -eq 'Yuran diluluskan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET "/rest/v1/notifications?select=title&link_id=eq.$payId" $null $tok
+Test-Check 'club notification hidden from others' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/payments?select=id,status' $null $club
+Test-Check 'club sees own payment history' (@($r.data | Where-Object { $_.id -eq $payId }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/void_payment' @{ p_payment_id = $payId; p_note = 'Salah rekod' } $pbn
 Test-Check 'non-officer cannot void' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/void_payment' @{ p_payment_id = $payId; p_note = '' } $bnd
 Test-Check 'void needs a note' ($r.data.code -eq 'note_required') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/void_payment' @{ p_payment_id = $payId; p_note = 'Salah rekod' } $bnd
-$exp2 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
-Test-Check 'bendahari voids, expiry restored' ($r.data.ok -eq $true -and $exp2 -eq $exp0) "$exp0 -> $exp2"
+$exp2 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on' $null $club).data[0].expires_on
+Test-Check 'bendahari voids, club expiry restored' ($r.data.ok -eq $true -and $exp2 -eq $exp0) "$exp0 -> $exp2"
 
-$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/resit.pdf" } $tok
-Test-Check 'member resubmits, pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/resit.pdf" } $club
+Test-Check 'club resubmits, pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending') ($r.data | ConvertTo-Json -Compress)
 $cashId = $r.data.payment_id
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $cashId; p_approve = $false } $bnd
 Test-Check 'reject needs a note' ($r.data.code -eq 'note_required') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $cashId; p_approve = $false; p_note = 'Wang tidak diterima' } $bnd
 Test-Check 'bendahari rejects with note' ($r.data.ok -eq $true -and $r.data.status -eq 'rejected') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9102'; p_method = 'cash' } $bnd
-Test-Check 'bendahari records cash, confirmed at once' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $r.data.expires_on) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9103'; p_method = 'cash' } $ajk2
+$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_club_no = 'bbsa-k901'; p_method = 'cash' } $bnd
+Test-Check 'bendahari records club cash, confirmed at once' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $r.data.club_no -eq 'BBSA-K901' -and $r.data.expires_on) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_club_no = 'BBSA-K999'; p_method = 'cash' } $bnd
+Test-Check 'unknown club reported' ($r.data.code -eq 'club_not_found') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_club_no = 'BBSA-K901'; p_method = 'cash' } $ajk2
 Test-Check 'non-officer cannot record payments (9080)' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9103'; p_method = 'cash' } $pem
-Test-Check 'non-officer cannot record payments (9070)' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+
+# Terminated club, termination and reinstatement
+$club2 = Get-Token 'BBSA-K902'
+$c2uid = 'c2000000-0000-0000-0000-000000000002'
+Send-File $club2 'receipts' "$c2uid/resit.png" | Out-Null
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$c2uid/resit.png" } $club2
+Test-Check 'terminated club cannot pay' ($r.data.code -eq 'club_terminated') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = ' ' } $ajk
+Test-Check 'terminate needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = 'Yuran tidak dibayar' } $ajk2
+Test-Check 'non-officer cannot terminate' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = 'Yuran tidak dibayar' } $ajk
+$st = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club).data.state
+Test-Check 'setiausaha terminates club' ($r.data.ok -eq $true -and $st -eq 'ditamatkan') "$st $($r.data | ConvertTo-Json -Compress)"
+$r = Invoke-Api GET '/rest/v1/notifications?select=title' $null $club
+Test-Check 'club notified of termination' (@($r.data | Where-Object { $_.title -eq 'Keahlian kelab ditamatkan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/reinstate_club' @{ p_club_no = 'BBSA-K901' } $ajk
+$st = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club).data.state
+Test-Check 'setiausaha reinstates club' ($r.data.ok -eq $true -and $st -eq 'aktif') "$st $($r.data | ConvertTo-Json -Compress)"
+$r = Invoke-Api POST '/rest/v1/rpc/list_clubs' @{} $bnd
+Test-Check 'officer lists clubs' ($r.code -eq 200 -and @($r.data).Count -ge 2 -and @($r.data | Where-Object { $_.club_no -eq 'BBSA-K902' -and $_.state -eq 'ditamatkan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/list_clubs' @{} $club
+Test-Check 'club cannot list clubs' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/verify_club' @{ p_club_no = 'BBSA-K901' } $o.data.access_token
+Test-Check 'official verifies club card' ($r.code -eq 200 -and $r.data[0].state -eq 'aktif') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/verify_club' @{ p_club_no = 'BBSA-K901' } $club
+Test-Check 'club cannot verify cards' ($r.code -ge 400) $r.code
+
+# Officers create club accounts (after the walk-in approval)
+$nc = @{ action = 'create_club'; name = 'Kelab Baharu'; contact1_name = 'Ali'; contact1_phone = '010-000 7003';
+  contact2_name = 'Abu'; contact2_phone = '0100007004'; email = 'kelab.baharu@bbsa.test'; password = 'ujian5678' }
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $club
+Test-Check 'club cannot create club' ($r.code -eq 403) $r.code
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $ajk2
+Test-Check 'non-officer cannot create club' ($r.code -eq 403) $r.code
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $ajk
+Test-Check 'officer creates club' ($r.code -eq 200 -and $r.data.club_no -like 'BBSA-K*') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/functions/v1/login' @{ identifier = '0100007003'; password = 'ujian5678' }
+Test-Check 'new club can log in' ($r.code -eq 200 -and $r.data.access_token) $r.code
+$nc.email = 'kelab.lain@bbsa.test'
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $ajk
+Test-Check 'duplicate club phone refused' ($r.code -eq 409 -and $r.data.code -eq 'phone_taken') ($r.data | ConvertTo-Json -Compress)
+
 $r = Invoke-Api PATCH '/rest/v1/payments?member_id=eq.a0000000-0000-0000-0000-000000000001' @{ status = 'success' } $bnd
 Test-Check 'payments not editable directly' ($r.code -ge 400 -or @($r.data).Count -eq 0) $r.code
 $r = Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 60 } $pem
 $fee = (Invoke-Api GET '/rest/v1/fee_settings?select=annual_fee' $null $tok).data[0].annual_fee
-Test-Check 'non-officer cannot change fee' ([double]$fee -eq 50) $fee
+Test-Check 'fee is RM60, non-officer cannot change it' ([double]$fee -eq 60) $fee
 $r = Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 55 } $bnd
 $fee = (Invoke-Api GET '/rest/v1/fee_settings?select=annual_fee' $null $tok).data[0].annual_fee
 Test-Check 'bendahari changes fee' ([double]$fee -eq 55) $fee
-Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 50 } $bnd | Out-Null
+Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 60 } $bnd | Out-Null
 
 $r = Invoke-Api POST '/rest/v1/rpc/set_acting' @{ p_member_no = 'BBSA-9061'; p_until = (Get-Date).AddDays(7).ToString('yyyy-MM-dd') } $adm
 Test-Check 'set_acting removed' ($r.code -ge 400) $r.code

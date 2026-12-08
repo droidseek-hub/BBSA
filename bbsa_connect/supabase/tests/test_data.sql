@@ -82,6 +82,37 @@ values
   ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2025', '2025-12-31', '2025-01-01', '2025-01-01'),
   ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2024', '2024-12-31', '2024-01-01', '2024-01-01');
 
+-- Clubs (v0.4). Logins: BBSA-K901 / 0100007001 (active), BBSA-K902 (terminated), password ujian1234.
+do $$
+declare
+  u record;
+begin
+  for u in select * from (values
+    ('c1000000-0000-0000-0000-000000000001'::uuid, 'kelab1.ujian@bbsa.test'),
+    ('c2000000-0000-0000-0000-000000000002'::uuid, 'kelab2.ujian@bbsa.test')
+  ) as t(id, email) loop
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
+      email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, recovery_token, email_change_token_new, email_change)
+    values ('00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
+      u.email, crypt('ujian1234', gen_salt('bf')), now(),
+      '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider,
+      last_sign_in_at, created_at, updated_at)
+    values (gen_random_uuid(), u.id, u.id::text,
+      jsonb_build_object('sub', u.id::text, 'email', u.email), 'email', now(), now(), now());
+  end loop;
+end $$;
+
+insert into public.clubs (id, user_id, club_no, name, contact1_name, contact1_phone,
+  contact2_name, contact2_phone, joined_on, expires_on, status, terminated_at, terminate_reason) values
+  ('d0000000-0000-0000-0000-000000000901', 'c1000000-0000-0000-0000-000000000001', 'BBSA-K901',
+   'Kelab Ujian Satu', 'Ketua Satu', '0100007001', 'Ahli Satu', '0100007011',
+   '2024-01-01', (date_trunc('year', current_date) + interval '1 year - 1 day')::date, 'active', null, null),
+  ('d0000000-0000-0000-0000-000000000902', 'c2000000-0000-0000-0000-000000000002', 'BBSA-K902',
+   'Kelab Ujian Dua', 'Ketua Dua', '0100007002', null, null,
+   '2024-01-01', '2025-12-31', 'terminated', now(), 'Yuran 2026 tidak dibayar');
+
 insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short,
   format, team_size, capacity, status, results_published, sort) values
   ('b0000000-0000-0000-0000-000000000001', 'Ujian Beregu', '2026-11-14', '2026-11-15',
