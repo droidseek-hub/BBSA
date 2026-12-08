@@ -130,6 +130,9 @@ registration. The host club helps run it.
   (`20261209000003` and `20261209000005`), adding the approval filter. In `register_entry`,
   `t.status <> 'upcoming'` already yields `closed`; keep that, and put the `not_found`
   check for unapproved rows before it.
+  Ledger a ruling: "officer-created tournaments are approved by the column default
+  `'approved'`, not by a trigger. Clubs can only insert through `submit_tournament`, which
+  sets `pending` explicitly."
 - [ ] **Step 4:** Run the suite. Expected: all checks pass.
 - [ ] **Step 5:** Commit with the message "Club-hosted tournaments: host, approval, hidden
   until approved".
