@@ -389,184 +389,97 @@ The gallery, announcements and login keep working.
 ---
 ## 9. Club-hosted tournaments (v0.5)
 
-Migrations `20261210000000` to `20261210000004`. Design:
-`docs/superpowers/specs/2026-12-08-club-hosted-tournaments-design.md`.
+Migrations `20261210000000` and `20261210000001`. Design:
+`docs/superpowers/specs/2026-12-08-club-hosted-tournaments-design.md`, from its Revision
+section.
 
-An affiliated club (Kelab gabungan) can ask to host a tournament. A BBSA officer approves
-it, and only then does the public see it or register for it. Once approved, it works
-like any BBSA tournament.
+**The SOP (perlembagaan):**
+1. A club asks BBSA's approval to hold a tournament **by official letter**.
+2. Once BBSA approves, an officer creates the tournament in the app, as today, and picks
+   the host club.
 
-Every change is additive: the v0.4.1 app keeps working. Every existing tournament is
-`approved`, and officers' new tournaments are `approved` by default.
+There is no in-app request or approval. Clubs never write `tournaments`.
 
-### 9.1 New tournament columns and the visibility rule
+Every change is additive: the v0.4.1 app keeps working.
+
+### 9.1 New tournament columns
 
 | Column | Meaning |
 |---|---|
-| `host_club_id` | The hosting club, or null for BBSA. `on delete restrict`: a club that hosts tournaments cannot be deleted. Use Tamatkan instead. |
-| `approval` | `pending`, `approved` or `rejected`. |
-| `review_note` | The rejection reason, the officer's approval note, or the cancellation reason. |
-| `reviewed_by`, `reviewed_at`, `submitted_at` | Who decided and when, and when the club last sent the request. |
+| `host_club_id` | The hosting club, or null for BBSA. The officer sets it in the tournament editor. `on delete restrict`: a club that hosts tournaments cannot be deleted. Use Tamatkan instead. |
+| `cancel_reason` | Why an officer cancelled it. |
 | `status` | Gains `cancelled` (Dibatalkan), alongside `upcoming` and `completed`. |
 
-- **REST reads of `tournaments`** return a row only if:
-  - it is `approved`;
-  - or the caller has `tournaments.manage`;
-  - or the caller is the host club.
+### 9.2 Officers: host club and cancelling
 
-  Home, Kejohanan and the detail screen therefore hide pending and rejected rows with no
-  app change.
-- **`takwim`, `public_entries` and `register_entry`** treat a tournament that is not
-  approved as missing. `register_entry` returns `not_found`, and returns `closed` for a
-  cancelled tournament.
-- **Clubs never write `tournaments` through REST.** They use only the RPCs below.
+- **The tournament editor** gains an **Anjuran** picker: BBSA (null), or a club from
+  `public_clubs()`. Save it in `host_club_id` through REST, like the other fields.
+- **`cancel_tournament(p_id, p_reason)`** -> `{ok, status:'cancelled'}`.
+  - Needs `tournaments.manage`.
+  - Codes:
+    - `not_authorized`;
+    - `not_found`;
+    - `reason_required` (Sila nyatakan sebab.);
+    - `not_cancellable` (Kejohanan ini tidak boleh dibatalkan.), when the status is not
+      `upcoming`.
+  - A cancelled tournament stays in the lists with a **Dibatalkan** chip and
+    `cancel_reason`.
+  - `register_entry` returns `closed` for it.
+  - Player IDs are cleared 30 days after `ends_on`, as usual.
+  - Officers can still delete it later.
 
-### 9.2 Club: request a tournament
+### 9.3 The host club runs its tournament
 
-```dart
-await _sb.rpc('submit_tournament', params: {'p_fields': {
-  'title': 'Jepak Terbuka 2027', 'starts_on': '2027-03-06', 'ends_on': '2027-03-07',
-  'venue': 'Padang Petanque Jepak', 'venue_short': 'Jepak', 'category': 'triple',
-  'capacity': 32, 'registration_closes': '2027-03-01T23:59:00+08:00',
-  'description': '...', 'image_url': '<public url of the flyer>',
-}});  // -> {ok:true, tournament_id, approval:'pending'} | {ok:false, code}
-```
+Host rights last while the host club is `aktif` or `tamat`. A terminated club loses
+them; its tournaments stay public, and officers run them.
 
-- **Who can call it:** a club in state `aktif` only.
-- **Fields:**
-  - Keys other than those above are ignored.
-  - `venue_short` defaults to `venue`.
-  - `capacity` and `registration_closes` are optional.
-- **Flyer:**
-  - Upload it first to bucket `gallery` at `club-posters/<auth uid>/<any name>`. A club
-    may insert, update and delete only in its own folder.
-  - Pass the file's public URL as `image_url`.
-- **On success:** the officers are notified. A club may have **at most 3 pending
-  requests**.
-
-**`update_my_tournament(p_id, p_fields)`** -> `{ok, approval, old_image_path}`
-- **Who can call it:** the host club, for its own tournament while it is `upcoming`.
-- **Fields:** only the keys given change.
-- **Back to `pending`, with officers notified,** when:
-  - the request was `rejected`, and any edit resubmits it;
-  - or it was `approved` and the dates or the category change.
-- **Locked once teams register:** if any confirmed team exists, a change of dates or
-  category returns `has_entries`. Only officers can make that change.
-- **Always allowed:** changes to capacity, flyer, description, venue text and closing
-  time keep the tournament approved.
-- **`old_image_path`:** set when the flyer changed. Delete that file through the Storage
-  API.
-
-**`withdraw_my_tournament(p_id)`** -> `{ok, image_path}`
-- Deletes the club's own `pending` or `rejected` request.
-- Delete `image_path` from bucket `gallery` through the Storage API. The database cannot
-  delete storage files.
-
-**`booked_dates(p_from date, p_to date)`**
-- **Who can call it:** clubs and officers. Anyone else gets `42501`.
-- **Returns:** `tournament_id, title, starts_on, ends_on, host_name, approval`, for
-  approved and pending tournaments that are not cancelled and overlap the range.
-- **In the app:** grey these dates out in the date picker and list them under it. A clash
-  is allowed: officers decide.
-
-| Code | BM |
-|---|---|
-| `not_club` | Hanya akaun kelab boleh memohon menganjurkan kejohanan. |
-| `club_not_active` | Kelab anda tidak aktif. Sila jelaskan yuran tahunan dahulu. |
-| `too_many_pending` | Anda sudah ada 3 permohonan menunggu kelulusan. |
-| `title_required` | Sila isi nama kejohanan. |
-| `venue_required` | Sila isi tempat kejohanan. |
-| `bad_dates` | Tarikh tidak sah. Tarikh mula tidak boleh lepas, dan tarikh tamat mesti selepas tarikh mula. |
-| `bad_category` | Sila pilih kategori. |
-| `bad_capacity` | Kuota mesti sekurang-kurangnya 1. |
-| `bad_closing` | Pendaftaran mesti ditutup sebelum tarikh mula. |
-| `bad_image` | Poster tidak sah. Sila muat naik semula. |
-| `bad_fields` | Maklumat tidak sah. Sila semak borang. |
-| `not_found` | Kejohanan tidak dijumpai. |
-| `not_editable` | Kejohanan ini tidak boleh disunting lagi. |
-| `has_entries` | Pasukan sudah mendaftar. Hubungi BBSA untuk menukar tarikh atau kategori. |
-| `capacity_below_entries` | Kuota tidak boleh kurang daripada bilangan pasukan berdaftar. |
-| `not_withdrawable` | Kejohanan yang diluluskan tidak boleh ditarik balik. Hubungi BBSA. |
-
-### 9.3 Officers: approve, reject, cancel
-
-All of these need `tournaments.manage`. A caller without it gets `not_authorized`
-(`tournament_queue` raises `42501`).
-
-| RPC | Returns | Codes |
-|---|---|---|
-| `tournament_queue()` | `tournament_id, title, starts_on, ends_on, venue, category, capacity, registration_closes, description, image_url, host_club_no, host_name, submitted_at`, pending only, oldest first | |
-| `approve_tournament(p_id, p_note default null)` | `{ok, approval:'approved'}` | `not_found`, `not_pending` |
-| `reject_tournament(p_id, p_reason)` | `{ok, approval:'rejected'}` | `not_found`, `not_pending`, `reason_required` |
-| `cancel_tournament(p_id, p_reason)` | `{ok, status:'cancelled'}` | `not_found`, `reason_required`, `not_cancellable` (not approved, or not upcoming) |
-
-- Officers keep editing and deleting any tournament through REST, and may set
-  `host_club_id` when they create one for a club.
-- A cancelled tournament stays in the lists with a **Dibatalkan** chip and the reason
-  (`review_note`). Its player IDs are cleared 30 days after `ends_on`, as usual.
-
-| Code | BM |
-|---|---|
-| `not_pending` | Permohonan ini sudah diputuskan. |
-| `reason_required` | Sila nyatakan sebab. |
-| `not_cancellable` | Kejohanan ini tidak boleh dibatalkan. |
-
-### 9.4 Running a club tournament
-
-- **`entry_list` and `cancel_entry`** also allow the host club while it is `aktif` or
-  `tamat`.
+- **`entry_list` and `cancel_entry`** allow the host club as well as officers.
   - For other clubs, `entry_list` raises `42501` and `cancel_entry` returns
     `not_authorized`.
-- **`save_results(p_tournament_id, p_rows, null)`:** the host club may save **drafts**
-  only.
+- **`save_results(p_tournament_id, p_rows, null)`:** the host club saves **drafts**.
   - Passing `p_publish`, or touching results that are already published, returns
     `not_authorized`.
   - Officers are notified, and they publish as before.
-  - The host club can read its own draft results through REST `tournament_results`.
-- **Lapse rules:**
-  - A `tamat` club keeps its host rights but cannot submit new requests.
-  - Terminating a club (Tamatkan) rejects its pending requests with the note
-    "Kelab ditamatkan" and removes all its host rights. Its approved tournaments stay,
-    and officers run them.
+  - The host club reads its own draft results through REST `tournament_results`.
+- **In the app:** a club login sees its tournaments with REST
+  `tournaments?host_club_id=eq.<club id>`. The club id is `id` from REST `clubs` for its
+  own row. Each tournament opens the entries and results screens, without Terbit
+  (publish) or Selesai (completed).
 
-### 9.5 Takwim and public host names
+### 9.4 Takwim and public host names
 
-- **`takwim`** gains `host_name` ("BBSA" or the club name) and `note` (the cancellation
-  reason when `status = 'cancelled'`). It lists cancelled tournaments. Show them with the
+- **`takwim`** gains `host_name` ("BBSA" or the club name) and `note` (`cancel_reason`
+  when `status = 'cancelled'`). It lists cancelled tournaments. Show them with the
   Dibatalkan chip.
 - **`public_clubs()`**, for anyone: `club_id, club_no, name, logo_url` of every club
   that is not terminated, by name.
   - REST cards map `host_club_id` through it to show "Anjuran: <name>" and the logo.
   - A null `host_club_id` means "Anjuran: BBSA".
 
-### 9.6 Club logos
+### 9.5 Club logos
 
 - `clubs.logo_url`: the public URL of the logo in bucket `gallery`, at
   `club-logos/<club id>/<name>`.
 - **A club manages its own logo:**
-  - Upload it to `gallery` at `club-logos/<its club id>/<name>`. The club id is `id` from
-    REST `clubs`, which a club can read for its own row.
+  - Upload it into its own folder.
   - Then call `set_my_club_logo(p_url)`. Pass null to remove the logo.
   - It returns `{ok, logo_url, old_image_path}`. Delete `old_image_path` through Storage.
-  - Codes: `not_club`, and `bad_image` (a URL outside the club's own folder).
-- **Officers** with `members.edit` can also upload, replace and remove any club's logo,
-  and PATCH `clubs.logo_url`.
+  - Codes:
+    - `not_club` (Hanya akaun kelab boleh menukar logo.);
+    - `bad_image` (Logo tidak sah. Sila muat naik semula.).
+- **Officers** with `members.edit` can also change any club's logo, and PATCH
+  `clubs.logo_url`.
 - `my_club()` returns `logo_url` for the club card.
 
-### 9.7 Notifications
+### 9.6 Notifications
 
 | Title | To | When |
 |---|---|---|
-| Permohonan kejohanan baharu | officers | a club submits a request |
-| Permohonan kejohanan dihantar semula | officers | a club's edit sends it back for approval |
-| Kejohanan diluluskan | host club | approved (with the note) |
-| Kejohanan tidak diluluskan | host club | rejected (with the reason) |
-| Kejohanan dibatalkan | host club | cancelled (with the reason) |
 | Butiran kejohanan dikemas kini | host club | an officer changes dates, venue, category or capacity |
-| Keputusan diterbitkan | host club | an officer publishes results |
-| Kejohanan dipadam | host club | an officer deletes it |
-| Penyertaan dibatalkan oleh BBSA | host club | an officer cancels an entry |
+| Kejohanan dibatalkan | host club | an officer cancels it (with the reason) |
+| Kejohanan dipadam | host club | an officer deletes it (no link) |
+| Penyertaan dibatalkan oleh BBSA | host club | an officer cancels one of its entries |
+| Keputusan diterbitkan | host club | an officer publishes its results |
 | Keputusan <title> sedia untuk diterbitkan | officers | the host club saves results |
 
-All of them have `link_type = 'tournament'` and `link_id` set to the tournament, except
-"Kejohanan dipadam", which has no link.
+Every notification except "Kejohanan dipadam" has `link_type = 'tournament'`.
