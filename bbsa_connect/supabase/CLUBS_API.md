@@ -448,8 +448,14 @@ them; its tournaments stay public, and officers run them.
 
 ### 9.4 Takwim and public host names
 
-- **`takwim`** gains `host_name` ("BBSA" or the club name) and `note` (`cancel_reason`
-  when `status = 'cancelled'`). It lists cancelled tournaments. Show them with the
+- **`takwim`** gains:
+  - `host_name`: "BBSA" or the club name;
+  - `note`: the `cancel_reason`, when `status = 'cancelled'`;
+  - `album_id`: the newest Galeri album linked to the tournament, or null.
+    - In the app, show **Lihat Gambar** on a finished tournament when it is set.
+    - The button opens that album, which is public and can be downloaded.
+    - Albums are deleted 1 year after the event, so the button then disappears.
+- Cancelled tournaments are listed. It lists cancelled tournaments. Show them with the
   Dibatalkan chip.
 - **`public_clubs()`**, for anyone: `club_id, club_no, name, logo_url` of every club
   that is not terminated, by name.

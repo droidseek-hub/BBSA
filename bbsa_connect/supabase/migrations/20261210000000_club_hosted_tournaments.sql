@@ -91,11 +91,13 @@ $$;
 revoke execute on function public.cancel_tournament(uuid, text) from public, anon;
 grant execute on function public.cancel_tournament(uuid, text) to authenticated, service_role;
 
--- takwim gains host_name and note (the cancellation reason); return type changes.
+-- takwim gains host_name, note (the cancellation reason) and album_id (the
+-- newest public photo album linked to the tournament); return type changes.
 drop function if exists public.takwim(int);
 create function public.takwim(p_year int default null)
 returns table (tournament_id uuid, title text, category text, starts_on date, ends_on date,
-               venue_short text, status text, winners jsonb, host_name text, note text)
+               venue_short text, status text, winners jsonb, host_name text, note text,
+               album_id uuid)
 language sql stable security definer set search_path = public as $$
   select t.id, t.title, t.category, t.starts_on, t.ends_on, t.venue_short, t.status,
          case when t.results_published then (
@@ -104,7 +106,10 @@ language sql stable security definer set search_path = public as $$
              from public.tournament_results r
             where r.tournament_id = t.id and r.position between 1 and 3) end,
          coalesce(c.name, 'BBSA'),
-         case when t.status = 'cancelled' then t.cancel_reason end
+         case when t.status = 'cancelled' then t.cancel_reason end,
+         (select a.id from public.gallery_albums a
+           where a.tournament_id = t.id
+           order by a.event_date desc nulls last, a.id limit 1)
     from public.tournaments t
     left join public.clubs c on c.id = t.host_club_id
    where p_year is null or extract(year from t.starts_on)::int = p_year

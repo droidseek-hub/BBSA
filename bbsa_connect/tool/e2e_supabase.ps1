@@ -644,6 +644,11 @@ $r = Invoke-Api GET "/rest/v1/tournaments?select=host_club_id&id=eq.$tH" $null $
 Test-Check 'officer creates tournament for a club, public sees it' ($tH -and $r.data[0].host_club_id -eq $k1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null
 Test-Check 'takwim shows host name' (@($r.data | Where-Object { $_.tournament_id -eq $tH -and $_.host_name -eq 'Kelab Ujian Satu' }).Count -eq 1 -and @($r.data | Where-Object { $_.tournament_id -eq $tB -and $_.host_name -eq 'BBSA' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Gambar Ujian Selesai'; event_date = '2026-08-15'; tournament_id = $t4 } $bnd | Out-Null
+$alb = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Gambar%20Ujian%20Selesai' $null $null).data)[0].id
+$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{} $null
+$done = @($r.data | Where-Object { $_.tournament_id -eq $t4 }); $up = @($r.data | Where-Object { $_.tournament_id -eq $tB })
+Test-Check 'takwim links the photo album of a finished tournament' ($alb -and $done.Count -eq 1 -and $done[0].album_id -eq $alb -and $up.Count -eq 1 -and $null -eq $up[0].album_id -and ($up[0].PSObject.Properties.Name -contains 'album_id')) ($r.data | ConvertTo-Json -Compress -Depth 5)
 $r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kelab Curi'; starts_on = '2027-11-27'; ends_on = '2027-11-27'; venue = 'V'; venue_short = 'V'; category = 'beregu'; host_club_id = $k1 } $club
 $n = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Kelab%20Curi' $null $bnd).data).Count
 Test-Check 'club cannot create tournaments' ($r.code -ge 400 -and $n -eq 0) "$($r.code) $n"
