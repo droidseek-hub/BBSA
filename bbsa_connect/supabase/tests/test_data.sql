@@ -134,6 +134,20 @@ insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_shor
   ('b0000000-0000-0000-0000-000000000008', 'Ujian Triple Mix 2027', '2027-06-05', '2027-06-05', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 8, 'triple_mix'),
   ('b0000000-0000-0000-0000-000000000009', 'Ujian Wanita 2027', '2027-07-03', '2027-07-03', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 9, 'wanita');
 
+-- Retention fixtures: a tournament that ended 40 days ago and one 10 days ago.
+insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short, status,
+  results_published, sort, category) values
+  ('b0000000-0000-0000-0000-00000000000a', 'Ujian Lama', current_date - 41, current_date - 40, 'Gelanggang Ujian', 'Ujian', 'completed', false, 10, 'beregu'),
+  ('b0000000-0000-0000-0000-00000000000b', 'Ujian Baru Selesai', current_date - 11, current_date - 10, 'Gelanggang Ujian', 'Ujian', 'completed', false, 11, 'beregu');
+insert into public.tournament_entries (id, tournament_id, team_name, contact_phone) values
+  ('e0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000a', 'Pasukan Lama', '0123456789'),
+  ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 'Pasukan Baru', '0123456789');
+insert into public.entry_players (entry_id, tournament_id, ord, full_name, id_type, id_no, country, birth_year, gender) values
+  ('e0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000a', 1, 'Lama Satu', 'mykad', '800101135671', 'Malaysia', 1980, 'L'),
+  ('e0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000a', 2, 'Lama Dua', 'other', 'B7654321', 'Brunei', 1985, 'W'),
+  ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 1, 'Baru Satu', 'mykad', '810101135673', 'Malaysia', 1981, 'L'),
+  ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 2, 'Baru Dua', 'mykad', '820101135672', 'Malaysia', 1982, 'W');
+
 insert into public.tournament_results (tournament_id, position, entry_label) values
   ('b0000000-0000-0000-0000-000000000004', 1, 'Pemain Ujian 1'),
   ('b0000000-0000-0000-0000-000000000004', 2, 'Pemain Ujian 2');

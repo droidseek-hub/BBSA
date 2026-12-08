@@ -185,9 +185,19 @@ Test-Check 'committee uploads to gallery' ($code -eq 200) $code
 $r = Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $aid; path = "$aid/ajk.png"; sort = 1 } $ajk
 Test-Check 'committee adds photo to album' ($r.code -eq 201) $r.code
 Test-Check 'member downloads album photo' ((Get-File $tok 'albums' "$aid/ajk.png") -eq 200) 'download'
-Test-Check 'anonymous cannot download album photo' ((Get-File $null 'albums' "$aid/ajk.png") -ge 400) 'anon download'
+function Get-Public($bucket, $path) {
+  try { return [int](Invoke-WebRequest -UseBasicParsing -Method GET -Uri "$api/storage/v1/object/public/$bucket/$path").StatusCode }
+  catch { return [int]$_.Exception.Response.StatusCode }
+}
+Test-Check 'anon downloads album photo (public)' ((Get-Public 'albums' "$aid/ajk.png") -eq 200) 'anon download'
 $r = Invoke-Api GET '/rest/v1/gallery_albums?select=id' $null $null
-Test-Check 'anonymous cannot list albums' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+Test-Check 'anon lists albums' ($r.code -eq 200 -and @($r.data).Count -ge 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/gallery_photos?select=path' $null $null
+Test-Check 'anon lists photos' ($r.code -eq 200 -and @($r.data).Count -ge 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Kejohanan'; event_date = '2026-08-15'; tournament_id = $t4 } $ajk
+Test-Check 'album links to tournament' ($r.code -eq 201) $r.code
+$r = Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Anon' } $null
+Test-Check 'anon cannot create albums' ($r.code -ge 400) $r.code
 
 function Remove-File($token, $bucket, $path) {
   $body = @{ prefixes = @($path) } | ConvertTo-Json -Compress
@@ -560,6 +570,43 @@ $tt = @((Invoke-Api GET '/rest/v1/tournaments?select=team_size,category&title=eq
 Test-Check 'category sets team size' ($r.code -eq 201 -and $tt[0].team_size -eq 3) ($tt | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kategori Salah'; starts_on = '2027-09-01'; ends_on = '2027-09-01'; venue = 'V'; venue_short = 'V'; category = 'individu' } $bnd
 Test-Check 'unknown category refused' ($r.code -ge 400) $r.code
+
+# --- Retention: albums after 1 year, player IDs after 30 days (v0.4) ------
+function Invoke-Retention($secret) {
+  $h = @{ apikey = $key; 'Content-Type' = 'application/json' }
+  if ($secret) { $h['x-cron-secret'] = $secret }
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing -Method POST -Uri "$api/functions/v1/retention" -Headers $h -Body '{}'
+    return @{ code = [int]$r.StatusCode; data = ($r.Content | ConvertFrom-Json) }
+  } catch { return @{ code = [int]$_.Exception.Response.StatusCode; data = $null } }
+}
+Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Lama'; event_date = (Get-Date).AddYears(-1).AddDays(-2).ToString('yyyy-MM-dd') } $ajk | Out-Null
+Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Baru'; event_date = (Get-Date).AddMonths(-1).ToString('yyyy-MM-dd') } $ajk | Out-Null
+$oid = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Album%20Lama' $null $null).data)[0].id
+$rid = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Album%20Baru' $null $null).data)[0].id
+Send-File $ajk 'albums' "$oid/lama.png" | Out-Null
+Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $oid; path = "$oid/lama.png"; sort = 1 } $ajk | Out-Null
+Send-File $ajk 'albums' "$rid/baru.png" | Out-Null
+Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $rid; path = "$rid/baru.png"; sort = 1 } $ajk | Out-Null
+$r = Invoke-Retention $null
+Test-Check 'retention needs secret' ($r.code -eq 403) $r.code
+$r = Invoke-Retention 'salah'
+Test-Check 'retention refuses wrong secret' ($r.code -eq 403) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/purge_player_ids' @{} $bnd
+Test-Check 'officers cannot call purge_player_ids' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/expired_albums' @{} $null
+Test-Check 'anon cannot call expired_albums' ($r.code -ge 400) $r.code
+$r = Invoke-Retention 'ujian-cron-secret'
+Test-Check 'retention runs with secret' ($r.code -eq 200 -and $r.data.ok -eq $true -and $r.data.albums_deleted -ge 1 -and $r.data.ids_cleared -ge 2) ($r.data | ConvertTo-Json -Compress)
+$n = @((Invoke-Api GET "/rest/v1/gallery_albums?select=id&id=eq.$oid" $null $null).data).Count
+Test-Check 'retention deletes old album' ($n -eq 0) $n
+Test-Check 'retention deletes old album files' ((Get-Public 'albums' "$oid/lama.png") -ge 400) 'old file'
+$n = @((Invoke-Api GET "/rest/v1/gallery_albums?select=id&id=eq.$rid" $null $null).data).Count
+Test-Check 'retention keeps recent album' ($n -eq 1 -and (Get-Public 'albums' "$rid/baru.png") -eq 200) $n
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000a' } $bnd
+Test-Check 'retention clears ids after 30 days' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 0 -and $r.data[0].players[0].full_name -eq 'Lama Satu' -and $r.data[0].players[0].birth_year -eq 1980) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000b' } $bnd
+Test-Check 'retention keeps recent ids' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 2) ($r.data | ConvertTo-Json -Compress -Depth 5)
 
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }
