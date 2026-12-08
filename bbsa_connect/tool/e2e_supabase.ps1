@@ -729,6 +729,22 @@ $r = Invoke-Api POST '/rest/v1/rpc/public_clubs' @{} $null
 $k = @($r.data | Where-Object { $_.club_no -eq 'BBSA-K901' })
 Test-Check 'public_clubs lists active clubs without contacts' ($r.code -eq 200 -and $k.Count -eq 1 -and $k[0].logo_url -eq $logo -and $k[0].name -eq 'Kelab Ujian Satu' -and @($r.data | Where-Object { $_.club_no -eq 'BBSA-K902' }).Count -eq 0 -and -not ($k[0].PSObject.Properties.Name -contains 'contact1_phone')) ($r.data | ConvertTo-Json -Compress)
 
+# --- Announcements: officers only, optional expiry (v0.5) -----------------
+$d = { param($n) (Get-Date).AddDays($n).ToString('yyyy-MM-dd') }
+$r = Invoke-Api POST '/rest/v1/announcements' @{ title = 'Kelab Umum'; body = 'x' } $club
+$n = @((Invoke-Api GET '/rest/v1/announcements?select=id&title=eq.Kelab%20Umum' $null $bnd).data).Count
+Test-Check 'club cannot publish announcement' ($r.code -ge 400 -and $n -eq 0) "$($r.code) $n"
+$r = Invoke-Api POST '/rest/v1/announcements' @{ title = 'Awam Umum'; body = 'x' } $null
+Test-Check 'public cannot publish announcement' ($r.code -ge 400) $r.code
+Invoke-Api POST '/rest/v1/announcements' @{ title = 'Sudah Tamat'; body = 'x'; published_on = (& $d -10); expires_on = (& $d -1) } $bnd | Out-Null
+Invoke-Api POST '/rest/v1/announcements' @{ title = 'Masih Sah'; body = 'x'; expires_on = (& $d 7) } $bnd | Out-Null
+$pubT = @((Invoke-Api GET '/rest/v1/announcements?select=title' $null $null).data | ForEach-Object { $_.title })
+$offT = @((Invoke-Api GET '/rest/v1/announcements?select=title' $null $bnd).data | ForEach-Object { $_.title })
+Test-Check 'expired announcement hidden from public' (($pubT -notcontains 'Sudah Tamat') -and ($pubT -contains 'Masih Sah') -and ($pubT -contains 'Pengumuman Ujian')) ($pubT -join ', ')
+Test-Check 'officers still see expired announcement' ($offT -contains 'Sudah Tamat') ($offT -join ', ')
+$r = Invoke-Api POST '/rest/v1/announcements' @{ title = 'Tarikh Salah'; body = 'x'; published_on = (& $d 0); expires_on = (& $d -3) } $bnd
+Test-Check 'expiry before publish date refused' ($r.code -ge 400) $r.code
+
 # --- v0.4 review minors ---------------------------------------------------
 $e0 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on&club_no=eq.BBSA-K901' $null $bnd).data[0].expires_on
 $r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ expires_on = '2099-12-31' } $bnd

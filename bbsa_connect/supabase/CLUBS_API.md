@@ -483,3 +483,18 @@ them; its tournaments stay public, and officers run them.
 | Keputusan <title> sedia untuk diterbitkan | officers | the host club saves results |
 
 Every notification except "Kejohanan dipadam" has `link_type = 'tournament'`.
+
+### 9.7 Announcements (Pengumuman): officers only, optional expiry
+
+Migration `20261210000002`.
+
+- **Who can publish:** only holders of `announcements.manage`, which means the 4
+  officers (Pengerusi, Timbalan Pengerusi, Setiausaha, Bendahari) and the system admin.
+  Clubs and the public cannot, as before.
+- **`announcements.expires_on date`:** optional. It must be on or after `published_on`;
+  otherwise the insert fails with a check violation (`23514`). Show "Tarikh tamat mesti
+  selepas tarikh terbit."
+- **After the expiry day** (Malaysia time), the public and clubs no longer see the
+  announcement. Officers still see it: mark it **Tamat** in their list, so they can
+  extend or delete it.
+- **In the editor:** add an optional **Tarikh tamat** date field, with a clear button.
