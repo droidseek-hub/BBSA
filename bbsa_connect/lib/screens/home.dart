@@ -112,7 +112,7 @@ class _Hero extends StatelessWidget {
           ),
           Positioned(
             right: 2,
-            top: top - 2,
+            top: top + 2,
             child: context.watch<Session>().hasNotifications
                 ? const _Bell()
                 : !context.watch<Session>().signedIn ? IconButton(tooltip: context.t('login'), icon: const Icon(Icons.login), onPressed: () => context.push('/login')) : const SizedBox.shrink(),
@@ -362,11 +362,11 @@ class _Shortcuts extends StatelessWidget {
     final items = <(IconData, String, String)>[
       (Icons.calendar_month, 'takwim', '/takwim'),
       (Icons.emoji_events, 'tile_kejohanan', '/events'),
-      if (context.watch<Session>().isClub) (Icons.credit_card, 'tile_yuran', '/yuran'),
       (Icons.campaign, 'tile_pengumuman', '/pengumuman'),
       (Icons.photo, 'tile_galeri', '/galeri'),
       (Icons.groups, 'tile_ajk', '/ajk'),
       (Icons.call, 'tile_hubungi', '/hubungi'),
+      if (context.watch<Session>().isClub) (Icons.credit_card, 'tile_yuran', '/yuran'),
     ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 9),
@@ -376,10 +376,10 @@ class _Shortcuts extends StatelessWidget {
         padding: EdgeInsets.zero,
         itemCount: items.length,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 4,
+          crossAxisCount: 3,
           mainAxisSpacing: 11,
           crossAxisSpacing: 9,
-          childAspectRatio: 86.5 / 98,
+          mainAxisExtent: 98,
         ),
         itemBuilder: (context, i) {
           final (icon, key, route) = items[i];
@@ -395,10 +395,18 @@ class _Shortcuts extends StatelessWidget {
                   SizedBox(height: 38, child: Icon(icon, size: 38, color: C.red)),
                   Expanded(
                     child: Center(
-                      child: Text(
-                        context.t(key),
-                        textAlign: TextAlign.center,
-                        style: roboto(size: 12.8, weight: FontWeight.w500, height: 1.3),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            context.t(key).replaceAll('\n', ' '),
+                            maxLines: 1,
+                            softWrap: false,
+                            textAlign: TextAlign.center,
+                            style: roboto(size: 12.8, weight: FontWeight.w500, height: 1.3),
+                          ),
+                        ),
                       ),
                     ),
                   ),

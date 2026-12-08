@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/format.dart';
 import '../core/l10n.dart';
+import '../core/theme.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
@@ -94,8 +95,8 @@ class _EditDialogState extends State<_EditDialog> {
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: input.value,
-                decoration: InputDecoration(
-                  labelText: context.t(input.label),
+                decoration: filledFieldDecoration(
+                  label: context.t(input.label),
                   errorText: fieldError(input),
                 ),
                 items: [
@@ -524,6 +525,7 @@ class _AuditScreenState extends State<AuditScreen> {
             padding: const EdgeInsets.all(16),
             child: DropdownButtonFormField<String>(
               initialValue: _table ?? '',
+              decoration: filledFieldDecoration(),
               items: [
                 DropdownMenuItem(
                   value: '',

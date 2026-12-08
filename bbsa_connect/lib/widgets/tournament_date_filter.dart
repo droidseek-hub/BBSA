@@ -51,12 +51,13 @@ class TournamentDateFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final range = value.range;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
             spacing: 6,
             children: [
               for (final preset in TournamentDatePreset.values)
@@ -67,8 +68,11 @@ class TournamentDateFilter extends StatelessWidget {
                 ),
             ],
           ),
-          if (range != null)
-            Row(
+        ),
+        if (range != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
               children: [
                 Expanded(
                   child: Text(fmtRange(context.lang, range.start, range.end)),
@@ -80,8 +84,8 @@ class TournamentDateFilter extends StatelessWidget {
                 ),
               ],
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

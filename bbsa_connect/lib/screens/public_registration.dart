@@ -183,13 +183,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
     child: DropdownButtonFormField<String>(
       initialValue: value,
       isExpanded: true,
-      decoration: InputDecoration(
-        labelText: context.t(label),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 16,
-        ),
-      ),
+      decoration: filledFieldDecoration(label: context.t(label)),
       items: [
         for (final option in options.entries)
           DropdownMenuItem(

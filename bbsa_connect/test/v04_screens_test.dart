@@ -99,6 +99,9 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(submit, 180, scrollable: formScroll());
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(submit);
+        await tester.pumpAndSettle();
         await tester.tap(submit);
         await tester.pumpAndSettle();
         expect(find.text(message), findsWidgets);

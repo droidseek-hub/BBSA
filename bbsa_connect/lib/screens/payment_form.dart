@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/l10n.dart';
+import '../core/theme.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../widgets/common.dart';
@@ -306,6 +307,7 @@ class _PaymentFormState extends State<PaymentForm> {
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: _method,
+                  decoration: filledFieldDecoration(),
                   isExpanded: true,
                   items: [
                     for (final method in ['cash', 'transfer'])

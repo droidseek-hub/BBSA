@@ -204,7 +204,7 @@ const Map<String, List<String>> _strings = {
   'tile_kejohanan': ['Kejohanan', 'Tournaments'],
   'tile_ranking': ['Ranking\nPemain', 'Player\nRanking'],
   'tile_yuran': ['Yuran\nKeahlian', 'Membership\nFees'],
-  'tile_pengumuman': ['Pengumuman', 'Notices'],
+  'tile_pengumuman': ['Pengumuman', 'Announcements'],
   'tile_galeri': ['Galeri', 'Gallery'],
   'tile_ajk': ['AJK BBSA', 'Committee'],
   'tile_hubungi': ['Hubungi\nKami', 'Contact\nUs'],

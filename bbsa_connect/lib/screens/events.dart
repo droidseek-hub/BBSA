@@ -34,7 +34,7 @@ class _EventsScreenState extends State<EventsScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 5, 2, 0),
+            padding: const EdgeInsets.fromLTRB(16, 5, 16, 0),
             child: PillTabs(
               labels: [context.t('akan_datang'), context.t('telah_selesai')],
               gap: 10,
@@ -43,7 +43,6 @@ class _EventsScreenState extends State<EventsScreen> {
               onChanged: (i) => setState(() => _tab = i),
             ),
           ),
-          const SizedBox(height: 13),
           TournamentDateFilter(
             value: dates,
             onChanged: (value) => setState(() => _filters[tab] = value),

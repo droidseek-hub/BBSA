@@ -40,6 +40,27 @@ TextStyle roboto({
       fontStyle: style,
     );
 
+InputDecoration filledFieldDecoration({String? label, String? hint, String? errorText}) =>
+    InputDecoration(
+      labelText: label,
+      errorText: errorText,
+      hintText: hint,
+      hintStyle: roboto(size: 14, color: C.greyDark),
+      labelStyle: roboto(size: 14, color: C.grey),
+      floatingLabelStyle: WidgetStateTextStyle.resolveWith(
+        (s) => roboto(size: 14, color: s.contains(WidgetState.focused) ? C.red : C.grey),
+      ),
+      filled: true,
+      fillColor: C.surface2,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: C.red, width: 1.2),
+      ),
+      errorStyle: roboto(size: 12.5, color: const Color(0xFFFF6B6B)),
+    );
+
 ThemeData buildTheme() {
   final base = ThemeData(
     brightness: Brightness.dark,

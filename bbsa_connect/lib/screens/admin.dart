@@ -82,24 +82,7 @@ class _Field extends StatelessWidget {
         cursorColor: C.red,
         style: roboto(size: 16, weight: FontWeight.w500),
         validator: required ? (v) => (v == null || v.trim().isEmpty) ? context.tr('required') : null : null,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          hintStyle: roboto(size: 14, color: C.greyDark),
-          labelStyle: roboto(size: 14, color: C.grey),
-          floatingLabelStyle: WidgetStateTextStyle.resolveWith(
-            (s) => roboto(size: 14, color: s.contains(WidgetState.focused) ? C.red : C.grey),
-          ),
-          filled: true,
-          fillColor: C.surface2,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: C.red, width: 1.2),
-          ),
-          errorStyle: roboto(size: 12.5, color: const Color(0xFFFF6B6B)),
-        ),
+        decoration: filledFieldDecoration(label: label, hint: hint),
       ),
     );
   }
@@ -315,7 +298,7 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: PillTabs(
               labels: [context.t('akan_datang'), context.t('telah_selesai')],
               index: _tab,
@@ -543,12 +526,22 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                   _DateTile(label: context.t('f_starts'), value: _start, onChanged: (d) => setState(() => _start = d)),
                   _DateTile(label: context.t('f_ends'), value: _end, onChanged: (d) => setState(() => _end = d)),
                   _Field(_desc, context.t('f_description'), lines: 5),
-                  DropdownButtonFormField<String>(
-                    initialValue: _category, isExpanded: true,
-                    decoration: InputDecoration(labelText: context.t('category')),
-                    items: [for (final category in categorySizes.keys)
-                      DropdownMenuItem(value: category, child: Text(context.t('category_$category')))],
-                    onChanged: _busy ? null : (value) => setState(() => _category = value),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _category, isExpanded: true,
+                      decoration: filledFieldDecoration().copyWith(
+                        floatingLabelBehavior: FloatingLabelBehavior.always,
+                        label: Transform.translate(
+                          // Keep the floating label below the outline's top edge.
+                          offset: const Offset(0, 10),
+                          child: Text(context.t('category')),
+                        ),
+                      ),
+                      items: [for (final category in categorySizes.keys)
+                        DropdownMenuItem(value: category, child: Text(context.t('category_$category')))],
+                      onChanged: _busy ? null : (value) => setState(() => _category = value),
+                    ),
                   ),
                   _Field(_capacity, context.t('f_capacity'), keyboard: TextInputType.number, hint: context.t('capacity_hint')),
                   _DateTile(
@@ -882,7 +875,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                               DropdownButtonFormField<String>(
   initialValue: _rows[i].label.text.isEmpty ? null : _rows[i].label.text,
   isExpanded: true,
-  decoration: InputDecoration(labelText: context.t('f_result_label')),
+  decoration: filledFieldDecoration(label: context.t('f_result_label')),
   items: [for (final name in {..._teams, if (_rows[i].label.text.isNotEmpty) _rows[i].label.text})
     DropdownMenuItem(value: name, child: Text(name, overflow: TextOverflow.ellipsis))],
   onChanged: _busy ? null : (name) => _rows[i].label.text = name ?? '',
@@ -961,7 +954,7 @@ Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String
                 final options = {for (final t in snapshot.data!.expand((list) => list)) t.id: t};
                 return DropdownButtonFormField<String>(
                   initialValue: options.containsKey(linked) ? linked : '', isExpanded: true,
-                  decoration: InputDecoration(labelText: c.t('album_tournament')),
+                  decoration: filledFieldDecoration(label: c.t('album_tournament')),
                   items: [
                     DropdownMenuItem(value: '', child: Text(c.t('album_unlinked'))),
                     for (final t in options.values)
@@ -1462,7 +1455,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
               DropdownButtonFormField<String>(
                 initialValue: _position,
                 isExpanded: true,
-                decoration: InputDecoration(labelText: context.t('positions')),
+                decoration: filledFieldDecoration(label: context.t('positions')),
                 items: [
                   for (final value in positionLabels.keys)
                     DropdownMenuItem(
