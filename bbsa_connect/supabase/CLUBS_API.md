@@ -40,6 +40,10 @@ The roles `member`, `official` and `committee` are legacy. An `official` keeps o
 
 The response is the same as before.
 
+**Lupa kata laluan** (`functions/v1/reset-password`, `{identifier, phone_last4}`) works
+for clubs too: give the club number or the first contact's phone, and the last 4 digits
+of **either** contact's phone. The link goes to the club's login email.
+
 ### 0.2 `my_access()`: call it after login
 
 ```jsonc
@@ -156,6 +160,10 @@ Clubs apply **in person**. The officer creates the club **after** approving the 
 form, and gives the club its login in person. The club signs in with its club number or
 the first contact's phone, and that password.
 
+Officers can delete a club row (REST `DELETE /rest/v1/clubs`, needs `members.delete`)
+only if it has **no payments**: a club with payment history is kept, and the delete
+fails with HTTP 409 (foreign key). Use **Tamatkan** for those.
+
 | Code | BM |
 |---|---|
 | `phone_taken` | Nombor telefon ini sudah digunakan. |
@@ -231,7 +239,10 @@ await _sb.rpc('register_entry', params: {
     from the IC.
   - **Pasport / ID lain:** the name, the ID number, the country (with a dropdown of
     common choices: Brunei, Thailand, Indonesia, Lain-lain), the gender (L/W), and the
-    birth year.
+    birth year. Malaysians must use MyKad: a 12-digit IC or the country Malaysia is
+    refused with `use_mykad`.
+  - Foreign IDs are stored with letters and digits only, in capitals
+    (`a 987-6543` is stored as `A9876543`), so punctuation never hides a duplicate.
 - **`index`** is the 0-based player number. Highlight that player block.
 
 | Code | BM |
@@ -245,6 +256,7 @@ await _sb.rpc('register_entry', params: {
 | `name_required` | Sila isi nama pemain {index+1}. |
 | `bad_id` | No. IC / ID pemain {index+1} tidak sah. |
 | `country_required` | Sila pilih negara pemain {index+1}. |
+| `use_mykad` | Pemain {index+1} warganegara Malaysia: sila guna MyKad. |
 | `bad_birth_year` | Tahun lahir pemain {index+1} tidak sah. |
 | `bad_gender` | Sila pilih jantina pemain {index+1}. |
 | `duplicate_player` | Pemain {index+1} sudah didaftarkan dalam kejohanan ini. |
@@ -314,8 +326,11 @@ The Edge Function `retention` does the following when called with the header
 `x-cron-secret: <CRON_SECRET>`:
 
 - it deletes expired albums, both the files and the rows;
-- it clears `entry_players.id_no` 30 days after the tournament;
-- it returns `{ok, albums_deleted, files_deleted, ids_cleared}`.
+- it clears `entry_players.id_no` 30 days after the tournament (this runs first, so an
+  album problem never delays it);
+- it returns `{ok, albums_deleted, files_deleted, ids_cleared, failed_albums}`. `ok` is
+  false when any album could not be removed; those albums are listed in `failed_albums`
+  and retried on the next run.
 
 Without the secret, it returns 403.
 
