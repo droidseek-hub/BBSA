@@ -60,14 +60,8 @@ Test-Check 'tournaments listed' ($r.code -eq 200 -and @($r.data).Count -ge 3) $r
 $t3 = 'b0000000-0000-0000-0000-000000000003'   # individual, upcoming
 $t1 = 'b0000000-0000-0000-0000-000000000001'   # team of 3, upcoming
 $t4 = 'b0000000-0000-0000-0000-000000000004'   # completed
-$r1 = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t3 } $tok
-Test-Check 'individual registration accepted' ($r1.code -eq 200 -and $r1.data.ok) ($r1.data | ConvertTo-Json -Compress)
-$r2 = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t3 } $tok
-Test-Check 'second registration refused' ($r2.data.ok -ne $true) ($r2.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t1 } $tok
-Test-Check 'team event without teammates refused' ($r.data.ok -ne $true) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t4 } $tok
-Test-Check 'completed event closed' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t3 } $tok
+Test-Check 'old register_for_tournament revoked' ($r.code -ge 400) $r.code
 $r = Invoke-Api GET "/rest/v1/tournaments?select=id,status,results_published&id=eq.$t4" $null $tok
 Test-Check 'completed event has published results' ($r.data[0].results_published -eq $true) ($r.data | ConvertTo-Json -Compress)
 
@@ -153,15 +147,13 @@ Test-Check 'new member can log in' ($r.code -eq 200 -and $r.data.access_token) $
 $pos = @{ action = 'create'; full_name = 'Ahli Jawatan Ujian'; phone = '0100008889'; email = 'jawatan.ujian@bbsa.test';
   gender = 'L'; category = 'Ahli Biasa'; role = 'member'; position = 'bendahari'; password = 'ujian5678' }
 $r = Invoke-Api POST '/functions/v1/members-admin' $pos $ajk
-Test-Check 'setiausaha cannot create with a position' ($r.code -eq 403) $r.code
-$r = Invoke-Api POST '/functions/v1/members-admin' $pos $adm
 Test-Check 'held office refused with holder' ($r.code -eq 409 -and $r.data.code -eq 'position_taken' -and $r.data.holder -eq 'BBSA-9060') ($r.data | ConvertTo-Json -Compress)
 $pos.position = 'raja'
 $r = Invoke-Api POST '/functions/v1/members-admin' $pos $adm
 Test-Check 'unknown position refused on create' ($r.code -eq 400 -and $r.data.code -eq 'bad_position') ($r.data | ConvertTo-Json -Compress)
 $pos.position = 'ajk'
 $r = Invoke-Api POST '/functions/v1/members-admin' $pos $adm
-Test-Check 'admin creates an AJK member' ($r.code -eq 200 -and $r.data.position -eq 'ajk') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'removed position refused on create' ($r.code -eq 400 -and $r.data.code -eq 'bad_position') ($r.data | ConvertTo-Json -Compress)
 
 # --- Admin content writes ---------------------------------------------------
 $r = Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Ujian' } $tok
@@ -193,9 +185,19 @@ Test-Check 'committee uploads to gallery' ($code -eq 200) $code
 $r = Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $aid; path = "$aid/ajk.png"; sort = 1 } $ajk
 Test-Check 'committee adds photo to album' ($r.code -eq 201) $r.code
 Test-Check 'member downloads album photo' ((Get-File $tok 'albums' "$aid/ajk.png") -eq 200) 'download'
-Test-Check 'anonymous cannot download album photo' ((Get-File $null 'albums' "$aid/ajk.png") -ge 400) 'anon download'
+function Get-Public($bucket, $path) {
+  try { return [int](Invoke-WebRequest -UseBasicParsing -Method GET -Uri "$api/storage/v1/object/public/$bucket/$path").StatusCode }
+  catch { return [int]$_.Exception.Response.StatusCode }
+}
+Test-Check 'anon downloads album photo (public)' ((Get-Public 'albums' "$aid/ajk.png") -eq 200) 'anon download'
 $r = Invoke-Api GET '/rest/v1/gallery_albums?select=id' $null $null
-Test-Check 'anonymous cannot list albums' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+Test-Check 'anon lists albums' ($r.code -eq 200 -and @($r.data).Count -ge 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/gallery_photos?select=path' $null $null
+Test-Check 'anon lists photos' ($r.code -eq 200 -and @($r.data).Count -ge 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Kejohanan'; event_date = '2026-08-15'; tournament_id = $t4 } $ajk
+Test-Check 'album links to tournament' ($r.code -eq 201) $r.code
+$r = Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Anon' } $null
+Test-Check 'anon cannot create albums' ($r.code -ge 400) $r.code
 
 function Remove-File($token, $bucket, $path) {
   $body = @{ prefixes = @($path) } | ConvertTo-Json -Compress
@@ -217,91 +219,45 @@ $r = Invoke-Api PATCH '/rest/v1/members?member_no=eq.BBSA-9001' @{ photo_url = '
 $photo = (Invoke-Api GET '/rest/v1/members?select=photo_url' $null $tok).data[0].photo_url
 Test-Check 'member can still change own photo' ($r.code -lt 300 -and $photo -eq 'https://example.test/p.png') "code $($r.code) photo $photo"
 
-# --- Membership applications ----------------------------------------------
-function Submit-App($ic, $phone, $email, $name = 'Pemohon Ujian', $gender = 'L') {
-  Invoke-Api POST '/rest/v1/rpc/submit_application' @{
-    p_full_name = $name; p_ic_no = $ic; p_phone = $phone; p_email = $email; p_gender = $gender } $null
-}
+# --- Applications are walk-in only (v0.4) ----------------------------------
+$r = Invoke-Api POST '/rest/v1/rpc/submit_application' @{
+  p_full_name = 'Pemohon'; p_ic_no = '900101135678'; p_phone = '0111111111'; p_email = 'a@bbsa.test'; p_gender = 'L' } $null
+Test-Check 'public application closed' ($r.code -ge 400) "$($r.code) $($r.data | ConvertTo-Json -Compress)"
 $r = Invoke-Api POST '/rest/v1/applications' @{ full_name = 'X'; ic_no = '900101135678'; phone = '0111111111'; email = 'x@bbsa.test'; gender = 'L' } $null
 Test-Check 'direct insert into applications refused' ($r.code -ge 400) $r.code
-$r = Submit-App '9001011356' '0111111111' 'a@bbsa.test'
-Test-Check 'short IC rejected' ($r.data.code -eq 'invalid_ic' -and $r.data.field -eq 'ic_no') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-App '900101135678' '12345' 'a@bbsa.test'
-Test-Check 'bad phone rejected' ($r.data.code -eq 'invalid_phone') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-App '900101135678' '0111111111' 'not-an-email'
-Test-Check 'bad email rejected' ($r.data.code -eq 'invalid_email') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-App '900101135678' '0111111111' 'a@bbsa.test' 'Pemohon' 'X'
-Test-Check 'bad gender rejected' ($r.data.code -eq 'invalid_gender') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-App '900101135678' '0100009001' 'a@bbsa.test'
-Test-Check 'existing member phone -> already_member' ($r.data.code -eq 'already_member' -and $r.data.field -eq 'phone') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-App '900101-13-5678' '+60 11-2233 4455' 'Pemohon.Baru@BBSA.test' '  Pemohon   Baru  '
-Test-Check 'valid application accepted' ($r.data.ok -eq $true -and $r.data.reference -and $r.data.status -eq 'pending') ($r.data | ConvertTo-Json -Compress)
-$ref = $r.data.reference
-$r = Submit-App '900101135678' '0199999999' 'lain@bbsa.test'
-Test-Check 'same IC while pending -> already_pending' ($r.data.code -eq 'already_pending') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/application_status' @{ app_id = $ref } $null
-Test-Check 'status pending, no member no yet' ($r.data[0].status -eq 'pending' -and -not $r.data[0].member_no) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api GET "/rest/v1/applications?select=full_name,ic_no,phone,email&id=eq.$ref" $null $ajk
-Test-Check 'stored normalised (name, IC, phone, email)' ($r.data[0].full_name -eq 'Pemohon Baru' -and $r.data[0].ic_no -eq '900101135678' -and $r.data[0].phone -eq '01122334455' -and $r.data[0].email -eq 'pemohon.baru@bbsa.test') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api GET "/rest/v1/applications?select=id" $null $tok
-Test-Check 'ordinary member cannot list applications' ($r.code -ge 400 -or @($r.data | Where-Object { $_.id }).Count -eq 0) $r.code
-$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'approve_application'; application_id = $ref } $tok
-Test-Check 'ordinary member cannot approve' ($r.code -eq 403) $r.code
-$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'approve_application'; application_id = $ref; expires_on = '2027-12-31'; category = 'Ahli Biasa' } $ajk
-Test-Check 'committee approves application' ($r.code -eq 200 -and $r.data.member_no -like 'BBSA-*' -and $r.data.email_sent -eq $true) ($r.data | ConvertTo-Json -Compress)
-$newNo = $r.data.member_no
-$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'approve_application'; application_id = $ref } $ajk
-Test-Check 'second approval refused (409 not_pending)' ($r.code -eq 409) $r.code   # PS 5.1 cannot read error bodies
-$r = Invoke-Api POST '/rest/v1/rpc/application_status' @{ app_id = $ref } $null
-Test-Check 'status approved with member no' ($r.data[0].status -eq 'approved' -and $r.data[0].member_no -eq $newNo) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api GET "/rest/v1/members?select=phone,email,expires_on,role,user_id&member_no=eq.$newNo" $null $adm
-Test-Check 'member row created from application' ($r.data[0].phone -eq '01122334455' -and $r.data[0].expires_on -eq '2027-12-31' -and $r.data[0].role -eq 'member' -and $r.data[0].user_id) ($r.data | ConvertTo-Json -Compress)
-$mail = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:54324/api/v1/search?query=to%3Apemohon.baru%40bbsa.test'
-Test-Check 'set-password email delivered' (($mail.Content | ConvertFrom-Json).messages_count -ge 1) $mail.Content.Substring(0, [Math]::Min(80, $mail.Content.Length))
-$r = Submit-App '900101135678' '0188888888' 'lagi@bbsa.test'
-Test-Check 'approved IC cannot apply again' ($r.data.code -eq 'already_member' -and $r.data.field -eq 'ic_no') ($r.data | ConvertTo-Json -Compress)
-
-$r = Submit-App '850505105050' '0177777777' 'tolak@bbsa.test' 'Pemohon Tolak' 'W'
-$ref2 = $r.data.reference
-$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'reject_application'; application_id = $ref2; note = 'Sila lengkapkan maklumat.' } $ajk
-Test-Check 'committee rejects with note' ($r.code -eq 200 -and $r.data.status -eq 'rejected') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/application_status' @{ app_id = $ref2 } $null
-Test-Check 'status rejected shows note' ($r.data[0].status -eq 'rejected' -and $r.data[0].review_note -eq 'Sila lengkapkan maklumat.') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-App '850505105050' '0177777777' 'tolak@bbsa.test' 'Pemohon Tolak' 'W'
-Test-Check 'rejected applicant may apply again' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'reject_application'; application_id = '00000000-0000-4000-8000-000000000000' } $ajk
-Test-Check 'unknown application (404 not_found)' ($r.code -eq 404) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/application_status' @{ app_id = '00000000-0000-4000-8000-000000000000' } $null
+Test-Check 'application status closed' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'approve_application'; application_id = '00000000-0000-4000-8000-000000000000' } $ajk
+Test-Check 'approve_application closed (410)' ($r.code -eq 410 -and $r.data.code -eq 'applications_closed') ($r.data | ConvertTo-Json -Compress)
 
 # --- Positions and permissions ---------------------------------------------
 function Get-Token($no) { (Invoke-Api POST '/functions/v1/login' @{ identifier = $no; password = 'ujian1234' }).data.access_token }
 $bnd = Get-Token 'BBSA-9060'; $pbn = Get-Token 'BBSA-9061'; $pem = Get-Token 'BBSA-9070'; $ajk2 = Get-Token 'BBSA-9080'
 $r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $ajk
-Test-Check 'setiausaha access: position and perms' ($r.data.position -eq 'setiausaha' -and $r.data.perms -contains 'applications.review' -and $r.data.perms -notcontains 'payments.confirm') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'setiausaha has fees.settings' ($r.data.position -eq 'setiausaha' -and $r.data.perms -contains 'fees.settings' -and $r.data.perms -contains 'payments.confirm') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $tok
 Test-Check 'ordinary member has no perms' (@($r.data.perms).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $adm
 Test-Check 'system admin has every perm' (@($r.data.perms).Count -ge 21) (@($r.data.perms).Count)
 $r = Invoke-Api GET '/rest/v1/association_committee?select=name,position&order=sort' $null $null
-Test-Check 'AJK page lists positions publicly' ($r.code -eq 200 -and @($r.data).Count -eq 6 -and $r.data[0].position -eq 'setiausaha') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'AJK page lists positions publicly' ($r.code -eq 200 -and @($r.data).Count -eq 2 -and $r.data[0].position -eq 'setiausaha') ($r.data | ConvertTo-Json -Compress)
 
-$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'reject_application'; application_id = '00000000-0000-4000-8000-000000000000' } $ajk2
-Test-Check 'AJK cannot review applications (403)' ($r.code -eq 403) $r.code
-$r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'AJK Event'; starts_on = '2027-03-01'; ends_on = '2027-03-01'; venue = 'V'; venue_short = 'V' } $ajk2
-Test-Check 'AJK creates a tournament' ($r.code -eq 201) $r.code
+$r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'AJK Event'; starts_on = '2027-03-01'; ends_on = '2027-03-01'; venue = 'V'; venue_short = 'V' } $bnd
+Test-Check 'bendahari can create tournaments' ($r.code -eq 201) $r.code
 $r = Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$t3" @{ results_published = $true } $ajk2
 $pub = (Invoke-Api GET "/rest/v1/tournaments?select=results_published&id=eq.$t3" $null $ajk2).data[0].results_published
-Test-Check 'AJK cannot publish results' ($r.code -ge 400 -and $pub -eq $false) "code $($r.code) published $pub"
+Test-Check 'non-officer cannot publish results' ($pub -eq $false) "code $($r.code) published $pub"
 $r = Invoke-Api POST '/rest/v1/tournament_results' @{ tournament_id = $t4; position = 3; entry_label = 'X' } $ajk2
-Test-Check 'AJK cannot change published results' ($r.code -ge 400) $r.code
+Test-Check 'non-officer cannot change published results' ($r.code -ge 400) $r.code
 $r = Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$t3" @{ results_published = $true } $ajk
 $r = Invoke-Api GET "/rest/v1/tournaments?select=results_published&id=eq.$t3" $null $ajk
 Test-Check 'setiausaha publishes results' ($r.data[0].results_published -eq $true) ($r.data | ConvertTo-Json -Compress)
 Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$t3" @{ results_published = $false } $ajk | Out-Null
 
-$r = Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9001'; p_position = 'ajk' } $ajk
-Test-Check 'setiausaha cannot assign positions' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9101'; p_position = 'pengerusi' } $adm
-Test-Check 'admin assigns pengerusi' ($r.data.ok -eq $true -and $r.data.position -eq 'pengerusi') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9001'; p_position = 'ajk' } $adm
+Test-Check 'ajk position refused' ($r.data.code -eq 'bad_position') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9101'; p_position = 'pengerusi' } $ajk
+Test-Check 'setiausaha assigns pengerusi' ($r.data.ok -eq $true -and $r.data.position -eq 'pengerusi') ($r.data | ConvertTo-Json -Compress)
 $chair = 'BBSA-9101'
 $r = Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9102'; p_position = 'bendahari' } $adm
 Test-Check 'office moves to new holder' ($r.data.ok -eq $true -and $r.data.replaced_member_no -eq 'BBSA-9060') ($r.data | ConvertTo-Json -Compress)
@@ -318,28 +274,28 @@ Test-Check 'edit refuses a taken phone' ($r.data.code -eq 'phone_taken') ($r.dat
 $r = Invoke-Api POST '/rest/v1/rpc/update_member' @{ p_member_no = 'BBSA-9101'; p_fields = @{ short_name = 'X' } } $tok
 Test-Check 'member cannot edit others' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 
-$r = Invoke-Api POST '/rest/v1/rpc/search_members' @{ p_query = 'Pemain Ujian' } $ajk2
-Test-Check 'AJK searches players for results' ($r.code -eq 200 -and @($r.data).Count -ge 5 -and -not $r.data[0].phone) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/search_members' @{ p_query = 'Pemain Ujian' } $bnd
+Test-Check 'officer searches players for results' ($r.code -eq 200 -and @($r.data).Count -ge 5 -and -not $r.data[0].phone) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/search_members' @{ p_query = 'Pemain' } $tok
 Test-Check 'member cannot search members' ($r.code -ge 400) $r.code
 
 # save_results: one transaction, players by member number
-$tA = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.AJK%20Event&limit=1' $null $ajk2).data)[0].id
+$tA = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.AJK%20Event&limit=1' $null $bnd).data)[0].id
 $rows = @(@{ position = 1; entry_label = 'Pemain Satu'; member_nos = @('bbsa-9101') },
           @{ position = 2; entry_label = 'Pemain Dua'; member_nos = @('BBSA-9102') })
-$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $rows } $ajk2
-Test-Check 'AJK saves results by member number' ($r.data.ok -eq $true -and $r.data.saved -eq 2) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $rows } $bnd
+Test-Check 'officer saves results by member number' ($r.data.ok -eq $true -and $r.data.saved -eq 2) ($r.data | ConvertTo-Json -Compress)
 $bad = @(@{ position = 1; entry_label = 'Baru'; member_nos = @('BBSA-0000') })
-$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $bad } $ajk2
-$n = @((Invoke-Api GET "/rest/v1/tournament_results?select=id,member_ids&tournament_id=eq.$tA" $null $ajk2).data)
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $bad } $bnd
+$n = @((Invoke-Api GET "/rest/v1/tournament_results?select=id,member_ids&tournament_id=eq.$tA" $null $bnd).data)
 Test-Check 'unknown player writes nothing' ($r.data.code -eq 'member_not_found' -and $n.Count -eq 2 -and @($n[0].member_ids).Count -eq 1) "$($r.data | ConvertTo-Json -Compress) rows $($n.Count)"
 $dup = @(@{ position = 1; entry_label = 'A' }, @{ position = 1; entry_label = 'a' })
-$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $dup } $ajk2
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $dup } $bnd
 Test-Check 'duplicate result refused' ($r.data.code -eq 'duplicate_result') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = $rows; p_publish = $true } $ajk2
-Test-Check 'AJK cannot publish via save_results' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'non-officer cannot publish via save_results' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $t4; p_rows = $rows } $ajk2
-Test-Check 'AJK cannot replace published results' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'non-officer cannot replace published results' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tA; p_rows = @($rows[0]); p_publish = $true } $ajk
 $st = (Invoke-Api GET "/rest/v1/tournaments?select=status,results_published&id=eq.$tA" $null $ajk).data[0]
 Test-Check 'setiausaha saves and publishes' ($r.data.ok -eq $true -and $r.data.saved -eq 1 -and $st.results_published -eq $true -and $st.status -eq 'completed') "$($r.data | ConvertTo-Json -Compress) $($st | ConvertTo-Json -Compress)"
@@ -374,96 +330,152 @@ Test-Check 'member cannot upload payment QR' ((Send-File $tok 'payment_qr' 'pals
 Test-Check 'member downloads payment QR' ((Get-File $tok 'payment_qr' 'duitnow.png') -eq 200) 'member'
 Test-Check 'anonymous cannot download payment QR' ((Get-File $null 'payment_qr' 'duitnow.png') -ge 400) 'anon'
 
-# --- Fee payments (receipt + Bendahari review) ------------------------------
+# --- Clubs: login, RM60 fee, receipt + Bendahari review ---------------------
+$club = Get-Token 'BBSA-K901'
 $uid = '11111111-1111-1111-1111-111111111111'
-$exp0 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
-$code = Send-File $tok 'receipts' "$uid/resit.pdf" 'application/pdf'
-Test-Check 'member uploads PDF receipt' ($code -eq 200) $code
-$code = Send-File $tok 'receipts' "55555555-5555-5555-5555-555555555555/palsu.png"
-Test-Check 'member cannot upload into another folder' ($code -ge 400) $code
-$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/tiada.pdf" } $tok
+$cuid = 'c1000000-0000-0000-0000-000000000001'
+Test-Check 'club login by club no' ([bool]$club) 'no token'
+$r = Invoke-Api POST '/functions/v1/login' @{ identifier = '0100007001'; password = 'ujian1234' }
+Test-Check 'club login by contact phone' ($r.code -eq 200 -and $r.data.access_token) $r.code
+$r = Invoke-Api GET '/rest/v1/clubs?select=club_no,expires_on' $null $club
+Test-Check 'club sees own club only' ($r.code -eq 200 -and @($r.data).Count -eq 1 -and $r.data[0].club_no -eq 'BBSA-K901') ($r.data | ConvertTo-Json -Compress)
+$exp0 = $r.data[0].expires_on
+$r = Invoke-Api GET '/rest/v1/clubs?select=club_no' $null $null
+Test-Check 'anon cannot list clubs' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $club
+Test-Check 'club my_access kind' ($r.data.kind -eq 'club' -and @($r.data.perms).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $ajk
+Test-Check 'officer my_access kind' ($r.data.kind -eq 'officer') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club
+Test-Check 'my_club shows state' ($r.data.club_no -eq 'BBSA-K901' -and $r.data.state -eq 'aktif') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/payment_info?select=account_no' $null $club
+Test-Check 'club reads bank details' (@($r.data).Count -eq 1 -and $r.data[0].account_no -eq '1234-5678') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'club downloads payment QR' ((Get-File $club 'payment_qr' 'duitnow.png') -eq 200) 'club'
+
+$code = Send-File $club 'receipts' "$cuid/resit.pdf" 'application/pdf'
+Test-Check 'club uploads PDF receipt' ($code -eq 200) $code
+$code = Send-File $club 'receipts' "55555555-5555-5555-5555-555555555555/palsu.png"
+Test-Check 'club cannot upload into another folder' ($code -ge 400) $code
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/tiada.pdf" } $club
 Test-Check 'missing receipt refused' ($r.data.code -eq 'receipt_required') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/resit.pdf"; p_note = 'Pindahan Maybank' } $tok
-Test-Check 'transfer submitted, pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending' -and [double]$r.data.amount -eq 50) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/resit.pdf"; p_note = 'Pindahan Maybank' } $club
+Test-Check 'club submits receipt, RM60 pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending' -and [double]$r.data.amount -eq 60) ($r.data | ConvertTo-Json -Compress)
 $payId = $r.data.payment_id
-$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/resit.pdf" } $tok
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/resit.pdf" } $club
 Test-Check 'second pending refused' ($r.data.code -eq 'already_pending') ($r.data | ConvertTo-Json -Compress)
-Test-Check 'other member cannot read receipt' ((Get-File $ajk2 'receipts' "$uid/resit.pdf") -ge 400) 'ajk2'
-Test-Check 'bendahari reads receipt' ((Get-File $bnd 'receipts' "$uid/resit.pdf") -eq 200) 'bendahari'
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$uid/resit.pdf" } $tok
+Test-Check 'person account cannot pay fees' ($r.data.code -eq 'not_club') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'other account cannot read receipt' ((Get-File $ajk2 'receipts' "$cuid/resit.pdf") -ge 400) 'ajk2'
+Test-Check 'bendahari reads receipt' ((Get-File $bnd 'receipts' "$cuid/resit.pdf") -eq 200) 'bendahari'
 $r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $bnd
-Test-Check 'bendahari sees pending queue' (@($r.data | Where-Object { $_.payment_id -eq $payId -and $_.member_no -eq 'BBSA-9001' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api GET "/rest/v1/notifications?select=title,body,link_type&link_id=eq.$payId" $null $bnd
-Test-Check 'bendahari notified of new receipt' (@($r.data).Count -eq 1 -and $r.data[0].link_type -eq 'payment' -and $r.data[0].body -like '*BBSA-9001*') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'bendahari sees club in pending queue' (@($r.data | Where-Object { $_.payment_id -eq $payId -and $_.club_no -eq 'BBSA-K901' -and $_.club_name -eq 'Kelab Ujian Satu' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET "/rest/v1/notifications?select=title,body,link_type&link_id=eq.$payId&member_id=eq.a0000000-0000-0000-0000-000000000060" $null $bnd
+Test-Check 'bendahari notified of new receipt' (@($r.data).Count -eq 1 -and $r.data[0].link_type -eq 'payment' -and $r.data[0].body -like '*BBSA-K901*') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api GET "/rest/v1/notifications?select=title&link_id=eq.$payId" $null $ajk2
-Test-Check 'AJK not notified of payments' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $tok
-Test-Check 'member cannot see queue' ($r.code -ge 400) $r.code
+Test-Check 'non-officer not notified of payments' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/payment_queue' @{ p_status = 'pending' } $club
+Test-Check 'club cannot see queue' ($r.code -ge 400) $r.code
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $true } $pbn
-Test-Check 'penolong bendahari cannot approve' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $true } $pem
-Test-Check 'pemeriksa cannot approve' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'non-officer cannot approve (9061)' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $true } $bnd
-$exp1 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
-Test-Check 'bendahari approves, expiry extended' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $exp1 -eq $r.data.expires_on -and $exp1 -gt $exp0) "$exp0 -> $exp1 $($r.data | ConvertTo-Json -Compress)"
+$exp1 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on' $null $club).data[0].expires_on
+Test-Check 'bendahari approves, club expiry extended' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $exp1 -eq $r.data.expires_on -and $exp1 -gt $exp0) "$exp0 -> $exp1 $($r.data | ConvertTo-Json -Compress)"
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $payId; p_approve = $false; p_note = 'x' } $bnd
 Test-Check 'reviewed payment cannot be reviewed again' ($r.data.code -eq 'not_pending') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api GET "/rest/v1/notifications?select=title&member_id=eq.a0000000-0000-0000-0000-000000000001" $null $tok
-Test-Check 'member notified of approval' (@($r.data | Where-Object { $_.title -eq 'Yuran diluluskan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET "/rest/v1/notifications?select=title&link_id=eq.$payId" $null $club
+Test-Check 'club notified of approval' (@($r.data | Where-Object { $_.title -eq 'Yuran diluluskan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET "/rest/v1/notifications?select=title&link_id=eq.$payId" $null $tok
+Test-Check 'club notification hidden from others' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/payments?select=id,status' $null $club
+Test-Check 'club sees own payment history' (@($r.data | Where-Object { $_.id -eq $payId }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/void_payment' @{ p_payment_id = $payId; p_note = 'Salah rekod' } $pbn
-Test-Check 'penolong bendahari cannot void' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+Test-Check 'non-officer cannot void' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/void_payment' @{ p_payment_id = $payId; p_note = '' } $bnd
 Test-Check 'void needs a note' ($r.data.code -eq 'note_required') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/void_payment' @{ p_payment_id = $payId; p_note = 'Salah rekod' } $bnd
-$exp2 = (Invoke-Api GET '/rest/v1/members?select=expires_on' $null $tok).data[0].expires_on
-Test-Check 'bendahari voids, expiry restored' ($r.data.ok -eq $true -and $exp2 -eq $exp0) "$exp0 -> $exp2"
+$exp2 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on' $null $club).data[0].expires_on
+Test-Check 'bendahari voids, club expiry restored' ($r.data.ok -eq $true -and $exp2 -eq $exp0) "$exp0 -> $exp2"
 
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9102'; p_method = 'cash' } $pbn
-Test-Check 'penolong records cash as pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/resit.pdf" } $club
+Test-Check 'club resubmits, pending' ($r.data.ok -eq $true -and $r.data.status -eq 'pending') ($r.data | ConvertTo-Json -Compress)
 $cashId = $r.data.payment_id
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $cashId; p_approve = $false } $bnd
 Test-Check 'reject needs a note' ($r.data.code -eq 'note_required') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $cashId; p_approve = $false; p_note = 'Wang tidak diterima' } $bnd
 Test-Check 'bendahari rejects with note' ($r.data.ok -eq $true -and $r.data.status -eq 'rejected') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9102'; p_method = 'cash' } $bnd
-Test-Check 'bendahari records cash, confirmed at once' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $r.data.expires_on) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9103'; p_method = 'cash' } $ajk2
-Test-Check 'AJK cannot record payments' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9103'; p_method = 'cash' } $pem
-Test-Check 'pemeriksa cannot record payments' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_club_no = 'bbsa-k901'; p_method = 'cash' } $bnd
+Test-Check 'bendahari records club cash, confirmed at once' ($r.data.ok -eq $true -and $r.data.status -eq 'success' -and $r.data.club_no -eq 'BBSA-K901' -and $r.data.expires_on) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_club_no = 'BBSA-K999'; p_method = 'cash' } $bnd
+Test-Check 'unknown club reported' ($r.data.code -eq 'club_not_found') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_club_no = 'BBSA-K901'; p_method = 'cash' } $ajk2
+Test-Check 'non-officer cannot record payments (9080)' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+
+# Terminated club, termination and reinstatement
+$club2 = Get-Token 'BBSA-K902'
+$c2uid = 'c2000000-0000-0000-0000-000000000002'
+Send-File $club2 'receipts' "$c2uid/resit.png" | Out-Null
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$c2uid/resit.png" } $club2
+Test-Check 'terminated club cannot pay' ($r.data.code -eq 'club_terminated') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = ' ' } $ajk
+Test-Check 'terminate needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = 'Yuran tidak dibayar' } $ajk2
+Test-Check 'non-officer cannot terminate' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = 'Yuran tidak dibayar' } $ajk
+$st = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club).data.state
+Test-Check 'setiausaha terminates club' ($r.data.ok -eq $true -and $st -eq 'ditamatkan') "$st $($r.data | ConvertTo-Json -Compress)"
+$r = Invoke-Api GET '/rest/v1/notifications?select=title' $null $club
+Test-Check 'club notified of termination' (@($r.data | Where-Object { $_.title -eq 'Keahlian kelab ditamatkan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/reinstate_club' @{ p_club_no = 'BBSA-K901' } $ajk
+$st = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club).data.state
+Test-Check 'setiausaha reinstates club' ($r.data.ok -eq $true -and $st -eq 'aktif') "$st $($r.data | ConvertTo-Json -Compress)"
+$r = Invoke-Api POST '/rest/v1/rpc/list_clubs' @{} $bnd
+Test-Check 'officer lists clubs' ($r.code -eq 200 -and @($r.data).Count -ge 2 -and @($r.data | Where-Object { $_.club_no -eq 'BBSA-K902' -and $_.state -eq 'ditamatkan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/list_clubs' @{} $club
+Test-Check 'club cannot list clubs' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/verify_club' @{ p_club_no = 'BBSA-K901' } $o.data.access_token
+Test-Check 'official verifies club card' ($r.code -eq 200 -and $r.data[0].state -eq 'aktif') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/verify_club' @{ p_club_no = 'BBSA-K901' } $club
+Test-Check 'club cannot verify cards' ($r.code -ge 400) $r.code
+
+# Officers create club accounts (after the walk-in approval)
+$nc = @{ action = 'create_club'; name = 'Kelab Baharu'; contact1_name = 'Ali'; contact1_phone = '010-000 7003';
+  contact2_name = 'Abu'; contact2_phone = '0100007004'; email = 'kelab.baharu@bbsa.test'; password = 'ujian5678' }
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $club
+Test-Check 'club cannot create club' ($r.code -eq 403) $r.code
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $ajk2
+Test-Check 'non-officer cannot create club' ($r.code -eq 403) $r.code
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $ajk
+Test-Check 'officer creates club' ($r.code -eq 200 -and $r.data.club_no -like 'BBSA-K*') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/functions/v1/login' @{ identifier = '0100007003'; password = 'ujian5678' }
+Test-Check 'new club can log in' ($r.code -eq 200 -and $r.data.access_token) $r.code
+$nc.email = 'kelab.lain@bbsa.test'
+$r = Invoke-Api POST '/functions/v1/members-admin' $nc $ajk
+Test-Check 'duplicate club phone refused' ($r.code -eq 409 -and $r.data.code -eq 'phone_taken') ($r.data | ConvertTo-Json -Compress)
+
 $r = Invoke-Api PATCH '/rest/v1/payments?member_id=eq.a0000000-0000-0000-0000-000000000001' @{ status = 'success' } $bnd
 Test-Check 'payments not editable directly' ($r.code -ge 400 -or @($r.data).Count -eq 0) $r.code
 $r = Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 60 } $pem
 $fee = (Invoke-Api GET '/rest/v1/fee_settings?select=annual_fee' $null $tok).data[0].annual_fee
-Test-Check 'pemeriksa cannot change fee' ([double]$fee -eq 50) $fee
+Test-Check 'fee is RM60, non-officer cannot change it' ([double]$fee -eq 60) $fee
 $r = Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 55 } $bnd
 $fee = (Invoke-Api GET '/rest/v1/fee_settings?select=annual_fee' $null $tok).data[0].annual_fee
 Test-Check 'bendahari changes fee' ([double]$fee -eq 55) $fee
-Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 50 } $bnd | Out-Null
+Invoke-Api PATCH '/rest/v1/fee_settings?id=eq.1' @{ annual_fee = 60 } $bnd | Out-Null
 
-# Acting: Penolong Bendahari acts for the Bendahari for a week.
-$r = Invoke-Api POST '/rest/v1/rpc/set_acting' @{ p_member_no = 'BBSA-9061'; p_until = (Get-Date).AddDays(7).ToString('yyyy-MM-dd') } $ajk
-Test-Check 'setiausaha cannot grant acting' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/set_acting' @{ p_member_no = 'BBSA-9080'; p_until = (Get-Date).AddDays(7).ToString('yyyy-MM-dd') } $adm
-Test-Check 'AJK cannot act for anyone' ($r.data.code -eq 'cannot_act') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/set_acting' @{ p_member_no = 'BBSA-9061'; p_until = (Get-Date).AddDays(7).ToString('yyyy-MM-dd') } $adm
-Test-Check 'acting granted' ($r.data.ok -eq $true -and $r.data.acting_as -eq 'bendahari') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_member_no = 'BBSA-9103'; p_method = 'transfer' } $pbn
-Test-Check 'acting penolong confirms at once' ($r.data.ok -eq $true -and $r.data.status -eq 'success') ($r.data | ConvertTo-Json -Compress)
-Invoke-Api POST '/rest/v1/rpc/set_acting' @{ p_member_no = 'BBSA-9061'; p_until = $null } $adm | Out-Null
-$r = Invoke-Api POST '/rest/v1/rpc/my_access' @{} $pbn
-Test-Check 'acting ended' ($r.data.perms -notcontains 'payments.confirm' -and -not $r.data.acting_as) ($r.data | ConvertTo-Json -Compress)
+Test-Check 'set_acting removed' ($r.code -ge 400) $r.code
 
 # --- Audit log --------------------------------------------------------------
-$r = Invoke-Api POST '/rest/v1/rpc/audit_entries' @{ p_table = 'payments' } $pem
-Test-Check 'pemeriksa reads payment audit' ($r.code -eq 200 -and @($r.data | Where-Object { $_.actor_member_no -eq 'BBSA-9060' }).Count -ge 1) "rows $(@($r.data).Count)"
-$r = Invoke-Api POST '/rest/v1/rpc/audit_entries' @{ p_table = 'members' } $pem
+$r = Invoke-Api POST '/rest/v1/rpc/audit_entries' @{ p_table = 'payments' } $bnd
+Test-Check 'bendahari reads payment audit' ($r.code -eq 200 -and @($r.data | Where-Object { $_.actor_member_no -eq 'BBSA-9060' }).Count -ge 1) "rows $(@($r.data).Count)"
+$r = Invoke-Api POST '/rest/v1/rpc/audit_entries' @{ p_table = 'members' } $bnd
 Test-Check 'position changes are logged' (@($r.data | Where-Object { $_.after.position -eq 'pengerusi' }).Count -ge 1) "rows $(@($r.data).Count)"
-$r = Invoke-Api POST '/rest/v1/rpc/audit_entries' @{} $ajk
-Test-Check 'setiausaha cannot read audit' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/audit_entries' @{} $ajk2
+Test-Check 'non-officer cannot read audit' ($r.code -ge 400) $r.code
 $r = Invoke-Api GET '/rest/v1/audit_log?select=id' $null $ajk2
 Test-Check 'audit table hidden from AJK' ($r.code -ge 400 -or @($r.data).Count -eq 0) $r.code
-$r = Invoke-Api DELETE '/rest/v1/audit_log?id=gt.0' $null $pem
-$n = @((Invoke-Api POST '/rest/v1/rpc/audit_entries' @{} $pem).data).Count
+$r = Invoke-Api DELETE '/rest/v1/audit_log?id=gt.0' $null $adm
+$n = @((Invoke-Api POST '/rest/v1/rpc/audit_entries' @{} $adm).data).Count
 Test-Check 'audit log cannot be deleted' ($n -gt 0) $n
 
 # --- Rankings: season, top 10, participation points -------------------------
@@ -472,11 +484,129 @@ $l = @($r.data | Where-Object { $_.gender -eq 'L' })
 Test-Check 'top rankings this season, max 10 per gender' ($r.code -eq 200 -and $l.Count -ge 3 -and $l.Count -le 10 -and $l[0].rank -eq 1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/top_rankings' @{ p_season = 2020 } $null
 Test-Check 'old season empty (yearly reset)' (@($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api PATCH '/rest/v1/points_rules?position=eq.1' @{ points = 999 } $ajk
+$r = Invoke-Api PATCH '/rest/v1/points_rules?position=eq.1' @{ points = 999 } $tok
 $p1 = (Invoke-Api GET '/rest/v1/points_rules?select=points&position=eq.1' $null $tok).data[0].points
-Test-Check 'setiausaha cannot change points table' ($p1 -eq 100) $p1
+Test-Check 'member cannot change points table' ($p1 -eq 100) $p1
 $p0 = (Invoke-Api GET '/rest/v1/points_rules?select=points&position=eq.0' $null $tok).data[0].points
 Test-Check 'participation points preset' ($p0 -eq 10) $p0
+
+# --- Public tournament entries and categories (v0.4) -----------------------
+$tB = 'b0000000-0000-0000-0000-000000000005'; $tV = 'b0000000-0000-0000-0000-000000000006'
+$tVM = 'b0000000-0000-0000-0000-000000000007'; $tTM = 'b0000000-0000-0000-0000-000000000008'
+$tW = 'b0000000-0000-0000-0000-000000000009'
+function New-Mykad($name, $ic) { @{ full_name = $name; id_type = 'mykad'; id_no = $ic } }
+function New-Foreign($name, $no, $country, $g, $by) { @{ full_name = $name; id_type = 'other'; id_no = $no; country = $country; gender = $g; birth_year = $by } }
+function Register-Entry($t, $team, $players, $token = $null) {
+  Invoke-Api POST '/rest/v1/rpc/register_entry' @{ p_tournament_id = $t; p_team_name = $team; p_contact_phone = '012-345 6789'; p_players = @($players) } $token
+}
+$r = Register-Entry $tB 'Pasukan A' @((New-Mykad 'Ali Ujian' '900101-13-5671'), (New-Mykad 'Abu Ujian' '910202135673'))
+Test-Check 'anon registers beregu with mykad' ($r.code -eq 200 -and $r.data.ok -eq $true -and $r.data.entry_id) ($r.data | ConvertTo-Json -Compress)
+$entryA = $r.data.entry_id
+$r = Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tB } $null
+Test-Check 'public entries show names only' ($r.code -eq 200 -and @($r.data).Count -eq 1 -and $r.data[0].players -contains 'Ali Ujian' -and -not ($r.data[0].PSObject.Properties.Name -contains 'id_no') -and -not ($r.data[0].PSObject.Properties.Name -contains 'contact_phone')) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/entry_players?select=id_no' $null $null
+Test-Check 'anon cannot read entry_players' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/entry_players?select=id_no' $null $club
+Test-Check 'club cannot read entry_players' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan B' @((New-Mykad 'Ali Lagi' '900101135671'), (New-Mykad 'Siti' '920303135674'))
+Test-Check 'duplicate player refused' ($r.data.code -eq 'duplicate_player' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan C' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '930303-13-5675'))
+Test-Check 'duplicate within team refused' ($r.data.code -eq 'duplicate_player' -and $r.data.index -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan D' @((New-Mykad 'X' '93030313567'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'bad mykad refused' ($r.data.code -eq 'bad_id' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan E' @((New-Foreign 'John' 'B1234567' 'Brunei' 'L' ((Get-Date).Year + 1)), (New-Mykad 'Y' '940404135677'))
+Test-Check 'future birth year refused' ($r.data.code -eq 'bad_birth_year' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan F' @((New-Mykad 'Y' '940404135677'))
+Test-Check 'wrong team size refused' ($r.data.code -eq 'team_size' -and $r.data.team_size -eq 2) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB ' ' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'team name required' ($r.data.code -eq 'team_name_required') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tV 'Veteran A' @((New-Mykad 'Tua' '820315135679'), (New-Mykad 'Muda' '830101135671'))
+Test-Check 'veteran age enforced' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'veteran_age') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tV 'Veteran B' @((New-Mykad 'Tua' '820315135679'), (New-Mykad 'Tua Dua' '821231135673'))
+Test-Check 'veteran age counts by year' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tVM 'Mix A' @((New-Mykad 'A' '820315135679'), (New-Mykad 'B' '800101135675'), (New-Mykad 'C' '950101135677'))
+Test-Check 'veteran mix needs exactly one 45+' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'veteran_mix') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tVM 'Mix B' @((New-Mykad 'B' '800101135675'), (New-Mykad 'C' '950101135677'), (New-Mykad 'D' '960101135679'))
+Test-Check 'veteran mix one 45+ accepted' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tTM 'TM A' @((New-Mykad 'A' '900101135671'), (New-Mykad 'B' '910101135673'), (New-Mykad 'C' '920101135675'))
+Test-Check 'triple mix needs both genders' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'mix_gender') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tTM 'TM B' @((New-Mykad 'A' '900101135671'), (New-Mykad 'B' '910101135673'), (New-Mykad 'Siti' '920101135672'))
+Test-Check 'triple mix 2+1 accepted' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tW 'Wanita A' @((New-Mykad 'Siti' '900101135672'), (New-Mykad 'Ali' '910101135671'))
+Test-Check 'wanita women only' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'wanita_only') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tW 'Wanita Brunei' @((New-Foreign 'Nur Brunei' 'a 987-6543' 'Brunei' 'W' 1990), (New-Mykad 'Siti' '900101135672'))
+Test-Check 'foreign player accepted' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $bnd
+$fp = @($r.data | Where-Object { $_.team_name -eq 'Wanita Brunei' })
+Test-Check 'officer sees ID and check-on-site flag' ($fp.Count -eq 1 -and $fp[0].check_on_site -eq $true -and @($fp[0].players | Where-Object { $_.id_no -eq 'A987-6543' -and $_.country -eq 'Brunei' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $null
+Test-Check 'anon cannot list entries with IDs' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $ajk2
+Test-Check 'non-officer cannot list entries' ($r.code -ge 400) $r.code
+$r = Register-Entry $t4 'Lewat' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'closed tournament refused' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan G' @((New-Mykad 'G1' '930303135675'), (New-Mykad 'G2' '940404135677')) $club
+Test-Check 'club registers, entry linked to club' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tB } $bnd
+Test-Check 'entry shows club number' (@($r.data | Where-Object { $_.team_name -eq 'Pasukan G' -and $_.club_no -eq 'BBSA-K901' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Register-Entry $tB 'Pasukan H' @((New-Mykad 'H1' '950505135671'), (New-Mykad 'H2' '960606135673'))
+Test-Check 'full tournament refused' ($r.data.code -eq 'full') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $entryA } $ajk2
+Test-Check 'non-officer cannot cancel entry' ($r.data.code -eq 'not_authorized' -or $r.code -ge 400) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $entryA } $bnd
+$n = @((Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tB } $null).data).Count
+Test-Check 'officer cancels entry' ($r.data.ok -eq $true -and $n -eq 1) "$n $($r.data | ConvertTo-Json -Compress)"
+$r = Register-Entry $tB 'Pasukan A2' @((New-Mykad 'Ali Ujian' '900101135671'), (New-Mykad 'Abu Ujian' '910202135673'))
+Test-Check 'cancelled players may enter again' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{} $null
+$done = @($r.data | Where-Object { $_.tournament_id -eq $t4 })
+$up = @($r.data | Where-Object { $_.tournament_id -eq $tB })
+Test-Check 'takwim lists winners' ($r.code -eq 200 -and $done.Count -eq 1 -and $done[0].winners[0].position -eq 1 -and $done[0].winners[0].entry_label -eq 'Pemain Ujian 1') ($done | ConvertTo-Json -Compress -Depth 5)
+Test-Check 'takwim lists upcoming bookings' ($up.Count -eq 1 -and $up[0].category -eq 'beregu' -and $null -eq $up[0].winners) ($up | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2026 } $null
+Test-Check 'takwim filters by year' (@($r.data | Where-Object { $_.tournament_id -eq $tB }).Count -eq 0 -and @($r.data | Where-Object { $_.tournament_id -eq $t4 }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kategori Ujian'; starts_on = '2027-09-01'; ends_on = '2027-09-01'; venue = 'V'; venue_short = 'V'; category = 'triple_veteran' } $bnd
+$tt = @((Invoke-Api GET '/rest/v1/tournaments?select=team_size,category&title=eq.Kategori%20Ujian' $null $null).data)
+Test-Check 'category sets team size' ($r.code -eq 201 -and $tt[0].team_size -eq 3) ($tt | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kategori Salah'; starts_on = '2027-09-01'; ends_on = '2027-09-01'; venue = 'V'; venue_short = 'V'; category = 'individu' } $bnd
+Test-Check 'unknown category refused' ($r.code -ge 400) $r.code
+
+# --- Retention: albums after 1 year, player IDs after 30 days (v0.4) ------
+function Invoke-Retention($secret) {
+  $h = @{ apikey = $key; 'Content-Type' = 'application/json' }
+  if ($secret) { $h['x-cron-secret'] = $secret }
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing -Method POST -Uri "$api/functions/v1/retention" -Headers $h -Body '{}'
+    return @{ code = [int]$r.StatusCode; data = ($r.Content | ConvertFrom-Json) }
+  } catch { return @{ code = [int]$_.Exception.Response.StatusCode; data = $null } }
+}
+Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Lama'; event_date = (Get-Date).AddYears(-1).AddDays(-2).ToString('yyyy-MM-dd') } $ajk | Out-Null
+Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Baru'; event_date = (Get-Date).AddMonths(-1).ToString('yyyy-MM-dd') } $ajk | Out-Null
+$oid = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Album%20Lama' $null $null).data)[0].id
+$rid = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Album%20Baru' $null $null).data)[0].id
+Send-File $ajk 'albums' "$oid/lama.png" | Out-Null
+Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $oid; path = "$oid/lama.png"; sort = 1 } $ajk | Out-Null
+Send-File $ajk 'albums' "$rid/baru.png" | Out-Null
+Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $rid; path = "$rid/baru.png"; sort = 1 } $ajk | Out-Null
+$r = Invoke-Retention $null
+Test-Check 'retention needs secret' ($r.code -eq 403) $r.code
+$r = Invoke-Retention 'salah'
+Test-Check 'retention refuses wrong secret' ($r.code -eq 403) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/purge_player_ids' @{} $bnd
+Test-Check 'officers cannot call purge_player_ids' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/expired_albums' @{} $null
+Test-Check 'anon cannot call expired_albums' ($r.code -ge 400) $r.code
+$r = Invoke-Retention 'ujian-cron-secret'
+Test-Check 'retention runs with secret' ($r.code -eq 200 -and $r.data.ok -eq $true -and $r.data.albums_deleted -ge 1 -and $r.data.ids_cleared -ge 2) ($r.data | ConvertTo-Json -Compress)
+$n = @((Invoke-Api GET "/rest/v1/gallery_albums?select=id&id=eq.$oid" $null $null).data).Count
+Test-Check 'retention deletes old album' ($n -eq 0) $n
+Test-Check 'retention deletes old album files' ((Get-Public 'albums' "$oid/lama.png") -ge 400) 'old file'
+$n = @((Invoke-Api GET "/rest/v1/gallery_albums?select=id&id=eq.$rid" $null $null).data).Count
+Test-Check 'retention keeps recent album' ($n -eq 1 -and (Get-Public 'albums' "$rid/baru.png") -eq 200) $n
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000a' } $bnd
+Test-Check 'retention clears ids after 30 days' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 0 -and $r.data[0].players[0].full_name -eq 'Lama Satu' -and $r.data[0].players[0].birth_year -eq 1980) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000b' } $bnd
+Test-Check 'retention keeps recent ids' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 2) ($r.data | ConvertTo-Json -Compress -Depth 5)
 
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }

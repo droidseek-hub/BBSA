@@ -1,0 +1,360 @@
+# BBSA clubs, public tournaments, Takwim and gallery API (backend contract v0.4)
+
+This is the contract for the Flutter app from **v0.4.0**. It replaces the parts of
+`ROLES_FEES_API.md` and `REGISTRATION_API.md` that it names.
+
+- Backend: migrations `20261209000000` to `20261209000004`, plus the functions
+  `members-admin`, `login` and `retention`.
+- Owner and customer decisions: `AGENTS.md`.
+- Design: `docs/superpowers/specs/2026-12-08-customer-requirements-design.md`.
+
+Errors work as before:
+
+- RPCs return HTTP 200 with `{ok:false, code}`.
+- An RPC marked "raises `42501`" fails with a `PostgrestException` code `42501`. Treat it
+  as `not_authorized`.
+- Every code below has its Bahasa Melayu text. Put both the BM and the EN text in
+  `l10n.dart`.
+
+---
+
+## 0. Who uses the app
+
+| Who | Login | Can do |
+|---|---|---|
+| **Public** | none | See tournaments, register a team, see Takwim, see and download the gallery, read announcements and the AJK page. |
+| **Club** (Kelab gabungan) | one login per club | The above, plus: the club card with QR, fee status, paying the fee (receipt), payment history, notifications. |
+| **Officer** (Pengerusi, Timbalan Pengerusi, Setiausaha, Bendahari) | person login | Everything: all permissions. |
+| **Admin** (system) | person login | Everything. |
+
+The roles `member`, `official` and `committee` are legacy. An `official` keeps only
+`card.scan`. Old person "members" have no permissions.
+
+### 0.1 Login (`functions/v1/login`): no change to the call
+
+`identifier` accepts any of these:
+
+- an officer's member number (`BBSA-0001`) or phone;
+- a **club number** (`BBSA-K001`);
+- the **club's first contact phone**.
+
+The response is the same as before.
+
+### 0.2 `my_access()`: call it after login
+
+```jsonc
+// officer / admin
+{"kind":"officer","role":"admin|committee|member","position":"bendahari"|null,"perms":[...]}
+// club
+{"kind":"club","club_no":"BBSA-K001","role":null,"position":null,"perms":[]}
+// person account without a position (legacy)
+{"kind":"member","role":"member","position":null,"perms":[]}
+```
+
+`acting_as` and `acting_until` are gone.
+
+- Build the officer menus from `perms`, as before.
+- When `kind == 'club'`, show the club screens (section 2).
+
+---
+
+## 1. Officers: 4 positions, full access
+
+- **Positions:** `pengerusi`, `timbalan_pengerusi`, `setiausaha`, `bendahari`.
+  - Each position has one holder, and each holder has **every** permission.
+  - The AJK, Penolong, Pemeriksa and acting positions are removed.
+- `assign_position(p_member_no, p_position)` (needs `positions.assign`) hands an office
+  over.
+  - Passing `null` removes the position.
+  - Taking a held office moves it, and the response has `replaced_member_no`.
+  - Codes:
+    - `not_authorized`
+    - `bad_position`
+    - `member_not_found`
+- `set_acting` no longer exists.
+- **members-admin `create`:** `position` must be one of the 4. Otherwise it returns 400
+  `bad_position`. A held position returns 409 `position_taken` with `holder`.
+- **AJK BBSA page:** the `association_committee` view lists only the 4 positions, in
+  order.
+
+| Code | BM |
+|---|---|
+| `bad_position` | Jawatan tidak sah. |
+| `position_taken` | Jawatan ini sudah dipegang oleh {holder}. |
+
+---
+
+## 2. Clubs
+
+### 2.1 Club account: `my_club()`
+
+```jsonc
+{"club_no":"BBSA-K001","name":"Kelab ...","contact1_name":"...","contact1_phone":"0123456789",
+ "contact2_name":"..."|null,"contact2_phone":"..."|null,"joined_on":"2026-12-08",
+ "expires_on":"2026-12-31"|null,"state":"aktif|tamat|tidak_aktif|ditamatkan",
+ "terminate_reason":"..."|null}
+```
+
+- **Club card:** show the name, `club_no`, both contacts, the state and the expiry, with
+  a QR code of `club_no`.
+- **States:**
+
+  | State | BM | Colour |
+  |---|---|---|
+  | `aktif` | Aktif | green |
+  | `tamat` | Tamat | red |
+  | `tidak_aktif` | Tidak aktif (belum bayar) | grey |
+  | `ditamatkan` | Ditamatkan oleh BBSA | red; also show `terminate_reason` |
+
+- A club can read its own row with `from('clubs')`. It cannot change it.
+
+### 2.2 Club pays the fee (RM60 a year, valid to 31 December)
+
+The flow is the same as in v0.3.2. Only the payer has changed.
+
+1. Read the amount from `fee_settings.annual_fee`. It is `60.00`.
+2. Read `payment_info` (the bank details and the QR). Clubs can read both the table and
+   the `payment_qr` bucket.
+3. Upload the receipt to `receipts/<auth uid>/<file>`, as a PDF or an image, up to 5 MB.
+4. Call `submit_fee_payment(p_receipt_path, p_note)`. It returns
+   `{ok, payment_id, amount, status:'pending'}`.
+
+| Code | BM |
+|---|---|
+| `not_club` | Hanya akaun kelab boleh membayar yuran. |
+| `club_terminated` | Keahlian kelab telah ditamatkan. Sila hubungi BBSA. |
+| `receipt_required` | Sila muat naik resit bayaran. |
+| `already_pending` | Bayaran sebelum ini masih menunggu pengesahan. |
+
+- **Payment history:** use `from('payments').select(...)`. A club sees only its own
+  payments.
+- **Notifications:**
+  - The club gets these titles:
+    - "Yuran diluluskan"
+    - "Bayaran yuran tidak diluluskan"
+    - "Bayaran yuran dibatalkan"
+    - "Yuran diterima"
+    - "Keahlian kelab ditamatkan"
+    - "Keahlian kelab diaktifkan semula"
+  - A row with `club_id` is for that club only.
+  - A row with both `member_id` and `club_id` null is for everyone.
+- **Mark notifications as read:** call `mark_notifications_read(p_ids uuid[])`. It returns
+  the count marked. It works for clubs and for people. Use it instead of writing to
+  `notification_reads` directly, whose primary key has changed.
+
+### 2.3 Officers: clubs screen ("Kelab")
+
+| Call | Needs | Returns, codes |
+|---|---|---|
+| `list_clubs(p_query text default null)` | `members.view` | A table: `club_no, name, contact1_name, contact1_phone, contact2_name, contact2_phone, joined_on, expires_on, state, terminate_reason`. Raises `42501` without the permission. |
+| members-admin `{action:"create_club", name, contact1_name, contact1_phone, contact2_name?, contact2_phone?, email, password}` | `members.create` | `{ok, club_no, name}`. Errors: 400 `invalid_input`, 400 `weak_password` (fewer than 8 characters), 409 `phone_taken`, 409 `email_taken`, 403. |
+| `terminate_club(p_club_no, p_reason)` | `members.edit` | `{ok, club_no, state:'ditamatkan'}`. Codes: `not_authorized`, `reason_required`, `club_not_found`. It notifies the club. |
+| `reinstate_club(p_club_no)` | `members.edit` | `{ok, club_no, state}`. It notifies the club. |
+| `verify_club(p_club_no)`, for the QR scan | `card.scan` | A table: `club_no, name, contact1_name, contact2_name, state, expires_on`. Raises `42501` without the permission. |
+
+Clubs apply **in person**. The officer creates the club **after** approving the paper
+form, and gives the club its login in person. The club signs in with its club number or
+the first contact's phone, and that password.
+
+| Code | BM |
+|---|---|
+| `phone_taken` | Nombor telefon ini sudah digunakan. |
+| `email_taken` | E-mel ini sudah digunakan. |
+| `reason_required` | Sila nyatakan sebab. |
+| `club_not_found` | Kelab tidak dijumpai. |
+
+### 2.4 Treasury: changes from v0.3
+
+- `record_payment(p_club_no, p_method, p_receipt_path?, p_note?)`.
+  - **The first parameter is renamed** from `p_member_no`.
+  - It returns `club_no` in place of `member_no`.
+  - Its unknown-payer code is `club_not_found`.
+- `payment_queue(p_status)` returns `club_no` and `club_name` in place of `member_no` and
+  `full_name`. Older person payments show their member number and name in the same two
+  columns.
+- `review_payment` and `void_payment`: no change.
+
+---
+
+## 3. Applications are walk-in only
+
+- `submit_application` and `application_status` are closed. Remove the "Mohon
+  keahlian" screen.
+- members-admin `approve_application` and `reject_application` return 410
+  `applications_closed`.
+- Remove the Permohonan Ahli screen.
+
+---
+
+## 4. Tournaments (public, no login)
+
+### 4.1 Categories
+
+Use `tournaments.category`, one of the values below. The officer's tournament form needs
+a category dropdown. `team_size`, `format` and `gender` are filled in automatically from
+the category.
+
+| Value | BM label | Players | Rule |
+|---|---|---|---|
+| `beregu` | Beregu | 2 | – |
+| `triple` | Triple | 3 | – |
+| `triple_mix` | Triple Campuran | 3 | 2 lelaki + 1 wanita, atau 2 wanita + 1 lelaki |
+| `veteran` | Veteran | 2 | kedua-dua 45 tahun ke atas |
+| `triple_veteran` | Triple Veteran | 3 | semua 45 tahun ke atas |
+| `veteran_mix` | Veteran Campuran | 3 | seorang 45 tahun ke atas, dua lagi bawah 45 |
+| `wanita` | Wanita | 2 | kedua-dua wanita |
+
+**Age:** "45 tahun ke atas" means the tournament year minus the birth year is at least 45.
+Show the rule under the registration form.
+
+### 4.2 Register a team: `register_entry`
+
+```dart
+await _sb.rpc('register_entry', params: {
+  'p_tournament_id': id,
+  'p_team_name': 'Pasukan A',
+  'p_contact_phone': '012-345 6789',
+  'p_players': [
+    {'full_name': 'Ali', 'id_type': 'mykad', 'id_no': '900101-13-5671'},
+    {'full_name': 'Nur', 'id_type': 'other', 'id_no': 'A1234567',
+     'country': 'Brunei', 'gender': 'W', 'birth_year': 1990},
+  ],
+});  // -> {ok:true, entry_id} | {ok:false, code, index?, rule?, team_size?}
+```
+
+- **Who can call it:** anyone. With no login, the app uses the anon key. When a club is
+  signed in, the entry is linked to that club.
+- **The form:**
+  - A team name, a contact phone, and N player blocks, where N is the category's size.
+  - Each player block has a toggle: **MyKad** / **Pasport / ID lain**.
+  - **MyKad:** the name and the IC number, with dashes allowed. Gender and age are read
+    from the IC.
+  - **Pasport / ID lain:** the name, the ID number, the country (with a dropdown of
+    common choices: Brunei, Thailand, Indonesia, Lain-lain), the gender (L/W), and the
+    birth year.
+- **`index`** is the 0-based player number. Highlight that player block.
+
+| Code | BM |
+|---|---|
+| `not_found` | Kejohanan tidak dijumpai. |
+| `no_category` | Kejohanan ini belum dibuka untuk pendaftaran. |
+| `closed` | Pendaftaran ditutup. |
+| `team_name_required` | Sila isi nama pasukan. |
+| `phone_required` | Sila isi nombor telefon yang sah. |
+| `team_size` | Kategori ini memerlukan {team_size} pemain. |
+| `name_required` | Sila isi nama pemain {index+1}. |
+| `bad_id` | No. IC / ID pemain {index+1} tidak sah. |
+| `country_required` | Sila pilih negara pemain {index+1}. |
+| `bad_birth_year` | Tahun lahir pemain {index+1} tidak sah. |
+| `bad_gender` | Sila pilih jantina pemain {index+1}. |
+| `duplicate_player` | Pemain {index+1} sudah didaftarkan dalam kejohanan ini. |
+| `category_rule` + `rule=veteran_age` | Semua pemain mesti berumur 45 tahun ke atas pada tahun kejohanan. |
+| `category_rule` + `rule=veteran_mix` | Mesti seorang pemain 45 tahun ke atas dan dua pemain bawah 45 tahun. |
+| `category_rule` + `rule=mix_gender` | Pasukan mesti 2 lelaki + 1 wanita atau 2 wanita + 1 lelaki. |
+| `category_rule` + `rule=wanita_only` | Kategori ini untuk pemain wanita sahaja. |
+| `full` | Kejohanan penuh. |
+
+### 4.3 The public entry list: `public_entries(p_tournament_id)`
+
+It returns `entry_id, team_name, players text[]`: confirmed teams, with **names only**.
+
+### 4.4 Officers: entries and results
+
+- `entry_list(p_tournament_id)` (needs `tournaments.manage`; raises `42501` otherwise)
+  returns:
+  - `entry_id, team_name, contact_phone, status, created_at, club_no, check_on_site`;
+  - `players`, a JSON list of `{full_name, id_type, id_no, country, birth_year, gender,
+    check_on_site}`.
+- A player with `check_on_site = true` gave a non-MyKad ID. Show **"Semak di tapak"** for
+  that player.
+- `id_no` becomes null 30 days after the tournament.
+- `cancel_entry(p_entry_id)`. Codes: `not_authorized`, `not_found`. A cancelled team's
+  players may register again.
+- **Results:** use `save_results`, as before. The `entry_label` is the team name.
+  `member_nos` is optional now: public players have no member numbers.
+- `register_for_tournament` (member registration) is **revoked**. Remove its UI.
+
+### 4.5 Takwim: `takwim(p_year int default null)` (public)
+
+It returns rows of `tournament_id, title, category, starts_on, ends_on, venue_short,
+status, winners`.
+
+- `winners` is `[{position, entry_label}]` (places 1 to 3) once results are published.
+  Otherwise it is null.
+- The Takwim screen has two parts:
+  - **Akan datang:** booked dates of upcoming tournaments;
+  - **Selesai:** finished tournaments, with the winners.
+
+---
+
+## 5. Gallery: public, deleted after 1 year
+
+- `gallery_albums` and `gallery_photos` can be read by anyone.
+- The `albums` bucket is **public**. Photo URL:
+  `<SUPABASE_URL>/storage/v1/object/public/albums/<path>`.
+  - Download one photo or many, without a login.
+  - Signed URLs still work, but are not needed.
+- `gallery_albums.tournament_id` is optional and links an album to a tournament. Group
+  the gallery by finished tournament, and add a tournament picker to the album form.
+- Albums, with all their photos, are deleted automatically **1 year after `event_date`**.
+  Show this line in the album form: "Album akan dipadam secara automatik setahun selepas
+  tarikh acara."
+
+---
+
+## 6. Rankings removed
+
+Remove the Ranking screen and its menu entries. The backend views stay unused.
+
+---
+
+## 7. Retention job (operations)
+
+The Edge Function `retention` does the following when called with the header
+`x-cron-secret: <CRON_SECRET>`:
+
+- it deletes expired albums, both the files and the rows;
+- it clears `entry_players.id_no` 30 days after the tournament;
+- it returns `{ok, albums_deleted, files_deleted, ids_cleared}`.
+
+Without the secret, it returns 403.
+
+**Set it up live.** Each step needs the owner's approval. Never print the secret.
+
+1. Create a long random value and set it as the secret:
+   `supabase secrets set CRON_SECRET=<value>`.
+2. Deploy the function: `supabase functions deploy retention --no-verify-jwt`. The secret
+   protects the function.
+3. Store the same value in Vault, and schedule the job in the SQL editor:
+
+```sql
+select vault.create_secret('<value>', 'bbsa_cron_secret');
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select cron.schedule('bbsa-retention', '0 19 * * *', $$   -- 03:00 Malaysia time
+  select net.http_post(
+    url := 'https://<project-ref>.supabase.co/functions/v1/retention',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets
+                        where name = 'bbsa_cron_secret')),
+    body := '{}'::jsonb);
+$$);
+```
+
+---
+
+## 8. Breaking changes for v0.3 apps
+
+v0.4.0 must ship **together with** the backend. On v0.3.x these break:
+
+- fee payment by person accounts (`not_club`);
+- `record_payment` (the parameter name);
+- `payment_queue` (the column names);
+- member tournament registration (revoked);
+- `set_acting`;
+- the application form;
+- the ranking-dependent screens;
+- writes to `notification_reads`.
+
+The gallery, announcements and login keep working.

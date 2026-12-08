@@ -65,9 +65,8 @@ insert into public.members (id, user_id, member_no, full_name, short_name, phone
 -- Association positions (test accounts).
 update public.members set position = 'setiausaha' where member_no = 'BBSA-9050';
 update public.members set position = 'bendahari' where member_no = 'BBSA-9060';
-update public.members set position = 'penolong_bendahari' where member_no = 'BBSA-9061';
-update public.members set position = 'pemeriksa_kira_kira' where member_no = 'BBSA-9070';
-update public.members set position = 'ajk' where member_no = 'BBSA-9080';
+-- 9061, 9070 and 9080 hold no position: plain accounts with no permissions (v0.4).
+update public.members set role = 'member' where member_no in ('BBSA-9061', 'BBSA-9070', 'BBSA-9080');
 
 insert into public.members (member_no, full_name, phone, gender, expires_on)
 select 'BBSA-91' || lpad(n::text, 2, '0'), 'Pemain Ujian ' || n, '01000091' || lpad(n::text, 2, '0'), g, '2026-12-31'
@@ -83,6 +82,37 @@ values
   ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2025', '2025-12-31', '2025-01-01', '2025-01-01'),
   ('a0000000-0000-0000-0000-000000000001', 50, 'success', 'manual', 'TEST-2024', '2024-12-31', '2024-01-01', '2024-01-01');
 
+-- Clubs (v0.4). Logins: BBSA-K901 / 0100007001 (active), BBSA-K902 (terminated), password ujian1234.
+do $$
+declare
+  u record;
+begin
+  for u in select * from (values
+    ('c1000000-0000-0000-0000-000000000001'::uuid, 'kelab1.ujian@bbsa.test'),
+    ('c2000000-0000-0000-0000-000000000002'::uuid, 'kelab2.ujian@bbsa.test')
+  ) as t(id, email) loop
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
+      email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, recovery_token, email_change_token_new, email_change)
+    values ('00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
+      u.email, crypt('ujian1234', gen_salt('bf')), now(),
+      '{"provider":"email","providers":["email"]}', '{}', now(), now(), '', '', '', '');
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider,
+      last_sign_in_at, created_at, updated_at)
+    values (gen_random_uuid(), u.id, u.id::text,
+      jsonb_build_object('sub', u.id::text, 'email', u.email), 'email', now(), now(), now());
+  end loop;
+end $$;
+
+insert into public.clubs (id, user_id, club_no, name, contact1_name, contact1_phone,
+  contact2_name, contact2_phone, joined_on, expires_on, status, terminated_at, terminate_reason) values
+  ('d0000000-0000-0000-0000-000000000901', 'c1000000-0000-0000-0000-000000000001', 'BBSA-K901',
+   'Kelab Ujian Satu', 'Ketua Satu', '0100007001', 'Ahli Satu', '0100007011',
+   '2024-01-01', (date_trunc('year', current_date) + interval '1 year - 1 day')::date, 'active', null, null),
+  ('d0000000-0000-0000-0000-000000000902', 'c2000000-0000-0000-0000-000000000002', 'BBSA-K902',
+   'Kelab Ujian Dua', 'Ketua Dua', '0100007002', null, null,
+   '2024-01-01', '2025-12-31', 'terminated', now(), 'Yuran 2026 tidak dibayar');
+
 insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short,
   format, team_size, capacity, status, results_published, sort) values
   ('b0000000-0000-0000-0000-000000000001', 'Ujian Beregu', '2026-11-14', '2026-11-15',
@@ -91,6 +121,32 @@ insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_shor
    'Gelanggang Ujian', 'Ujian', 'individu', 1, 64, 'upcoming', false, 2),
   ('b0000000-0000-0000-0000-000000000004', 'Ujian Selesai', '2026-08-15', '2026-08-16',
    'Gelanggang Ujian', 'Ujian', 'individu', 1, 64, 'completed', true, 3);
+
+-- v0.4 categories and public entries. Fixture tournaments in 2027 (age rule
+-- counts by the tournament's year: 2027 - 45 = born 1982 or earlier).
+update public.tournaments set category = 'beregu'
+ where id in ('b0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000004');
+insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short, capacity,
+  status, results_published, sort, category) values
+  ('b0000000-0000-0000-0000-000000000005', 'Ujian Beregu 2027', '2027-03-06', '2027-03-07', 'Gelanggang Ujian', 'Ujian', 2, 'upcoming', false, 5, 'beregu'),
+  ('b0000000-0000-0000-0000-000000000006', 'Ujian Veteran 2027', '2027-04-03', '2027-04-03', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 6, 'veteran'),
+  ('b0000000-0000-0000-0000-000000000007', 'Ujian Veteran Mix 2027', '2027-05-01', '2027-05-01', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 7, 'veteran_mix'),
+  ('b0000000-0000-0000-0000-000000000008', 'Ujian Triple Mix 2027', '2027-06-05', '2027-06-05', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 8, 'triple_mix'),
+  ('b0000000-0000-0000-0000-000000000009', 'Ujian Wanita 2027', '2027-07-03', '2027-07-03', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 9, 'wanita');
+
+-- Retention fixtures: a tournament that ended 40 days ago and one 10 days ago.
+insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short, status,
+  results_published, sort, category) values
+  ('b0000000-0000-0000-0000-00000000000a', 'Ujian Lama', current_date - 41, current_date - 40, 'Gelanggang Ujian', 'Ujian', 'completed', false, 10, 'beregu'),
+  ('b0000000-0000-0000-0000-00000000000b', 'Ujian Baru Selesai', current_date - 11, current_date - 10, 'Gelanggang Ujian', 'Ujian', 'completed', false, 11, 'beregu');
+insert into public.tournament_entries (id, tournament_id, team_name, contact_phone) values
+  ('e0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000a', 'Pasukan Lama', '0123456789'),
+  ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 'Pasukan Baru', '0123456789');
+insert into public.entry_players (entry_id, tournament_id, ord, full_name, id_type, id_no, country, birth_year, gender) values
+  ('e0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000a', 1, 'Lama Satu', 'mykad', '800101135671', 'Malaysia', 1980, 'L'),
+  ('e0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000a', 2, 'Lama Dua', 'other', 'B7654321', 'Brunei', 1985, 'W'),
+  ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 1, 'Baru Satu', 'mykad', '810101135673', 'Malaysia', 1981, 'L'),
+  ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 2, 'Baru Dua', 'mykad', '820101135672', 'Malaysia', 1982, 'W');
 
 insert into public.tournament_results (tournament_id, position, entry_label) values
   ('b0000000-0000-0000-0000-000000000004', 1, 'Pemain Ujian 1'),

@@ -5,93 +5,67 @@
 BBSA Connect is the official app of the **Bintulu Boules Sport Association (BBSA)**. It is
 used to:
 
-1. **Run tournaments.** Members see upcoming tournaments, register, and see finished
-   tournaments and their results.
-2. **Manage members.** New people apply, the committee approves them, and members get a
-   digital card with a QR code.
-3. **Manage membership fees.** Members see their fee status and payment history. The
-   treasurer records and checks payments.
-4. **Show player rankings.** The best players are listed in separate tables for men and
-   women, built from confirmed tournament results.
-5. **Share news.** The app has announcements and notifications.
-6. **Share the gallery.** Photos from each tournament are kept here. **Only members can
-   view and download them.**
+1. **Run tournaments.** Anyone sees upcoming tournaments and registers a team without
+   logging in. The app has 7 categories. **Takwim** shows booked dates and the winners of
+   finished tournaments.
+2. **Manage member clubs.** Affiliated clubs in Bintulu apply in person. The officers
+   create one login per approved club. A club gets a digital card with a QR code.
+3. **Manage club fees.** The fee is RM60 a year per club. Clubs see their status and
+   payment history. Officers confirm payments, and terminate clubs that do not pay.
+4. **Share news.** The app has announcements and notifications.
+5. **Share the gallery.** Photos from each tournament are kept here. **Anyone** can view
+   and download them. Albums are deleted automatically after 1 year.
 
-Users are BBSA members in Bintulu, Sarawak. The UI is in Bahasa Melayu first, with
+Users are the public, BBSA's member clubs and its 4 officers, in Bintulu, Sarawak. The UI is in Bahasa Melayu first, with
 English as the second language.
 
-## Owner decisions (2026-12-07)
+## Customer decisions (2026-12-08): these replace the owner decisions of 2026-12-07
+
+BBSA (the customer) corrected the brief on 2026-12-08. Where the two clash, follow this
+section. Design: `docs/superpowers/specs/2026-12-08-customer-requirements-design.md`.
+App contract from v0.4: `bbsa_connect/supabase/CLUBS_API.md`.
 
 | Topic | Decision |
 |---|---|
-| Fee | RM50 a year. Membership runs to 31 December, which is the current renewal rule in the DB. |
-| Paying | Cash, or bank transfer with a receipt photo. The Bendahari confirms each payment. No online payment gateway. |
-| New members | The first fee is paid **after** approval. |
-| Gallery | Any approved member can view and download, even with expired fees. Non-members see nothing. |
-| Rankings | Men's and women's tables, showing the top 10 only. Points reset every year. No veteran or junior categories. |
-| Tournaments | Any format: singles, doubles, triples, or a team size the committee sets. Members only. No entry fees in the app. |
+| Members | BBSA's members are **affiliated clubs** (Kelab gabungan), in Bintulu only. A club is usually 2 people and has **one login**. |
+| Joining | A club applies **in person** at the BBSA office, on paper. The officers screen it face to face. If approved, an officer creates the club's login in the app. There is no in-app application form. |
+| Fee | **RM60 a year per club**, valid to 31 December. Paid by cash, bank transfer or DuitNow QR, with a receipt. An officer confirms each payment. No gateway. |
+| Termination | An officer can terminate a club that does not pay, with a reason, and can reinstate it. |
+| Public (no login) | Can see upcoming tournaments, **register a team**, see Takwim, and view and download the gallery one photo at a time or in bulk. |
+| Tournament categories | Beregu (2), Triple (3), Triple mix (3: 2 men + 1 woman, or 2 women + 1 man), Veteran (2, both 45+), Triple veteran (3, all 45+), Veteran mix (3: exactly one 45+, the other two under 45), Wanita (2 women). |
+| Age 45+ | A player counts as 45+ if they turn 45 **in the tournament's year**. |
+| Player ID | Players register with a MyKad, which gives the age and gender, or with a passport or other ID: international tournaments have players from Brunei, Thailand and Indonesia. Officers check non-MyKad IDs at the venue. ID numbers are **deleted 30 days after the tournament**. The public sees names only. There is no CAPTCHA. |
+| Takwim | Finished tournaments with their winners, plus the booked dates of upcoming tournaments. |
+| Gallery | Public. Albums are deleted automatically **1 year after the event**, to save storage. |
+| Rankings | **Removed.** |
+| Officers | Only **Pengerusi, Timbalan Pengerusi, Setiausaha and Bendahari** log in to manage the app. Each has **full access**. They can create accounts for incoming officers and hand positions over. Penolong, AJK and Pemeriksa positions are removed. |
 | Meeting minutes and letters | Kept outside the app. |
-| Positions | One position per person. No fixed term in the app. |
-| `official` role | Keep it, for referees and QR checks at events. |
-| Platform | Android only for now. Each release goes to GitHub Releases as `BBSA.apk`. |
+| Platform | Android only. Each release goes to GitHub Releases as `BBSA.apk`. |
+| Interface | Keep the v0.3.2 look (v0.3.4). Buttons, text and fields must be aligned. |
 
-## Positions in the association (from BBSA)
+## Positions (v0.4)
 
-| Position | Duty (as given by BBSA) |
+| Position | Access |
 |---|---|
-| Pengerusi | Leads the association, chairs meetings, oversees administration. |
-| Timbalan Pengerusi | Assists the chairman and acts as chairman when needed. |
-| Setiausaha | Correspondence, member records, meeting minutes, official documents. |
-| Penolong Setiausaha | Assists the secretary and takes over when needed. |
-| Bendahari | Finances: receives and records payments, prepares financial statements and reports. |
-| Penolong Bendahari | Assists the treasurer with finances and payment records. |
-| AJK (Exco) | Helps run programmes, tournaments, activities and association decisions. |
-| Pemeriksa Kira-kira | Checks and audits the financial records under the constitution. |
+| Pengerusi | Full access |
+| Timbalan Pengerusi | Full access |
+| Setiausaha | Full access |
+| Bendahari | Full access |
 
-The owner's own summary:
+- Each position has one holder.
+- The system `admin` account also has full access.
+- The `official` role keeps only the QR check.
+- Built in migration `20261209000000`.
 
-- **Pengerusi:** can do anything.
-- **Timbalan:** like the Pengerusi, but with some limits. These are to be decided.
-- **Bendahari:** fees and transactions.
-- **Setiausaha:** upcoming tournaments, and uploading tournament photos.
-- **AJK:** working committee.
+## Current system: as built, December 2026 (v0.4 backend)
 
-## Permissions (approved by the owner 2026-12-07)
-
-Built in migration `20261208000000`. The app contract is `bbsa_connect/supabase/ROLES_FEES_API.md`. Your account (`role = admin`) is the system administrator, separate from the positions. Bank transfers are approved by the Bendahari or someone senior (Timbalan, Pengerusi).
-
-Legend: **Y** = can, **R** = read only, **–** = no, **A** = only while acting for the
-holder.
-
-| Capability | Pengerusi | Timbalan | Setiausaha | Pen. Setiausaha | Bendahari | Pen. Bendahari | AJK | Pemeriksa |
-|---|---|---|---|---|---|---|---|---|
-| Approve / reject applications | Y | Y | Y | Y | – | – | – | – |
-| Edit member details | Y | Y | Y | Y | R | R | – | R |
-| Assign positions and roles | Y | – | – | – | – | – | – | – |
-| Fee amounts and categories | Y | A | – | – | Y | – | – | R |
-| Record a payment | Y | Y | – | – | Y | Y | – | R |
-| Void or refund a payment | Y | – | – | – | Y | – | – | R |
-| Financial reports and export | Y | Y | – | – | Y | Y | – | Y |
-| Create and edit tournaments | Y | Y | Y | Y | – | – | Y | – |
-| Enter results (draft) | Y | Y | Y | Y | – | – | Y | – |
-| Publish results (moves rankings) | Y | Y | Y | – | – | – | – | – |
-| Ranking adjustments | Y | – | – | – | – | – | – | – |
-| Announcements and notifications | Y | Y | Y | Y | – | – | – | – |
-| Gallery upload | Y | Y | Y | Y | – | – | Y | – |
-| Gallery delete | Y | Y | Y | – | – | – | – | – |
-| AJK page and contacts | Y | Y | Y | Y | – | – | – | – |
-| Audit log | Y | R | – | – | R | – | – | R |
-| Scan member QR card | Y | Y | Y | Y | Y | Y | Y | – |
-
-## Current system: as built, December 2026
-
-- **Roles.** The database has `member`, `official`, `committee` and `admin`. Almost every
-  rule checks `is_committee()`, which allows committee and admin. Positions above are
-  not modelled yet.
-- **Gallery.** Albums and photos can be read by everyone, logged out included, and the
-  `gallery` storage bucket is public. This does not meet the "members only" requirement.
-- **Applications.** These follow `bbsa_connect/supabase/REGISTRATION_API.md`.
-- From v0.3, positions, permissions, manual fee payments, the members-only gallery, yearly top-10 rankings and the change log follow `bbsa_connect/supabase/ROLES_FEES_API.md`.
+- **Clubs:** the `clubs` table, one login per club, RM60 fees in `payments.club_id`.
+- **Public tournament entries:** `tournament_entries` and `entry_players`, registered
+  with `register_entry` and listed with `public_entries`; plus `takwim`.
+- **Gallery:** public. The `retention` function deletes albums after 1 year and player
+  IDs after 30 days.
+- **Older contracts:** `REGISTRATION_API.md` (closed) and `ROLES_FEES_API.md` (v0.3)
+  are history. `CLUBS_API.md` is the current contract.
 
 ## Who does what
 

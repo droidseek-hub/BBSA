@@ -4,10 +4,12 @@
 //          role, position?, expires_on, password }
 //   POST { action: "approve_application", application_id, category?, expires_on? }
 //   POST { action: "reject_application", application_id, note? }
+//   POST { action: "create_club", name, contact1_name, contact1_phone,
+//          contact2_name?, contact2_phone?, email, password }   (v0.4)
 //
 // Permissions (see AGENTS.md): "create" needs members.create, plus
 // positions.assign for any role other than member or any position (admin
-// only by admins). A position other than ajk that is already held returns
+// only by admins). A position that is already held returns
 // 409 position_taken with the holder; move it on the Jawatan screen instead;
 // approving or rejecting an application needs applications.review. The
 // sign-in account and the member row are created together; the member
@@ -15,13 +17,11 @@
 // Approving an application creates the account without a password and emails
 // the applicant a link to set one. Contract: supabase/REGISTRATION_API.md.
 import { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { admin, anon, asUser, cors, json } from "../_shared/common.ts";
+import { admin, anon, asUser, cors, json, phoneDigits } from "../_shared/common.ts";
 
 const ROLES = ["member", "official", "committee", "admin"];
-const POSITIONS = [
-  "pengerusi", "timbalan_pengerusi", "setiausaha", "penolong_setiausaha",
-  "bendahari", "penolong_bendahari", "pemeriksa_kira_kira", "ajk",
-];
+// v0.4: the four officer positions, each with full access.
+const POSITIONS = ["pengerusi", "timbalan_pengerusi", "setiausaha", "bendahari"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -45,7 +45,7 @@ type Created =
 async function createAccount(db: SupabaseClient, a: NewAccount): Promise<Created> {
   const { data: dup } = await db.from("members").select("id").eq("phone", a.phone).maybeSingle();
   if (dup) return { ok: false, code: "phone_taken", status: 409 };
-  if (a.position && a.position !== "ajk") {
+  if (a.position) {
     const { data: held } = await db.from("members").select("member_no").eq("position", a.position).maybeSingle();
     if (held) return { ok: false, code: "position_taken", status: 409, holder: held.member_no };
   }
@@ -94,6 +94,7 @@ const NEEDS: Record<string, string> = {
   create: "members.create",
   approve_application: "applications.review",
   reject_application: "applications.review",
+  create_club: "members.create",
 };
 
 Deno.serve(async (req) => {
@@ -108,6 +109,10 @@ Deno.serve(async (req) => {
   const { data: perms } = await caller.rpc("my_perms");
   const me: Me | null = row ? { ...row, perms: (perms as string[] | null) ?? [] } : null;
 
+  // v0.4: applications are walk-in only; clubs are created with create_club.
+  if (body.action === "approve_application" || body.action === "reject_application") {
+    return json({ ok: false, code: "applications_closed" }, 410);
+  }
   const needed = NEEDS[body.action as string];
   if (!needed) return json({ ok: false, code: "unknown_action" }, 400);
   if (!me || !me.perms.includes(needed)) return json({ ok: false, code: "not_authorized" }, 403);
@@ -117,6 +122,8 @@ Deno.serve(async (req) => {
       return create(db, me, body);
     case "approve_application":
       return approve(db, me, body);
+    case "create_club":
+      return createClub(db, body);
     default:
       return reject(db, me, body);
   }
@@ -208,6 +215,50 @@ async function reject(db: SupabaseClient, me: Me, body: Body) {
     .select("id, status, review_note").maybeSingle();
   if (!app) return notPending(db, appId);
   return json({ ok: true, application_id: app.id, status: app.status, review_note: app.review_note });
+}
+
+/**
+ * Creates a club and its single login together (or neither). Clubs join in
+ * person at the BBSA office; an officer creates the account after approval.
+ * The first contact's phone and the club number are the sign-in ids.
+ */
+async function createClub(db: SupabaseClient, body: Body) {
+  const name = String(body.name ?? "").trim();
+  const c1Name = String(body.contact1_name ?? "").trim();
+  const c1Phone = phoneDigits(body.contact1_phone);
+  const c2Name = String(body.contact2_name ?? "").trim() || null;
+  const c2Phone = phoneDigits(body.contact2_phone) || null;
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const password = String(body.password ?? "");
+  if (!name || !c1Name || c1Phone.length < 9 || (c2Phone && c2Phone.length < 9) ||
+      !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return json({ ok: false, code: "invalid_input" }, 400);
+  }
+  if (password.length < 8) return json({ ok: false, code: "weak_password" }, 400);
+
+  const { data: c } = await db.from("clubs").select("id").eq("contact1_phone", c1Phone).maybeSingle();
+  const { data: m } = await db.from("members").select("id").eq("phone", c1Phone).maybeSingle();
+  if (c || m) return json({ ok: false, code: "phone_taken" }, 409);
+
+  const { data: created, error: authErr } = await db.auth.admin.createUser({
+    email, email_confirm: true, password,
+  });
+  if (authErr || !created.user) {
+    const taken = /already|registered|exists/i.test(authErr?.message ?? "");
+    return json({ ok: false, code: taken ? "email_taken" : "create_failed" }, taken ? 409 : 500);
+  }
+  const { data: no } = await db.rpc("next_club_no");
+  const { data: club, error } = await db.from("clubs").insert({
+    user_id: created.user.id, club_no: no, name,
+    contact1_name: c1Name, contact1_phone: c1Phone,
+    contact2_name: c2Name, contact2_phone: c2Phone,
+  }).select("club_no, name").single();
+  if (error || !club) {
+    await db.auth.admin.deleteUser(created.user.id); // keep account and club in step
+    const dup = error?.code === "23505";
+    return json({ ok: false, code: dup ? "phone_taken" : "create_failed" }, dup ? 409 : 500);
+  }
+  return json({ ok: true, club_no: club.club_no, name: club.name });
 }
 
 /** Explains why an application could not be claimed for review. */
