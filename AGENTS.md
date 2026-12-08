@@ -64,6 +64,9 @@ App contract from v0.4: `bbsa_connect/supabase/CLUBS_API.md`.
   with `register_entry` and listed with `public_entries`; plus `takwim`.
 - **Gallery:** public. The `retention` function deletes albums after 1 year and player
   IDs after 30 days.
+- **Club-hosted tournaments (v0.5):** clubs request tournaments (`submit_tournament`),
+  officers approve them (`approve_tournament`), and the public sees only approved ones.
+  Clubs have logos (`clubs.logo_url`, `public_clubs()`). See `CLUBS_API.md` §9.
 - **Older contracts:** `REGISTRATION_API.md` (closed) and `ROLES_FEES_API.md` (v0.3)
   are history. `CLUBS_API.md` is the current contract.
 
