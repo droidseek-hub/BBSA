@@ -457,25 +457,31 @@ them; its tournaments stay public, and officers run them.
     - Albums are deleted 1 year after the event, so the button then disappears.
 - Cancelled tournaments are listed. It lists cancelled tournaments. Show them with the
   Dibatalkan chip.
-- **`public_clubs()`**, for anyone: `club_id, club_no, name, logo_url` of every club
+- **`public_clubs()`**, for anyone: `club_id, club_no, name, logo_path` of every club
   that is not terminated, by name.
   - REST cards map `host_club_id` through it to show "Anjuran: <name>" and the logo.
   - A null `host_club_id` means "Anjuran: BBSA".
 
 ### 9.5 Club logos
 
-- `clubs.logo_url`: the public URL of the logo in bucket `gallery`, at
-  `club-logos/<club id>/<name>`.
-- **A club manages its own logo:**
-  - Upload it into its own folder.
-  - Then call `set_my_club_logo(p_url)`. Pass null to remove the logo.
-  - It returns `{ok, logo_url, old_image_path}`. Delete `old_image_path` through Storage.
+- **`clubs.logo_path`:** the logo's **path** in the public bucket `gallery`, never a URL.
+  - It must match `club-logos/<club id>/<name>.png|jpg|jpeg|webp`, where the name uses
+    letters, digits, `_` and `-` only.
+  - Build the URL with `_sb.storage.from('gallery').getPublicUrl(path)`.
+- **A club manages its own logo**, unless it is terminated:
+  - Upload into `club-logos/<its club id>/`. The club id is `id` from REST `clubs` for
+    its own row. Only png, jpg, jpeg and webp are accepted.
+  - Then call `set_my_club_logo(p_path)`. Pass null to remove the logo.
+  - It returns `{ok, logo_path, old_path}`. Delete `old_path` through Storage.
   - Codes:
     - `not_club` (Hanya akaun kelab boleh menukar logo.);
+    - `club_not_active` (Kelab anda telah ditamatkan.);
     - `bad_image` (Logo tidak sah. Sila muat naik semula.).
-- **Officers** with `members.edit` can also change any club's logo, and PATCH
-  `clubs.logo_url`.
-- `my_club()` returns `logo_url` for the club card.
+- **Officers** with `members.edit` can also change any club's logo, by PATCHing
+  `clubs.logo_path` with the same path rule. Anything else fails with `23514`.
+- **`my_club()` and `public_clubs()`** return `logo_path`.
+- **The `gallery` bucket** now accepts images only (jpeg, png, webp, heic), at most 15 MB
+  each.
 
 ### 9.6 Notifications
 

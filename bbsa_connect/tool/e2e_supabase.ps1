@@ -644,7 +644,7 @@ $r = Invoke-Api GET "/rest/v1/tournaments?select=host_club_id&id=eq.$tH" $null $
 Test-Check 'officer creates tournament for a club, public sees it' ($tH -and $r.data[0].host_club_id -eq $k1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null
 Test-Check 'takwim shows host name' (@($r.data | Where-Object { $_.tournament_id -eq $tH -and $_.host_name -eq 'Kelab Ujian Satu' }).Count -eq 1 -and @($r.data | Where-Object { $_.tournament_id -eq $tB -and $_.host_name -eq 'BBSA' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
-Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Gambar Ujian Selesai'; event_date = '2026-08-15'; tournament_id = $t4 } $bnd | Out-Null
+Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Gambar Ujian Selesai'; event_date = '2026-08-20'; tournament_id = $t4 } $bnd | Out-Null
 $alb = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Gambar%20Ujian%20Selesai' $null $null).data)[0].id
 $r = Invoke-Api POST '/rest/v1/rpc/takwim' @{} $null
 $done = @($r.data | Where-Object { $_.tournament_id -eq $t4 }); $up = @($r.data | Where-Object { $_.tournament_id -eq $tB })
@@ -709,30 +709,39 @@ Invoke-Api DELETE "/rest/v1/tournaments?id=eq.$t3a" $null $bnd | Out-Null
 Test-Check 'officer deletes club tournament, host notified' ((Get-Notes $club3 'Kejohanan dipadam').Count -ge 1) ''
 
 # --- Club logos and public club names (v0.5) -----------------------------
-$k1 = 'd0000000-0000-0000-0000-000000000901'; $k3 = 'd0000000-0000-0000-0000-000000000903'
-$logo = "$pub/club-logos/$k1/logo.png"
-$code = Send-File $bnd 'gallery' "club-logos/$k1/logo.png"
-$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ logo_url = $logo } $bnd
-$l = @((Invoke-Api GET '/rest/v1/clubs?select=logo_url&club_no=eq.BBSA-K901' $null $bnd).data)[0].logo_url
-Test-Check 'officer sets club logo' ($code -lt 300 -and $r.code -lt 300 -and $l -eq $logo) "$code $($r.code) $l"
+$k2 = 'd0000000-0000-0000-0000-000000000902'
+$lp1 = "club-logos/$k1/logo.png"; $lp3 = "club-logos/$k3/logo.png"
+$code = Send-File $bnd 'gallery' $lp1
+$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ logo_path = $lp1 } $bnd
+$l = @((Invoke-Api GET '/rest/v1/clubs?select=logo_path&club_no=eq.BBSA-K901' $null $bnd).data)[0].logo_path
+Test-Check 'officer sets club logo' ($code -lt 300 -and $r.code -lt 300 -and $l -eq $lp1) "$code $($r.code) $l"
+$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K902' @{ logo_path = "club-logos/$k1/logo.png" } $bnd
+Test-Check 'logo path must be in the club own folder' ($r.code -ge 400) $r.code
 $code = Send-File $club3 'gallery' "club-logos/$k1/lain.png"
 Test-Check 'club cannot upload another club logo' ($code -ge 400) $code
-$code = Send-File $club3 'gallery' "club-logos/$k3/logo.png"
-$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = "$pub/club-logos/$k3/logo.png" } $club3
-$l3 = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club3).data.logo_url
-Test-Check 'club sets its own logo' ($code -lt 300 -and $r.data.ok -eq $true -and $l3 -eq "$pub/club-logos/$k3/logo.png") "$code $($r.data | ConvertTo-Json -Compress) $l3"
-$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = "$pub/club-logos/$k1/logo.png" } $club3
-Test-Check 'club cannot use another club logo url' ($r.data.code -eq 'bad_image') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = $null } $club3
-$l3 = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club3).data.logo_url
-Test-Check 'club removes its logo' ($r.data.ok -eq $true -and $null -eq $l3 -and $r.data.old_image_path -eq "club-logos/$k3/logo.png") ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_url = $null } $bnd
+$code = Send-File $club3 'gallery' "club-logos/$k3/x.html" 'text/html'
+Test-Check 'club cannot upload a non-image file' ($code -ge 400) $code
+$code = Send-File $club2 'gallery' "club-logos/$k2/logo.png"
+Test-Check 'terminated club cannot upload a logo' ($code -ge 400) $code
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_path = "club-logos/$k2/logo.png" } $club2
+Test-Check 'terminated club cannot set a logo' ($r.data.code -eq 'club_not_active') ($r.data | ConvertTo-Json -Compress)
+$code = Send-File $club3 'gallery' $lp3
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_path = $lp3 } $club3
+$l3 = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club3).data.logo_path
+Test-Check 'club sets its own logo' ($code -lt 300 -and $r.data.ok -eq $true -and $l3 -eq $lp3) "$code $($r.data | ConvertTo-Json -Compress) $l3"
+$bad = @("club-logos/$k1/logo.png", "club-logos/$k3/../x.png", "$pub/club-logos/$k3/logo.png", "club-posters/$k3/a.png", "club-logos/$k3/a.png?x=1")
+$codes = @($bad | ForEach-Object { (Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_path = $_ } $club3).data.code })
+Test-Check 'club cannot use another or disguised logo path' (@($codes | Where-Object { $_ -ne 'bad_image' }).Count -eq 0) ($codes -join ',')
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_path = $null } $club3
+$l3 = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club3).data.logo_path
+Test-Check 'club removes its logo' ($r.data.ok -eq $true -and $null -eq $l3 -and $r.data.old_path -eq $lp3) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/set_my_club_logo' @{ p_path = $null } $bnd
 Test-Check 'officer is not a club for set_my_club_logo' ($r.data.code -eq 'not_club') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club
-Test-Check 'my_club returns logo' ($r.data.logo_url -eq $logo) ($r.data | ConvertTo-Json -Compress)
+Test-Check 'my_club returns logo' ($r.data.logo_path -eq $lp1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/public_clubs' @{} $null
 $k = @($r.data | Where-Object { $_.club_no -eq 'BBSA-K901' })
-Test-Check 'public_clubs lists active clubs without contacts' ($r.code -eq 200 -and $k.Count -eq 1 -and $k[0].logo_url -eq $logo -and $k[0].name -eq 'Kelab Ujian Satu' -and @($r.data | Where-Object { $_.club_no -eq 'BBSA-K902' }).Count -eq 0 -and -not ($k[0].PSObject.Properties.Name -contains 'contact1_phone')) ($r.data | ConvertTo-Json -Compress)
+Test-Check 'public_clubs lists active clubs without contacts' ($r.code -eq 200 -and $k.Count -eq 1 -and $k[0].logo_path -eq $lp1 -and $k[0].name -eq 'Kelab Ujian Satu' -and @($r.data | Where-Object { $_.club_no -eq 'BBSA-K902' }).Count -eq 0 -and -not ($k[0].PSObject.Properties.Name -contains 'contact1_phone')) ($r.data | ConvertTo-Json -Compress)
 
 # --- Announcements: officers only, optional expiry (v0.5) -----------------
 $d = { param($n) (Get-Date).AddDays($n).ToString('yyyy-MM-dd') }
