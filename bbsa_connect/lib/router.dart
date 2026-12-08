@@ -5,8 +5,10 @@ import 'core/l10n.dart';
 import 'screens/admin.dart';
 import 'screens/administration.dart';
 import 'screens/auth.dart';
+import 'screens/contact_editor.dart';
 import 'screens/events.dart';
 import 'screens/home.dart';
+import 'screens/hosted_tournaments.dart';
 import 'screens/info.dart';
 import 'screens/member.dart';
 import 'screens/public_registration.dart';
@@ -39,6 +41,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
           !session.isClub) {
         return '/home';
       }
+      if ((loc == '/kejohanan-anjuran' || loc.startsWith('/kejohanan-anjuran/')) && !session.isClub) return '/home';
       if (loc == '/notifikasi' && !session.hasNotifications) return '/home';
       final permissions = switch (loc) {
         '/imbas' => ['card.scan'],
@@ -48,6 +51,8 @@ GoRouter buildRouter(Session session, AppSettings settings) {
         '/admin/jawatan' => ['positions.assign'],
         '/admin/kewangan' => ['payments.view'],
         '/admin/log' => ['audit.read'],
+        '/admin/hubungi' => ['association.manage'],
+        _ when loc.startsWith('/admin/pengumuman/') => ['announcements.manage'],
         '/admin/kejohanan' => [
           'tournaments.manage',
           'results.enter',
@@ -57,7 +62,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
           'gallery.upload',
           'gallery.delete',
         ],
-        _ when loc.endsWith('/keputusan') => [
+        _ when loc.startsWith('/admin/') && loc.endsWith('/keputusan') => [
           'results.enter',
           'results.publish',
         ],
@@ -107,6 +112,15 @@ GoRouter buildRouter(Session session, AppSettings settings) {
         builder: (_, _) => const CreateClubScreen(),
       ),
       GoRoute(path: '/kad', builder: (_, _) => const CardScreen()),
+      GoRoute(path: '/kejohanan-anjuran', builder: (_, _) => const HostedTournamentsScreen()),
+      GoRoute(
+        path: '/kejohanan-anjuran/:id',
+        builder: (_, s) => HostedTournamentScreen(id: s.pathParameters['id']!),
+        routes: [
+          GoRoute(path: 'penyertaan', builder: (_, s) => TournamentEntriesScreen(id: s.pathParameters['id']!)),
+          GoRoute(path: 'keputusan', builder: (_, s) => ResultsEditorScreen(id: s.pathParameters['id']!, host: true)),
+        ],
+      ),
       GoRoute(path: '/events', builder: (_, _) => const EventsScreen()),
       GoRoute(
         path: '/events/:id',
@@ -149,6 +163,11 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       GoRoute(path: '/imbas', builder: (_, _) => const ScanScreen()),
       // Staff routes follow the permissions returned by my_access.
       GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
+      GoRoute(path: '/admin/pengumuman/baru', builder: (_, _) => const AnnouncementEditorScreen()),
+      GoRoute(
+        path: '/admin/pengumuman/:id',
+        builder: (_, s) => AnnouncementEditorScreen(id: s.pathParameters['id']!),
+      ),
       GoRoute(
         path: '/admin/kejohanan',
         builder: (_, _) => const AdminTournamentsScreen(),
@@ -189,6 +208,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
         builder: (_, _) => const TreasuryScreen(),
       ),
       GoRoute(path: '/admin/log', builder: (_, _) => const AuditScreen()),
+      GoRoute(path: '/admin/hubungi', builder: (_, _) => const ContactEditorScreen()),
       GoRoute(
         path: '/admin/ahli/baru',
         builder: (_, _) => const NewMemberScreen(),

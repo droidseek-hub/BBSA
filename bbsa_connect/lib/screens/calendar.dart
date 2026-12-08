@@ -7,6 +7,7 @@ import '../core/l10n.dart';
 import '../data/clubs_api.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/tournament_info.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -45,22 +46,43 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   setState(() => _year = year == 0 ? null : year),
               items: [
                 DropdownMenuItem(value: 0, child: Text(context.t('dates_all'))),
-                for (var year = now + 5; year >= 2000; year--)
+                for (var year = now; year < now + 5; year++)
                   DropdownMenuItem(value: year, child: Text('$year')),
               ],
             ),
             Expanded(
-              child: AsyncView<List<CalendarTournament>>(
+              child: AsyncView<(List<CalendarTournament>, Map<String, String?>)>(
                 key: ValueKey(_year),
-                load: () => repo.takwim(_year),
-                builder: (context, rows, _) {
+                refreshable: true,
+                load: () async {
+                  final rows = await repo.takwim(_year);
+                  final clubs = rows.any((row) => row.hostName != 'BBSA')
+                      ? await repo.publicClubs()
+                      : const <PublicClub>[];
+                  final logos = <String, String?>{};
+                  for (final club in clubs) {
+                    // Takwim supplies a name only. Use initials for ambiguous names.
+                    logos.update(
+                      club.name,
+                      (_) => null,
+                      ifAbsent: () => club.logoPath,
+                    );
+                  }
+                  return (rows, logos);
+                },
+                builder: (context, data, _) {
+                  final (rows, logos) = data;
                   final filtered = rows
                       .where((row) => row.completed == _completed)
                       .toList();
                   if (filtered.isEmpty) {
-                    return MessageView(
-                      icon: Icons.inbox_outlined,
-                      text: context.t('empty'),
+                    return ListView(
+                      children: [
+                        MessageView(
+                          icon: Icons.inbox_outlined,
+                          text: context.t('empty'),
+                        ),
+                      ],
                     );
                   }
                   return ListView(
@@ -70,15 +92,32 @@ class _CalendarScreenState extends State<CalendarScreen> {
                           child: ListTile(
                             title: Text(row.title),
                             onTap: () => context.push('/events/${row.id}'),
-                            subtitle: Text(
-                              [
-                                fmtRange(context.lang, row.start, row.end),
-                                row.venue,
-                                if (row.category case final category?)
-                                  context.t('category_$category'),
-                                for (final winner in row.winners)
-                                  "${context.t('calendar_place', {'n': winner.position})} · ${winner.label}",
-                              ].join('\n'),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  [
+                                    fmtRange(context.lang, row.start, row.end),
+                                    row.venue,
+                                    if (row.category case final category?)
+                                      context.t('category_$category'),
+                                    for (final winner in row.winners)
+                                      "${context.t('calendar_place', {'n': winner.position})} · ${winner.label}",
+                                  ].join('\n'),
+                                ),
+                                HostLabel(
+                                  name: row.hostName,
+                                  logoPath: logos[row.hostName],
+                                  bbsa: row.hostName == 'BBSA',
+                                ),
+                                if (row.cancelled)
+                                  CancelledStatus(reason: row.note),
+                                if (row.completed && row.albumId != null)
+                                  TournamentPhotosButton(
+                                    albumId: row.albumId!,
+                                    title: row.title,
+                                  ),
+                              ],
                             ),
                           ),
                         ),

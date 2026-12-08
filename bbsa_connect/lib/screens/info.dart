@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/contact_channels.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
@@ -28,7 +29,9 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final repo = context.read<Session>().repo;
+    final session = context.watch<Session>();
+    final repo = session.repo;
+    final manage = session.allows('announcements.manage');
     return Scaffold(
       backgroundColor: const Color(0xFF090909),
       body: Column(
@@ -51,7 +54,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(child: Text(context.t('pengumuman_title'), style: roboto(size: 28, weight: FontWeight.w700))),
-                TextButton(
+                if (!manage) TextButton(
                   onPressed: () => setState(() => _all = !_all),
                   style: TextButton.styleFrom(foregroundColor: const Color(0xFFCFCFCF)),
                   child: Text(context.t('see_all'), style: roboto(size: 14.5, color: const Color(0xFFCFCFCF))),
@@ -59,17 +62,22 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
               ],
             ),
           ),
+          if (manage) Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: RedButton(label: context.t('announcement_add'), onPressed: () => context.push('/admin/pengumuman/baru')),
+          ),
           Expanded(
             child: AsyncView<List<Announcement>>(
               load: repo.announcements,
+              refreshable: true,
               isEmpty: (l) => l.isEmpty,
               builder: (context, list, _) {
-                final shown = _all ? list : list.take(2).toList();
+                final shown = manage || _all ? list : list.take(2).toList();
                 return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(19, 0, 16, 24),
                   itemCount: shown.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, i) => AnnouncementTile(a: shown[i]),
+                  itemBuilder: (context, i) => AnnouncementTile(a: shown[i], markExpired: manage),
                 );
               },
             ),
@@ -81,8 +89,9 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 }
 
 class AnnouncementTile extends StatelessWidget {
-  const AnnouncementTile({super.key, required this.a});
+  const AnnouncementTile({super.key, required this.a, this.markExpired = false});
   final Announcement a;
+  final bool markExpired;
 
   @override
   Widget build(BuildContext context) {
@@ -113,8 +122,12 @@ class AnnouncementTile extends StatelessWidget {
                     Row(children: [
                       const Icon(Icons.calendar_month_outlined, size: 15, color: C.red),
                       const SizedBox(width: 8),
-                      Text(fmtDateShort(context.lang, a.date), style: roboto(size: 14.5, color: const Color(0xFFD6D6D6))),
+                      Flexible(child: Text(fmtDateShort(context.lang, a.date), style: roboto(size: 14.5, color: const Color(0xFFD6D6D6)))),
                     ]),
+                    if (markExpired && a.expired) Chip(
+                      backgroundColor: C.surface2,
+                      label: Text(context.t('announcement_expired')),
+                    ),
                   ],
                 ),
               ),
@@ -159,6 +172,12 @@ class AnnouncementDetailScreen extends StatelessWidget {
             Text(a.title, style: roboto(size: 22, weight: FontWeight.w700, height: 1.3)),
             const SizedBox(height: 14),
             Text(a.body, style: roboto(size: 16, height: 1.55, color: const Color(0xFFE0E0E0))),
+            if (context.watch<Session>().allows('announcements.manage'))
+              OutlinedButton.icon(
+                onPressed: () => context.push('/admin/pengumuman/$id'),
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(context.t('announcement_edit')),
+              ),
           ],
         ),
       ),
@@ -182,6 +201,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return InnerScaffold(
       title: context.t('notif_title'),
       body: AsyncView<List<AppNotification>>(
+        refreshable: true,
         key: ValueKey(_v),
         load: repo.notifications,
         isEmpty: (l) => l.isEmpty,
@@ -246,6 +266,7 @@ class GalleryScreen extends StatelessWidget {
     return InnerScaffold(
       title: context.t('galeri_title'),
       body: AsyncView<List<Album>>(
+        refreshable: true,
         load: repo.albums,
         isEmpty: (l) => l.isEmpty,
         builder: (context, list, _) {
@@ -310,6 +331,7 @@ class AlbumScreen extends StatelessWidget {
     final repo = context.read<Session>().repo;
     final albumTitle = title.isEmpty ? context.t('galeri_title') : title;
     return AsyncView<List<Photo>>(
+      refreshable: true,
       key: ValueKey(id),
       load: () => repo.photos(id),
       builder: (context, photos, reload) => _AlbumGrid(
@@ -318,7 +340,10 @@ class AlbumScreen extends StatelessWidget {
       ),
       isEmpty: (photos) => photos.isEmpty,
       // Keep the album's back button available while loading or retrying.
-      placeholderFrame: (body) => InnerScaffold(title: albumTitle, body: body),
+      placeholderFrame: (body) => InnerScaffold(
+        title: albumTitle,
+        body: ListView(children: [body]),
+      ),
     );
   }
 }
@@ -333,12 +358,20 @@ class _AlbumGrid extends StatefulWidget {
 }
 
 class _AlbumGridState extends State<_AlbumGrid> {
-  final _selected = <int>{};
+  final _selected = <String>{};
   bool _saving = false;
 
-  void _toggle(int index) => setState(() {
-    if (!_selected.add(index)) _selected.remove(index);
+  void _toggle(String path) => setState(() {
+    if (!_selected.add(path)) _selected.remove(path);
   });
+
+  @override
+  void didUpdateWidget(covariant _AlbumGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.photos != widget.photos) {
+      _selected.retainAll(widget.photos.map((photo) => photo.path));
+    }
+  }
 
   Future<void> _download(List<Photo> photos) async {
     if (_saving) return;
@@ -404,7 +437,7 @@ class _AlbumGridState extends State<_AlbumGrid> {
                   IconButton(
                     tooltip: context.t('gallery_select_all'),
                     onPressed: () => setState(
-                      () => _selected.addAll(Iterable<int>.generate(photos.length)),
+                      () => _selected.addAll(photos.map((photo) => photo.path)),
                     ),
                     icon: const Icon(Icons.select_all),
                   ),
@@ -413,7 +446,8 @@ class _AlbumGridState extends State<_AlbumGrid> {
                     onPressed: _saving
                         ? null
                         : () => _download([
-                            for (final index in _selected) photos[index],
+                            for (final photo in photos)
+                              if (_selected.contains(photo.path)) photo,
                           ]),
                     icon: const Icon(Icons.download),
                   ),
@@ -439,7 +473,8 @@ class _AlbumGridState extends State<_AlbumGrid> {
             crossAxisSpacing: 6,
           ),
           itemBuilder: (context, index) {
-            final selected = _selected.contains(index);
+            final path = photos[index].path;
+            final selected = _selected.contains(path);
             return Semantics(
               selected: selecting ? selected : null,
               child: Material(
@@ -447,10 +482,10 @@ class _AlbumGridState extends State<_AlbumGrid> {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: ValueKey('album-photo-$index'),
-                  onLongPress: () => _toggle(index),
+                  onLongPress: () => _toggle(path),
                   onTap: () {
                     if (selecting) {
-                      _toggle(index);
+                      _toggle(path);
                       return;
                     }
                     Navigator.of(context).push<void>(
@@ -666,6 +701,7 @@ class CommitteeScreen extends StatelessWidget {
     return InnerScaffold(
       title: context.t('ajk_title'),
       body: AsyncView<List<CommitteeMember>>(
+        refreshable: true,
         load: repo.committee,
         isEmpty: (l) => l.isEmpty,
         builder: (context, list, _) => ListView.separated(
@@ -711,6 +747,8 @@ class ContactScreen extends StatelessWidget {
     return InnerScaffold(
       title: context.t('hubungi_title'),
       body: AsyncView<List<ContactChannel>>(
+        key: ValueKey(context.select((Session s) => s.contactsVersion)),
+        refreshable: true,
         load: repo.contacts,
         isEmpty: (l) => l.isEmpty,
         builder: (context, list, _) => ListView.separated(
@@ -719,13 +757,7 @@ class ContactScreen extends StatelessWidget {
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, i) {
             final c = list[i];
-            final (icon, uri) = switch (c.kind) {
-              'phone' => (Icons.call, Uri(scheme: 'tel', path: c.value.replaceAll(' ', ''))),
-              'whatsapp' => (Icons.chat, Uri.parse('https://wa.me/${c.value.replaceAll(RegExp(r'\D'), '')}')),
-              'email' => (Icons.mail, Uri(scheme: 'mailto', path: c.value)),
-              'facebook' || 'website' => (Icons.public, Uri.parse(c.value)),
-              _ => (Icons.location_on, Uri.parse('https://maps.google.com/?q=${Uri.encodeComponent(c.value)}')),
-            };
+            final uri = contactUri(c);
             return Material(
               color: C.surface,
               borderRadius: BorderRadius.circular(14),
@@ -735,7 +767,7 @@ class ContactScreen extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(10)),
-                  child: Icon(icon, color: C.white),
+                  child: Icon(contactIcon(c.kind), color: C.white),
                 ),
                 title: Text(context.t('contact_${c.kind}'), style: roboto(size: 14, color: C.grey)),
                 subtitle: Text(c.value, style: roboto(size: 16, weight: FontWeight.w600)),

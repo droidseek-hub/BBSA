@@ -90,6 +90,12 @@ class Tournament {
     required this.resultsPublished,
     this.entries = 0,
     this.category,
+    this.hostClubId,
+    this.hostName,
+    this.hostLogoPath,
+    this.cancelReason,
+    this.cancelled = false,
+    this.hasDraftResults = false,
   });
 
   final String id;
@@ -110,11 +116,12 @@ class Tournament {
   final bool completed;
   final bool resultsPublished;
   final int entries;
-  final String? category;
+  final String? category, hostClubId, hostName, hostLogoPath, cancelReason;
+  final bool cancelled, hasDraftResults;
 
   bool get registrationOpen {
     final now = DateTime.now();
-    if (completed || category == null) return false;
+    if (completed || cancelled || category == null) return false;
     if (registrationOpens != null && now.isBefore(registrationOpens!)) return false;
     if (registrationCloses != null && now.isAfter(registrationCloses!)) return false;
     return true;
@@ -139,10 +146,22 @@ class Tournament {
         completed: completed,
         resultsPublished: resultsPublished,
         entries: n,
+        hostClubId: hostClubId,
+        hostName: hostName,
+        hostLogoPath: hostLogoPath,
+        cancelReason: cancelReason,
+        cancelled: cancelled,
+        hasDraftResults: hasDraftResults,
         category: category,
       );
 
-  factory Tournament.fromJson(Map<String, dynamic> j) => Tournament(
+  factory Tournament.fromJson(Map<String, dynamic> j, {String? hostName, String? hostLogoPath}) => Tournament(
+        hostClubId: j['host_club_id'] as String?,
+        hostName: hostName,
+        hostLogoPath: hostLogoPath,
+        cancelReason: j['cancel_reason'] as String?,
+        cancelled: j['status'] == 'cancelled',
+        hasDraftResults: ((j['tournament_results'] as List?)?.firstOrNull?['count'] as int? ?? 0) > 0,
         category: j['category'] as String?,
         id: j['id'] as String,
         title: j['title'] as String,
@@ -196,7 +215,13 @@ class Payment {
 
 
 class Announcement {
-  const Announcement({required this.id, required this.title, required this.body, required this.date});
+  const Announcement({required this.id, required this.title, required this.body, required this.date, this.expiresOn});
+  final DateTime? expiresOn;
+
+  bool get expired {
+    final malaysia = DateTime.now().toUtc().add(const Duration(hours: 8));
+    return expiresOn?.isBefore(DateTime(malaysia.year, malaysia.month, malaysia.day)) ?? false;
+  }
   final String id;
   final String title;
   final String body;
@@ -207,6 +232,7 @@ class Announcement {
         title: j['title'] as String,
         body: j['body'] as String? ?? '',
         date: _date(j['published_on'])!,
+        expiresOn: _date(j['expires_on']),
       );
 }
 
@@ -327,8 +353,16 @@ class CommitteeMember {
 }
 
 class ContactChannel {
-  const ContactChannel({required this.kind, required this.label, required this.value});
+  const ContactChannel({
+    this.id,
+    required this.kind,
+    required this.label,
+    required this.value,
+    this.sort = 0,
+  });
+  final String? id;
   final String kind;
   final String label;
   final String value;
+  final int sort;
 }

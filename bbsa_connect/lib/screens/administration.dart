@@ -215,6 +215,7 @@ class _PositionsScreenState extends State<PositionsScreen> {
           ),
           Expanded(
             child: AsyncView<List<Map<String, dynamic>>>(
+              refreshable: true,
               key: ValueKey(_version),
               load: session.repo.positionHolders,
               isEmpty: (rows) => rows.isEmpty,
@@ -424,6 +425,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           ),
           Expanded(
             child: AsyncView<List<Payment>>(
+              refreshable: true,
               key: ValueKey((_tab, _version)),
               load: () => repo.paymentQueue(_tab == 0 ? 'pending' : null),
               isEmpty: (rows) => rows.isEmpty,
@@ -543,6 +545,7 @@ class _AuditScreenState extends State<AuditScreen> {
           ),
           Expanded(
             child: AsyncView<List<Map<String, dynamic>>>(
+              refreshable: true,
               key: ValueKey(_table),
               load: () => repo.auditEntries(_table),
               isEmpty: (rows) => rows.isEmpty,

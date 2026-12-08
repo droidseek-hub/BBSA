@@ -317,6 +317,37 @@ void main() {
     expect(body['p_publish'], isNull);
   });
 
+  test(
+    'announcement saves an optional expiry and maps a check violation',
+    () async {
+      final fields = {
+        'title': 'Makluman',
+        'body': 'Pengumuman BBSA',
+        'published_on': '2026-12-08',
+        'expires_on': '2026-12-31',
+      };
+      response = {'id': 'news'};
+      await repo.saveAnnouncement('news', fields);
+      expect(method, 'PATCH');
+      expect(requestUri.path, '/rest/v1/announcements');
+      expect(requestUri.queryParameters['id'], 'eq.news');
+      expect(body, fields);
+
+      statusCode = 400;
+      response = {'code': '23514', 'message': 'check constraint violation'};
+      await expectLater(
+        repo.saveAnnouncement(null, {...fields, 'expires_on': '2026-12-07'}),
+        throwsA(
+          isA<AppException>().having(
+            (error) => error.code,
+            'code',
+            'announcement_expiry_order',
+          ),
+        ),
+      );
+    },
+  );
+
   test('player search uses its RPC and maps insufficient privilege', () async {
     response = [
       {'member_no': 'BBSA-0001', 'full_name': 'Ali'},

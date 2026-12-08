@@ -174,35 +174,109 @@ class PillTabs extends StatelessWidget {
 
 /// Loads [future] and shows loading, error-with-retry and empty states.
 class AsyncView<T> extends StatefulWidget {
-  const AsyncView({super.key, required this.load, required this.builder, this.isEmpty, this.emptyKey = 'empty', this.placeholderFrame});
+  const AsyncView({super.key, required this.load, required this.builder, this.isEmpty, this.emptyKey = 'empty', this.placeholderFrame, this.refreshable = false});
 
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, VoidCallback reload) builder;
   final bool Function(T data)? isEmpty;
   final String emptyKey;
   final Widget Function(Widget body)? placeholderFrame;
+  final bool refreshable;
 
   @override
   State<AsyncView<T>> createState() => _AsyncViewState<T>();
 }
 
-class _AsyncViewState<T> extends State<AsyncView<T>> {
+class _AsyncViewState<T> extends State<AsyncView<T>> with WidgetsBindingObserver {
   late Future<T> _future = widget.load();
+  GoRouter? _router;
+  String? _location;
+  bool _visible = true;
+  bool _routeCurrent = true;
+  bool _reloadScheduled = false;
 
-  void _reload() => setState(() => _future = widget.load());
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final router = GoRouter.maybeOf(context);
+    if (_router != router) {
+      _router?.routerDelegate.removeListener(_routeChanged);
+      _router = router;
+      _location = router == null ? null : GoRouterState.of(context).matchedLocation;
+      _visible = router == null || router.state.matchedLocation == _location;
+      router?.routerDelegate.addListener(_routeChanged);
+    }
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current && !_routeCurrent) _scheduleReload();
+    _routeCurrent = current;
+  }
+
+  void _routeChanged() {
+    final visible = _router?.state.matchedLocation == _location;
+    if (visible && !_visible) _scheduleReload();
+    _visible = visible;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _visible && _routeCurrent) {
+      _scheduleReload();
+    }
+  }
+
+  void _scheduleReload() {
+    if (_reloadScheduled) return;
+    _reloadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reloadScheduled = false;
+      if (mounted && _visible && _routeCurrent) _reload();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _router?.routerDelegate.removeListener(_routeChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _reload() {
+    final next = widget.load();
+    setState(() {
+      _future = next;
+    });
+  }
+
+  Future<void> _refresh() async {
+    _reload();
+    try {
+      await _future;
+    } catch (_) {
+      // FutureBuilder shows the error and retry action.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<T>(
+    final view = FutureBuilder<T>(
       future: _future,
       builder: (context, snap) {
-        Widget placeholder(Widget body) => widget.placeholderFrame?.call(body) ?? body;
-        if (snap.connectionState != ConnectionState.done) {
+        Widget placeholder(Widget body) => widget.placeholderFrame?.call(body) ??
+            (widget.refreshable ? ListView(children: [body]) : body);
+        if (snap.connectionState != ConnectionState.done && !snap.hasData) {
           return placeholder(const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())));
         }
         if (snap.hasError) {
           final code = snap.error is AppException ? (snap.error as AppException).code : 'error_generic';
-          return placeholder(MessageView(icon: Icons.wifi_off_rounded, text: context.t(code), actionLabel: context.t('retry'), onAction: _reload));
+          final key = code == 'not_authorized' ? 'admin_only' : code;
+          return placeholder(MessageView(icon: Icons.wifi_off_rounded, text: context.t(key), actionLabel: context.t('retry'), onAction: _reload));
         }
         final data = snap.data as T;
         if (widget.isEmpty?.call(data) ?? false) {
@@ -210,6 +284,16 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
         }
         return widget.builder(context, data, _reload);
       },
+    );
+    if (!widget.refreshable) return view;
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(
+          physics: const AlwaysScrollableScrollPhysics(),
+        ),
+        child: view,
+      ),
     );
   }
 }

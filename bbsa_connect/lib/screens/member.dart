@@ -21,14 +21,15 @@ class CardScreen extends StatelessWidget {
     title: context.t('club_card'),
     body: AsyncView<Club?>(
       load: context.read<Session>().repo.myClub,
-      builder: (context, club, _) => club == null
+      refreshable: true,
+      builder: (context, club, reload) => club == null
           ? MessageView(
               icon: Icons.inbox_outlined,
               text: context.t('club_not_found'),
             )
           : ListView(
               padding: const EdgeInsets.all(16),
-              children: [ClubCard(club: club, qr: true)],
+              children: [ClubCard(club: club, qr: true, onLogoChanged: reload)],
             ),
     ),
   );

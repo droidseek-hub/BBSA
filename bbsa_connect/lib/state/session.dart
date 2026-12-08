@@ -35,6 +35,14 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _contactsVersion = 0;
+  int get contactsVersion => _contactsVersion;
+
+  void contactsChanged() {
+    _contactsVersion++;
+    notifyListeners();
+  }
+
   bool _ready = false;
   bool _recovering = false;
 

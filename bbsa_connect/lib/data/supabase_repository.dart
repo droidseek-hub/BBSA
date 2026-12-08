@@ -29,7 +29,14 @@ class SupabaseRepository implements Repository {
   @override
   Future<List<Club>> listClubs(String query) => _guard(() async {
     final rows = await _sb.rpc('list_clubs', params: {'p_query': query.trim()}) as List;
-    return [for (final row in rows) Club.fromJson(row as Map<String, dynamic>)];
+    if (rows.isEmpty) return [];
+    final logos = await _sb.from('clubs').select('club_no, logo_path')
+        .inFilter('club_no', [for (final row in rows) row['club_no'] as String]);
+    final byNumber = {for (final row in logos) row['club_no']: row['logo_path']};
+    return [
+      for (final row in rows)
+        Club.fromJson({...row as Map<String, dynamic>, 'logo_path': byNumber[row['club_no']]}),
+    ];
   });
 
   @override
@@ -80,6 +87,118 @@ class SupabaseRepository implements Repository {
   @override
   Future<void> cancelEntry(String id) async {
     await _mutation('cancel_entry', {'p_entry_id': id});
+  }
+
+  @override
+  Future<List<PublicClub>> publicClubs() => _guard(() async {
+    final rows = await _sb.rpc('public_clubs') as List;
+    return rows.cast<Map<String, dynamic>>().map(PublicClub.fromJson).toList();
+  });
+
+  @override
+  String galleryUrl(String path) => _sb.storage.from(_bucket).getPublicUrl(path);
+
+  @override
+  Future<void> cancelTournament(String id, String reason) async {
+    await _mutation('cancel_tournament', {'p_id': id, 'p_reason': reason});
+  }
+
+  @override
+  Future<String?> tournamentAlbum(String id, int year) async =>
+      (await takwim(year)).where((row) => row.id == id).firstOrNull?.albumId;
+
+  @override
+  Future<List<Tournament>> hostedTournaments() => _guard(() async {
+    final user = _sb.auth.currentUser;
+    if (user == null) throw const AppException('not_authorized');
+    final club = await _sb.from('clubs').select('id').eq('user_id', user.id).maybeSingle();
+    if (club == null) return [];
+    final rows = await _sb.from('tournaments').select()
+        .eq('host_club_id', club['id'] as String).order('starts_on', ascending: false);
+    return rows.map(Tournament.fromJson).toList();
+  });
+
+  @override
+  Future<void> changeClubLogo(Club club, Uint8List? png, {required bool own}) =>
+      _guard(() async {
+    if (own && club.state == 'ditamatkan') throw const AppException('club_not_active');
+    final query = _sb.from('clubs').select('id, logo_path').eq('club_no', club.number);
+    final user = _sb.auth.currentUser;
+    if (own && user == null) throw const AppException('logo_not_club');
+    final row = await (own ? query.eq('user_id', user!.id) : query).maybeSingle();
+    if (row == null) throw AppException(own ? 'logo_not_club' : 'club_not_found');
+    final id = row['id'] as String;
+    final old = row['logo_path'] as String?;
+    final storage = _sb.storage.from(_bucket);
+    String? next;
+    if (png != null) {
+      final timestamp = DateTime.now().microsecondsSinceEpoch;
+      next = 'club-logos/$id/$timestamp.png';
+      try {
+        await storage.uploadBinary(next, png, fileOptions: const FileOptions(contentType: 'image/png'));
+      } on StorageException catch (error) {
+        if (error.statusCode == '400' || error.statusCode == '413' || error.statusCode == '415') {
+          throw const AppException('bad_image');
+        }
+        rethrow;
+      }
+    }
+
+    Future<void> remove(String? path) async {
+      if (path == null) return;
+      try {
+        await storage.remove([path]);
+      } catch (_) {
+        // The storage cleanup does not affect the saved logo.
+      }
+    }
+
+    String? previous = old;
+    try {
+      if (own) {
+        final result = await _sb.rpc('set_my_club_logo', params: {'p_path': next}) as Map;
+        if (result['ok'] != true) {
+          final code = result['code'] as String?;
+          throw AppException(code == 'not_club' ? 'logo_not_club' : code ?? 'error_generic');
+        }
+        previous = result['old_path'] as String?;
+      } else {
+        final update = _sb.from('clubs').update({'logo_path': next}).eq('id', id);
+        final changed = await (old == null ? update.isFilter('logo_path', null) : update.eq('logo_path', old))
+            .select('id').maybeSingle();
+        if (changed == null) throw const AppException('logo_changed');
+      }
+    } on AppException {
+      await remove(next);
+      rethrow;
+    } on PostgrestException catch (error) {
+      if (error.code == '23514') {
+        await remove(next);
+        throw const AppException('bad_image');
+      }
+      rethrow;
+    }
+    if (previous != next) await remove(previous);
+  });
+
+  Future<List<Tournament>> _parseTournaments(List<Map<String, dynamic>> rows) async {
+    final clubs = rows.any((row) => row['host_club_id'] != null)
+        ? {for (final club in await publicClubs()) club.id: club}
+        : const <String, PublicClub>{};
+    // Takwim retains host names after a club leaves the public directory.
+    final missingHostYears = {
+      for (final row in rows)
+        if (row['host_club_id'] != null && !clubs.containsKey(row['host_club_id']))
+          DateTime.parse(row['starts_on'] as String).year,
+    };
+    final calendar = await Future.wait(missingHostYears.map(takwim));
+    final names = {for (final row in calendar.expand((year) => year)) row.id: row.hostName};
+    return [
+      for (final row in rows)
+        Tournament.fromJson(row,
+          hostName: clubs[row['host_club_id']]?.name ?? names[row['id']],
+          hostLogoPath: clubs[row['host_club_id']]?.logoPath),
+    ];
   }
 
   static const _bucket = 'gallery';
@@ -160,17 +279,22 @@ class SupabaseRepository implements Repository {
   // ------------------------------------------------------------ tournaments
   @override
   Future<List<Tournament>> tournaments({required bool completed, DateTime? from, DateTime? to}) => _guard(() async {
-        var query = _sb.from('tournaments').select()
-            .eq('status', completed ? 'completed' : 'upcoming');
+        final base = _sb.from('tournaments').select();
+        var query = completed
+            ? base.eq('status', 'completed')
+            : base.inFilter('status', ['upcoming', 'cancelled']);
         if (from != null) query = query.gte('ends_on', _day(from));
         if (to != null) query = query.lte('starts_on', _day(to));
         final rows = await query.order('sort', ascending: true).order('starts_on', ascending: !completed);
-        return rows.map(Tournament.fromJson).toList();
+        return _parseTournaments(rows);
       });
 
   @override
   Future<Tournament> tournament(String id) =>
-      _guard(() async => Tournament.fromJson(await _sb.from('tournaments').select().eq('id', id).single()));
+      _guard(() async {
+        final row = await _sb.from('tournaments').select().eq('id', id).single();
+        return (await _parseTournaments([row])).single;
+      });
 
   @override
   Future<List<TournamentResult>> results(String tournamentId) => _guard(() async {
@@ -346,6 +470,25 @@ class SupabaseRepository implements Repository {
 
   // ------------------------------------------------------ association info
   @override
+  Future<void> saveAnnouncement(String? id, Map<String, dynamic> fields) => _guard(() async {
+    try {
+      if (id == null) {
+        await _sb.from('announcements').insert(fields);
+      } else {
+        await _sb.from('announcements').update(fields).eq('id', id).select('id').single();
+      }
+    } on PostgrestException catch (error) {
+      if (error.code == '23514') throw const AppException('announcement_expiry_order');
+      rethrow;
+    }
+  });
+
+  @override
+  Future<void> deleteAnnouncement(String id) => _guard(() async {
+    await _sb.from('announcements').delete().eq('id', id).select('id').single();
+  });
+
+  @override
   Future<List<Announcement>> announcements() => _guard(() async {
         final rows = await _sb.from('announcements').select().order('published_on', ascending: false);
         return rows.map(Announcement.fromJson).toList();
@@ -440,25 +583,68 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<List<ContactChannel>> contacts() => _guard(() async {
-        final rows = await _sb.from('contacts').select().order('sort', ascending: true);
+        final rows = await _sb.from('contacts').select().order('sort', ascending: true).order('id', ascending: true);
         return [
           for (final r in rows)
-            ContactChannel(kind: r['kind'] as String, label: r['label'] as String, value: r['value'] as String),
+            ContactChannel(
+              id: r['id'] as String,
+              kind: r['kind'] as String,
+              label: r['label'] as String,
+              value: r['value'] as String,
+              sort: r['sort'] as int,
+            ),
         ];
+      });
+
+  @override
+  Future<void> saveContact(ContactChannel channel) => _guard(() async {
+        final fields = {
+          'kind': channel.kind,
+          'label': channel.label,
+          'value': channel.value,
+        };
+        if (channel.id case final id?) {
+          await _sb.from('contacts').update(fields).eq('id', id);
+        } else {
+          await _sb.from('contacts').insert({...fields, 'sort': channel.sort});
+        }
+      });
+
+  @override
+  Future<void> deleteContact(String id) => _guard(() async {
+        await _sb.from('contacts').delete().eq('id', id);
+      });
+
+  @override
+  Future<void> reorderContacts(List<ContactChannel> channels) => _guard(() async {
+        // Sort-only updates preserve contact details when another officer edits them.
+        for (final (sort, channel) in channels.indexed) {
+          if (channel.sort == sort) continue;
+          final updated = await _sb.from('contacts')
+              .update({'sort': sort})
+              .eq('id', channel.id!)
+              .eq('sort', channel.sort)
+              .select('id')
+              .maybeSingle();
+          if (updated == null) throw const AppException('error_generic');
+        }
       });
 
   // ---------------------------------------------------------------- officials
   @override
   Future<List<Tournament>> adminTournaments({required bool completed, DateTime? from, DateTime? to}) => _guard(() async {
-        var query = _sb.from('tournaments').select('*, tournament_entries(count)')
-            .eq('tournament_entries.status', 'confirmed')
-            .eq('status', completed ? 'completed' : 'upcoming');
+        final base = _sb.from('tournaments').select('*, tournament_entries(count), tournament_results(count)')
+            .eq('tournament_entries.status', 'confirmed');
+        var query = completed
+            ? base.eq('status', 'completed')
+            : base.inFilter('status', ['upcoming', 'cancelled']);
         if (from != null) query = query.gte('ends_on', _day(from));
         if (to != null) query = query.lte('starts_on', _day(to));
         final rows = await query.order('starts_on', ascending: !completed);
+        final tournaments = await _parseTournaments(rows);
         return [
-          for (final r in rows)
-            Tournament.fromJson(r).withEntries(((r['tournament_entries'] as List).firstOrNull?['count'] as int?) ?? 0),
+          for (var i = 0; i < rows.length; i++)
+            tournaments[i].withEntries(((rows[i]['tournament_entries'] as List).firstOrNull?['count'] as int?) ?? 0),
         ];
       });
 

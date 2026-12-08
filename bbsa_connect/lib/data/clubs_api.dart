@@ -20,11 +20,25 @@ class Club {
       phone2 = row['contact2_phone'] as String?,
       state = row['state'] as String,
       expiresOn = DateTime.tryParse(row['expires_on'] as String? ?? ''),
-      reason = row['terminate_reason'] as String?;
+      reason = row['terminate_reason'] as String?,
+      logoPath = row['logo_path'] as String?;
+
+  final String? logoPath;
 
   final String number, name, contact1, state;
   final String? phone1, contact2, phone2, reason;
   final DateTime? expiresOn;
+}
+
+class PublicClub {
+  PublicClub.fromJson(Map<String, dynamic> row)
+    : id = row['club_id'] as String,
+      number = row['club_no'] as String,
+      name = row['name'] as String,
+      logoPath = row['logo_path'] as String?;
+
+  final String id, number, name;
+  final String? logoPath;
 }
 
 class EntryPlayer {
@@ -105,6 +119,10 @@ class CalendarTournament {
       end = DateTime.parse(row['ends_on'] as String),
       venue = row['venue_short'] as String,
       completed = row['status'] == 'completed',
+      cancelled = row['status'] == 'cancelled',
+      hostName = row['host_name'] as String? ?? 'BBSA',
+      note = row['note'] as String?,
+      albumId = row['album_id'] as String?,
       winners = [
         for (final winner in row['winners'] as List? ?? [])
           TournamentResult(
@@ -116,7 +134,9 @@ class CalendarTournament {
   final String id, title, venue;
   final String? category;
   final DateTime start, end;
-  final bool completed;
+  final bool completed, cancelled;
+  final String hostName;
+  final String? note, albumId;
   final List<TournamentResult> winners;
 }
 

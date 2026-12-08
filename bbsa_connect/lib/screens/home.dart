@@ -10,6 +10,7 @@ import '../state/session.dart';
 import '../widgets/common.dart';
 import '../widgets/photo_viewer.dart';
 import 'drawer.dart';
+import '../widgets/tournament_info.dart';
 
 /// Home. Positions follow the reference at a 390-wide viewport; the page
 /// scrolls on shorter screens.
@@ -19,20 +20,30 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = topInset(context);
+    final repo = context.read<Session>().repo;
+    Widget frame(Widget featured) => SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Hero(top: top),
+          featured,
+          const SizedBox(height: 12),
+          const _Shortcuts(),
+          const SizedBox(height: 22),
+        ],
+      ),
+    );
     return Scaffold(
       backgroundColor: C.bg,
       drawer: const BbsaDrawer(),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Hero(top: top),
-            const _FeaturedCard(),
-            const SizedBox(height: 12),
-            const _Shortcuts(),
-            const SizedBox(height: 22),
-          ],
-        ),
+      body: AsyncView<List<Tournament>>(
+        load: () => repo.tournaments(completed: false),
+        isEmpty: (list) => list.isEmpty,
+        emptyKey: 'no_events',
+        refreshable: true,
+        placeholderFrame: frame,
+        builder: (context, list, _) => frame(_FeaturedCard(list: list)),
       ),
     );
   }
@@ -214,24 +225,30 @@ class _BellState extends State<_Bell> {
 }
 
 class _FeaturedCard extends StatelessWidget {
-  const _FeaturedCard();
+  const _FeaturedCard({required this.list});
+  final List<Tournament> list;
 
   @override
   Widget build(BuildContext context) {
-    final repo = context.read<Session>().repo;
+    final featured = list.firstWhere((tournament) => !tournament.cancelled, orElse: () => list.first);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 9),
-      child: AsyncView<List<Tournament>>(
-        load: () => repo.tournaments(completed: false),
-        isEmpty: (l) => l.isEmpty,
-        emptyKey: 'no_upcoming',
-        builder: (context, list, _) => Column(children: [
-          _FeaturedBody(t: list.first),
-          for (final tournament in list.skip(1))
-            ListTile(title: Text(tournament.title), subtitle: Text(fmtRange(context.lang, tournament.startsOn, tournament.endsOn)),
-              onTap: () => context.push('/events/${tournament.id}')),
-        ]),
-      ),
+      child: Column(children: [
+        _FeaturedBody(t: featured),
+        for (final tournament in list.where((item) => item.id != featured.id))
+          ListTile(
+            title: Text(tournament.title),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(fmtRange(context.lang, tournament.startsOn, tournament.endsOn)),
+                TournamentHost(tournament: tournament),
+                if (tournament.cancelled) CancelledStatus(reason: tournament.cancelReason),
+              ],
+            ),
+            onTap: () => context.push('/events/${tournament.id}'),
+          ),
+      ]),
     );
   }
 }
@@ -278,7 +295,7 @@ class _FeaturedBody extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    context.t('upcoming_header'),
+                    context.t(t.cancelled ? 'tile_kejohanan' : 'upcoming_header'),
                     style: roboto(
                       size: 13.5,
                       weight: FontWeight.w700,
@@ -308,6 +325,8 @@ class _FeaturedBody extends StatelessWidget {
                     color: C.red,
                     text: t.venue,
                   ),
+                  TournamentHost(tournament: t),
+                  if (t.cancelled) CancelledStatus(reason: t.cancelReason),
                   TextButton.icon(
                     onPressed: () => context.push('/events'),
                     iconAlignment: IconAlignment.end,
@@ -361,6 +380,8 @@ class _Shortcuts extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = <(IconData, String, String)>[
       (Icons.calendar_month, 'takwim', '/takwim'),
+      if (context.watch<Session>().isClub)
+        (Icons.emoji_events_outlined, 'hosted_tournaments', '/kejohanan-anjuran'),
       (Icons.emoji_events, 'tile_kejohanan', '/events'),
       (Icons.campaign, 'tile_pengumuman', '/pengumuman'),
       (Icons.photo, 'tile_galeri', '/galeri'),

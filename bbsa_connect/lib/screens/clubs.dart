@@ -1,4 +1,9 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -10,11 +15,18 @@ import '../data/clubs_api.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/tournament_info.dart';
 
 class ClubCard extends StatelessWidget {
-  const ClubCard({super.key, required this.club, this.qr = false});
+  const ClubCard({
+    super.key,
+    required this.club,
+    this.qr = false,
+    this.onLogoChanged,
+  });
   final Club club;
   final bool qr;
+  final VoidCallback? onLogoChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -39,9 +51,21 @@ class ClubCard extends StatelessWidget {
                   child: BbsaImage('asset:logo'),
                 ),
               ),
-            Text(
-              club.name,
-              style: roboto(size: 22, weight: FontWeight.w700, color: C.ink),
+            Row(
+              children: [
+                ClubLogo(name: club.name, path: club.logoPath, size: 44),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    club.name,
+                    style: roboto(
+                      size: 22,
+                      weight: FontWeight.w700,
+                      color: C.ink,
+                    ),
+                  ),
+                ),
+              ],
             ),
             Text(club.number, style: roboto(size: 17, color: C.ink)),
             const SizedBox(height: 12),
@@ -70,6 +94,8 @@ class ClubCard extends StatelessWidget {
             ),
             if (club.state == 'ditamatkan' && club.reason != null)
               Text(club.reason!, style: const TextStyle(color: C.ink)),
+            if (onLogoChanged case final changed?)
+              ClubLogoActions(club: club, own: true, onChanged: changed),
             if (qr) ...[
               const SizedBox(height: 12),
               Center(
@@ -139,11 +165,17 @@ class _ClubsScreenState extends State<ClubsScreen> {
                 key: ValueKey((_query, _version)),
                 load: () => session.repo.listClubs(_query),
                 isEmpty: (clubs) => clubs.isEmpty,
+                refreshable: true,
                 builder: (context, clubs, reload) => ListView(
                   children: [
                     for (final club in clubs)
                       Card(
                         child: ListTile(
+                          leading: ClubLogo(
+                            name: club.name,
+                            path: club.logoPath,
+                            size: 40,
+                          ),
                           title: Text(club.name),
                           subtitle: Text(
                             '${club.number} · ${context.t('club_${club.state}')}',
@@ -225,6 +257,11 @@ class _ClubDetailState extends State<_ClubDetail> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ClubCard(club: widget.club),
+            if (editable)
+              ClubLogoActions(
+                club: widget.club,
+                onChanged: () => Navigator.of(context).pop(true),
+              ),
             if (editable && !reinstating) ...[
               const SizedBox(height: 12),
               DarkField(
@@ -247,6 +284,128 @@ class _ClubDetailState extends State<_ClubDetail> {
             onPressed: _busy ? null : () => _update(reinstating),
             child: Text(
               context.t(reinstating ? 'reinstate_club' : 'terminate_club'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Future<Uint8List> _logoPng(Uint8List bytes) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    try {
+      final scale = math.min(
+        1.0,
+        512 / math.max(descriptor.width, descriptor.height),
+      );
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: math.max(1, (descriptor.width * scale).round()),
+        targetHeight: math.max(1, (descriptor.height * scale).round()),
+      );
+      try {
+        final frame = await codec.getNextFrame();
+        try {
+          final png = await frame.image.toByteData(
+            format: ui.ImageByteFormat.png,
+          );
+          if (png == null) throw const FormatException('Invalid club logo');
+          return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+        } finally {
+          frame.image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } finally {
+      descriptor.dispose();
+    }
+  } finally {
+    buffer.dispose();
+  }
+}
+
+class ClubLogoActions extends StatefulWidget {
+  const ClubLogoActions({
+    super.key,
+    required this.club,
+    required this.onChanged,
+    this.own = false,
+  });
+
+  final Club club;
+  final VoidCallback onChanged;
+  final bool own;
+
+  @override
+  State<ClubLogoActions> createState() => _ClubLogoActionsState();
+}
+
+class _ClubLogoActionsState extends State<ClubLogoActions> {
+  bool _busy = false;
+
+  Future<void> _change({required bool remove}) async {
+    final repo = context.read<Session>().repo;
+    setState(() => _busy = true);
+    try {
+      Uint8List? bytes;
+      if (!remove) {
+        final file = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxHeight: 512,
+          maxWidth: 512,
+        );
+        if (file == null || !mounted) return;
+        try {
+          bytes = await _logoPng(await file.readAsBytes());
+        } catch (_) {
+          throw const AppException('bad_image');
+        }
+      }
+      if (!mounted) return;
+      await repo.changeClubLogo(widget.club, bytes, own: widget.own);
+      if (mounted) widget.onChanged();
+    } on AppException catch (error) {
+      if (mounted) showSnack(context, context.tr(error.code));
+    } catch (_) {
+      if (mounted) showSnack(context, context.tr('error_generic'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.own && widget.club.state == 'ditamatkan') {
+      return const SizedBox.shrink();
+    }
+    return Wrap(
+      spacing: 8,
+      children: [
+        TextButton.icon(
+          style: widget.own
+              ? TextButton.styleFrom(foregroundColor: C.ink)
+              : null,
+          onPressed: _busy ? null : () => _change(remove: false),
+          icon: const Icon(Icons.image_outlined),
+          label: Text(context.t(widget.own ? 'change_logo' : 'pick_logo')),
+        ),
+        if (widget.club.logoPath != null)
+          TextButton.icon(
+            style: widget.own
+                ? TextButton.styleFrom(foregroundColor: C.ink)
+                : null,
+            onPressed: _busy ? null : () => _change(remove: true),
+            icon: const Icon(Icons.delete_outline),
+            label: Text(context.t('remove_logo')),
+          ),
+        if (_busy)
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
             ),
           ),
       ],

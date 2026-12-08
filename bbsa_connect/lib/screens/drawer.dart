@@ -50,6 +50,7 @@ class BbsaDrawer extends StatelessWidget {
             ),
             const Divider(color: C.border, height: 1),
             if (session.isClub) _item(Icons.badge_outlined, context.t('club_card'), () => go('/kad')),
+            if (session.isClub) _item(Icons.emoji_events_outlined, context.t('hosted_tournaments'), () => go('/kejohanan-anjuran')),
             if (session.isClub) _item(Icons.payment_rounded, context.t('yuran_title'), () => go('/yuran')),
             _item(Icons.campaign_outlined, context.t('pengumuman_title'), () => go('/pengumuman')),
             if (session.isClub) _item(Icons.lock_outline, context.t('change_password'), () => go('/tukar-kata-laluan')),

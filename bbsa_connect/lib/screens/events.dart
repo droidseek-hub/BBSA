@@ -11,6 +11,7 @@ import '../state/session.dart';
 import '../widgets/common.dart';
 import '../widgets/photo_viewer.dart';
 import '../widgets/tournament_date_filter.dart';
+import '../widgets/tournament_info.dart';
 
 // ---------------------------------------------------------------- list
 class EventsScreen extends StatefulWidget {
@@ -53,14 +54,12 @@ class _EventsScreenState extends State<EventsScreen> {
               load: () => repo.tournaments(completed: tab == 1, from: dates.range?.start, to: dates.range?.end),
               isEmpty: (l) => l.isEmpty,
               emptyKey: 'no_events',
-              builder: (context, list, reload) => RefreshIndicator(
-                onRefresh: () async => reload(),
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 4, 24),
+              refreshable: true,
+              builder: (context, list, _) => ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                   itemCount: list.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 9),
-                  itemBuilder: (context, i) => _EventCard(t: list[i]),
-                ),
+                  itemBuilder: (context, i) => EventCard(t: list[i]),
               ),
             ),
           ),
@@ -70,8 +69,8 @@ class _EventsScreenState extends State<EventsScreen> {
   }
 }
 
-class _EventCard extends StatelessWidget {
-  const _EventCard({required this.t});
+class EventCard extends StatelessWidget {
+  const EventCard({super.key, required this.t});
   final Tournament t;
 
   @override
@@ -147,8 +146,11 @@ class _EventCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 17),
-                    Padding(
+                    const SizedBox(height: 10),
+                    TournamentHost(tournament: t),
+                    if (t.cancelled) CancelledStatus(reason: t.cancelReason),
+                    if (!t.cancelled) const SizedBox(height: 17),
+                    if (!t.cancelled) Padding(
                       padding: const EdgeInsets.only(left: 8, right: 27),
                       child: t.completed
                           ? _ResultsButton(t: t)
@@ -208,15 +210,16 @@ class EventDetailScreen extends StatelessWidget {
     final repo = context.read<Session>().repo;
     return InnerScaffold(
       title: context.t('event_detail'),
-      body: AsyncView<(Tournament, List<TournamentResult>, List<PublicEntry>)>(
+      body: AsyncView<(Tournament, List<TournamentResult>, List<PublicEntry>, String?)>(
         load: () async {
           final t = await repo.tournament(id);
           final results = t.completed ? await repo.results(id) : const <TournamentResult>[];
           final entries = await repo.publicEntries(id);
-          return (t, results, entries);
+          final album = t.completed ? await repo.tournamentAlbum(id, t.startsOn.year) : null;
+          return (t, results, entries, album);
         },
         builder: (context, data, reload) {
-          final (t, results, entries) = data;
+          final (t, results, entries, album) = data;
           final lang = context.lang;
           return ListView(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
@@ -238,6 +241,8 @@ class EventDetailScreen extends StatelessWidget {
               const SizedBox(height: 16),
               Text(t.title, style: roboto(size: 21, weight: FontWeight.w700, height: 1.3)),
               const SizedBox(height: 14),
+              TournamentHost(tournament: t),
+              if (t.cancelled) CancelledStatus(reason: t.cancelReason),
               _Info(icon: Icons.calendar_month_outlined, label: context.t('f_date'), value: fmtRange(lang, t.startsOn, t.endsOn, long: true)),
               _Info(icon: Icons.location_on, label: context.t('f_venue'), value: t.venue, iconColor: C.red),
               if (t.category case final category?)
@@ -255,7 +260,7 @@ class EventDetailScreen extends StatelessWidget {
                 Text(t.description, style: roboto(size: 15, color: const Color(0xFFD0D0D0), height: 1.45)),
               ],
               const SizedBox(height: 20),
-              if (!t.completed) ...[
+              if (!t.completed && !t.cancelled) ...[
                 Row(children: [
                   Icon(t.registrationOpen ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
                       size: 18, color: t.registrationOpen ? C.green : C.grey),
@@ -281,6 +286,7 @@ class EventDetailScreen extends StatelessWidget {
               for (final entry in entries)
                 ListTile(title: Text(entry.name), subtitle: Text(entry.players.join(', '))),
               if (t.completed) ...[
+                if (album != null) TournamentPhotosButton(albumId: album, title: t.title),
                 Text(context.t('results'), style: roboto(size: 18, weight: FontWeight.w700)),
                 const SizedBox(height: 10),
                 if (results.isEmpty)

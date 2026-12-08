@@ -19,6 +19,12 @@ class EventRegisterScreen extends StatelessWidget {
     body: AsyncView(
       load: () => context.read<Session>().repo.tournament(id),
       builder: (context, tournament, _) {
+        if (tournament.cancelled) {
+          return MessageView(
+            icon: Icons.event_busy_outlined,
+            text: tournament.cancelReason ?? context.t('cancelled'),
+          );
+        }
         final category = tournament.category;
         if (!categorySizes.containsKey(category)) {
           return MessageView(

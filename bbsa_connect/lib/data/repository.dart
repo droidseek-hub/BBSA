@@ -16,6 +16,14 @@ class AppException implements Exception {
 abstract class Repository {
 
   Future<Club?> myClub();
+  Future<List<PublicClub>> publicClubs();
+  String galleryUrl(String path);
+  Future<void> changeClubLogo(Club club, Uint8List? png, {required bool own});
+  Future<List<Tournament>> hostedTournaments();
+  Future<void> cancelTournament(String id, String reason);
+  Future<String?> tournamentAlbum(String id, int year);
+  Future<void> saveAnnouncement(String? id, Map<String, dynamic> fields);
+  Future<void> deleteAnnouncement(String id);
 
   Future<List<Club>> listClubs(String query);
 
@@ -81,6 +89,9 @@ abstract class Repository {
   Future<String> uploadAlbumPhoto(String albumId, Uint8List bytes, String extension);
   Future<List<CommitteeMember>> committee();
   Future<List<ContactChannel>> contacts();
+  Future<void> saveContact(ContactChannel channel);
+  Future<void> deleteContact(String id);
+  Future<void> reorderContacts(List<ContactChannel> channels);
 
   // administration
   Future<List<Tournament>> adminTournaments({required bool completed, DateTime? from, DateTime? to});
