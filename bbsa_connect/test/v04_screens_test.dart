@@ -165,6 +165,7 @@ void main() {
         'name_required': 'Sila isi nama pemain 2.',
         'bad_id': 'No. IC / ID pemain 2 tidak sah.',
         'country_required': 'Sila pilih negara pemain 2.',
+        'use_mykad': 'Pemain 2 warganegara Malaysia: sila guna MyKad.',
         'bad_birth_year': 'Tahun lahir pemain 2 tidak sah.',
         'bad_gender': 'Sila pilih jantina pemain 2.',
         'duplicate_player': 'Pemain 2 sudah didaftarkan dalam kejohanan ini.',
@@ -224,7 +225,7 @@ class _Repository implements Repository {
     List<EntryPlayer> players,
   ) async {
     calls++;
-    return const EntryResponse(code: 'duplicate_player', index: 1);
+    return const EntryResponse(code: 'use_mykad', index: 1);
   }
 
   @override

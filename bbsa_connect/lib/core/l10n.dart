@@ -97,6 +97,7 @@ const Map<String, List<String>> _strings = {
   'entry_bad_gender': ["Sila pilih jantina pemain {n}.","Select player {n}’s gender."],
   'entry_bad_birth_year': ["Tahun lahir pemain {n} tidak sah.","Player {n}’s birth year is invalid."],
   'entry_country_required': ["Sila pilih negara pemain {n}.","Select player {n}’s country."],
+  'entry_use_mykad': ["Pemain {n} warganegara Malaysia: sila guna MyKad.","Player {n} is Malaysian: please use MyKad."],
   'entry_bad_id': ["No. IC / ID pemain {n} tidak sah.","Player {n}’s IC / ID number is invalid."],
   'entry_name_required': ["Sila isi nama pemain {n}.","Enter player {n}’s name."],
   'entry_team_size': ["Kategori ini memerlukan {team_size} pemain.","This category requires {team_size} players."],
