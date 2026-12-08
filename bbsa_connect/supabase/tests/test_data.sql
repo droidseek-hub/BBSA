@@ -122,6 +122,18 @@ insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_shor
   ('b0000000-0000-0000-0000-000000000004', 'Ujian Selesai', '2026-08-15', '2026-08-16',
    'Gelanggang Ujian', 'Ujian', 'individu', 1, 64, 'completed', true, 3);
 
+-- v0.4 categories and public entries. Fixture tournaments in 2027 (age rule
+-- counts by the tournament's year: 2027 - 45 = born 1982 or earlier).
+update public.tournaments set category = 'beregu'
+ where id in ('b0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000004');
+insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short, capacity,
+  status, results_published, sort, category) values
+  ('b0000000-0000-0000-0000-000000000005', 'Ujian Beregu 2027', '2027-03-06', '2027-03-07', 'Gelanggang Ujian', 'Ujian', 2, 'upcoming', false, 5, 'beregu'),
+  ('b0000000-0000-0000-0000-000000000006', 'Ujian Veteran 2027', '2027-04-03', '2027-04-03', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 6, 'veteran'),
+  ('b0000000-0000-0000-0000-000000000007', 'Ujian Veteran Mix 2027', '2027-05-01', '2027-05-01', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 7, 'veteran_mix'),
+  ('b0000000-0000-0000-0000-000000000008', 'Ujian Triple Mix 2027', '2027-06-05', '2027-06-05', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 8, 'triple_mix'),
+  ('b0000000-0000-0000-0000-000000000009', 'Ujian Wanita 2027', '2027-07-03', '2027-07-03', 'Gelanggang Ujian', 'Ujian', 32, 'upcoming', false, 9, 'wanita');
+
 insert into public.tournament_results (tournament_id, position, entry_label) values
   ('b0000000-0000-0000-0000-000000000004', 1, 'Pemain Ujian 1'),
   ('b0000000-0000-0000-0000-000000000004', 2, 'Pemain Ujian 2');

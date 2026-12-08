@@ -60,14 +60,8 @@ Test-Check 'tournaments listed' ($r.code -eq 200 -and @($r.data).Count -ge 3) $r
 $t3 = 'b0000000-0000-0000-0000-000000000003'   # individual, upcoming
 $t1 = 'b0000000-0000-0000-0000-000000000001'   # team of 3, upcoming
 $t4 = 'b0000000-0000-0000-0000-000000000004'   # completed
-$r1 = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t3 } $tok
-Test-Check 'individual registration accepted' ($r1.code -eq 200 -and $r1.data.ok) ($r1.data | ConvertTo-Json -Compress)
-$r2 = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t3 } $tok
-Test-Check 'second registration refused' ($r2.data.ok -ne $true) ($r2.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t1 } $tok
-Test-Check 'team event without teammates refused' ($r.data.ok -ne $true) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t4 } $tok
-Test-Check 'completed event closed' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/register_for_tournament' @{ p_tournament_id = $t3 } $tok
+Test-Check 'old register_for_tournament revoked' ($r.code -ge 400) $r.code
 $r = Invoke-Api GET "/rest/v1/tournaments?select=id,status,results_published&id=eq.$t4" $null $tok
 Test-Check 'completed event has published results' ($r.data[0].results_published -eq $true) ($r.data | ConvertTo-Json -Compress)
 
@@ -485,6 +479,87 @@ $p1 = (Invoke-Api GET '/rest/v1/points_rules?select=points&position=eq.1' $null 
 Test-Check 'member cannot change points table' ($p1 -eq 100) $p1
 $p0 = (Invoke-Api GET '/rest/v1/points_rules?select=points&position=eq.0' $null $tok).data[0].points
 Test-Check 'participation points preset' ($p0 -eq 10) $p0
+
+# --- Public tournament entries and categories (v0.4) -----------------------
+$tB = 'b0000000-0000-0000-0000-000000000005'; $tV = 'b0000000-0000-0000-0000-000000000006'
+$tVM = 'b0000000-0000-0000-0000-000000000007'; $tTM = 'b0000000-0000-0000-0000-000000000008'
+$tW = 'b0000000-0000-0000-0000-000000000009'
+function New-Mykad($name, $ic) { @{ full_name = $name; id_type = 'mykad'; id_no = $ic } }
+function New-Foreign($name, $no, $country, $g, $by) { @{ full_name = $name; id_type = 'other'; id_no = $no; country = $country; gender = $g; birth_year = $by } }
+function Register-Entry($t, $team, $players, $token = $null) {
+  Invoke-Api POST '/rest/v1/rpc/register_entry' @{ p_tournament_id = $t; p_team_name = $team; p_contact_phone = '012-345 6789'; p_players = @($players) } $token
+}
+$r = Register-Entry $tB 'Pasukan A' @((New-Mykad 'Ali Ujian' '900101-13-5671'), (New-Mykad 'Abu Ujian' '910202135673'))
+Test-Check 'anon registers beregu with mykad' ($r.code -eq 200 -and $r.data.ok -eq $true -and $r.data.entry_id) ($r.data | ConvertTo-Json -Compress)
+$entryA = $r.data.entry_id
+$r = Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tB } $null
+Test-Check 'public entries show names only' ($r.code -eq 200 -and @($r.data).Count -eq 1 -and $r.data[0].players -contains 'Ali Ujian' -and -not ($r.data[0].PSObject.Properties.Name -contains 'id_no') -and -not ($r.data[0].PSObject.Properties.Name -contains 'contact_phone')) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/entry_players?select=id_no' $null $null
+Test-Check 'anon cannot read entry_players' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/entry_players?select=id_no' $null $club
+Test-Check 'club cannot read entry_players' ($r.code -ge 400 -or @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan B' @((New-Mykad 'Ali Lagi' '900101135671'), (New-Mykad 'Siti' '920303135674'))
+Test-Check 'duplicate player refused' ($r.data.code -eq 'duplicate_player' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan C' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '930303-13-5675'))
+Test-Check 'duplicate within team refused' ($r.data.code -eq 'duplicate_player' -and $r.data.index -eq 1) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan D' @((New-Mykad 'X' '93030313567'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'bad mykad refused' ($r.data.code -eq 'bad_id' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan E' @((New-Foreign 'John' 'B1234567' 'Brunei' 'L' ((Get-Date).Year + 1)), (New-Mykad 'Y' '940404135677'))
+Test-Check 'future birth year refused' ($r.data.code -eq 'bad_birth_year' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan F' @((New-Mykad 'Y' '940404135677'))
+Test-Check 'wrong team size refused' ($r.data.code -eq 'team_size' -and $r.data.team_size -eq 2) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB ' ' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'team name required' ($r.data.code -eq 'team_name_required') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tV 'Veteran A' @((New-Mykad 'Tua' '820315135679'), (New-Mykad 'Muda' '830101135671'))
+Test-Check 'veteran age enforced' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'veteran_age') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tV 'Veteran B' @((New-Mykad 'Tua' '820315135679'), (New-Mykad 'Tua Dua' '821231135673'))
+Test-Check 'veteran age counts by year' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tVM 'Mix A' @((New-Mykad 'A' '820315135679'), (New-Mykad 'B' '800101135675'), (New-Mykad 'C' '950101135677'))
+Test-Check 'veteran mix needs exactly one 45+' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'veteran_mix') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tVM 'Mix B' @((New-Mykad 'B' '800101135675'), (New-Mykad 'C' '950101135677'), (New-Mykad 'D' '960101135679'))
+Test-Check 'veteran mix one 45+ accepted' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tTM 'TM A' @((New-Mykad 'A' '900101135671'), (New-Mykad 'B' '910101135673'), (New-Mykad 'C' '920101135675'))
+Test-Check 'triple mix needs both genders' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'mix_gender') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tTM 'TM B' @((New-Mykad 'A' '900101135671'), (New-Mykad 'B' '910101135673'), (New-Mykad 'Siti' '920101135672'))
+Test-Check 'triple mix 2+1 accepted' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tW 'Wanita A' @((New-Mykad 'Siti' '900101135672'), (New-Mykad 'Ali' '910101135671'))
+Test-Check 'wanita women only' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'wanita_only') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tW 'Wanita Brunei' @((New-Foreign 'Nur Brunei' 'a 987-6543' 'Brunei' 'W' 1990), (New-Mykad 'Siti' '900101135672'))
+Test-Check 'foreign player accepted' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $bnd
+$fp = @($r.data | Where-Object { $_.team_name -eq 'Wanita Brunei' })
+Test-Check 'officer sees ID and check-on-site flag' ($fp.Count -eq 1 -and $fp[0].check_on_site -eq $true -and @($fp[0].players | Where-Object { $_.id_no -eq 'A987-6543' -and $_.country -eq 'Brunei' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $null
+Test-Check 'anon cannot list entries with IDs' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $ajk2
+Test-Check 'non-officer cannot list entries' ($r.code -ge 400) $r.code
+$r = Register-Entry $t4 'Lewat' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'closed tournament refused' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tB 'Pasukan G' @((New-Mykad 'G1' '930303135675'), (New-Mykad 'G2' '940404135677')) $club
+Test-Check 'club registers, entry linked to club' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tB } $bnd
+Test-Check 'entry shows club number' (@($r.data | Where-Object { $_.team_name -eq 'Pasukan G' -and $_.club_no -eq 'BBSA-K901' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Register-Entry $tB 'Pasukan H' @((New-Mykad 'H1' '950505135671'), (New-Mykad 'H2' '960606135673'))
+Test-Check 'full tournament refused' ($r.data.code -eq 'full') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $entryA } $ajk2
+Test-Check 'non-officer cannot cancel entry' ($r.data.code -eq 'not_authorized' -or $r.code -ge 400) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $entryA } $bnd
+$n = @((Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tB } $null).data).Count
+Test-Check 'officer cancels entry' ($r.data.ok -eq $true -and $n -eq 1) "$n $($r.data | ConvertTo-Json -Compress)"
+$r = Register-Entry $tB 'Pasukan A2' @((New-Mykad 'Ali Ujian' '900101135671'), (New-Mykad 'Abu Ujian' '910202135673'))
+Test-Check 'cancelled players may enter again' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{} $null
+$done = @($r.data | Where-Object { $_.tournament_id -eq $t4 })
+$up = @($r.data | Where-Object { $_.tournament_id -eq $tB })
+Test-Check 'takwim lists winners' ($r.code -eq 200 -and $done.Count -eq 1 -and $done[0].winners[0].position -eq 1 -and $done[0].winners[0].entry_label -eq 'Pemain Ujian 1') ($done | ConvertTo-Json -Compress -Depth 5)
+Test-Check 'takwim lists upcoming bookings' ($up.Count -eq 1 -and $up[0].category -eq 'beregu' -and $null -eq $up[0].winners) ($up | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2026 } $null
+Test-Check 'takwim filters by year' (@($r.data | Where-Object { $_.tournament_id -eq $tB }).Count -eq 0 -and @($r.data | Where-Object { $_.tournament_id -eq $t4 }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kategori Ujian'; starts_on = '2027-09-01'; ends_on = '2027-09-01'; venue = 'V'; venue_short = 'V'; category = 'triple_veteran' } $bnd
+$tt = @((Invoke-Api GET '/rest/v1/tournaments?select=team_size,category&title=eq.Kategori%20Ujian' $null $null).data)
+Test-Check 'category sets team size' ($r.code -eq 201 -and $tt[0].team_size -eq 3) ($tt | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kategori Salah'; starts_on = '2027-09-01'; ends_on = '2027-09-01'; venue = 'V'; venue_short = 'V'; category = 'individu' } $bnd
+Test-Check 'unknown category refused' ($r.code -ge 400) $r.code
 
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }
