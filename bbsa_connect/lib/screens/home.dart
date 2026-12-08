@@ -113,7 +113,9 @@ class _Hero extends StatelessWidget {
           Positioned(
             right: 2,
             top: top - 2,
-            child: const _Bell(),
+            child: context.watch<Session>().hasNotifications
+                ? const _Bell()
+                : !context.watch<Session>().signedIn ? IconButton(tooltip: context.t('login'), icon: const Icon(Icons.login), onPressed: () => context.push('/login')) : const SizedBox.shrink(),
           ),
         ],
       ),
@@ -223,7 +225,12 @@ class _FeaturedCard extends StatelessWidget {
         load: () => repo.tournaments(completed: false),
         isEmpty: (l) => l.isEmpty,
         emptyKey: 'no_upcoming',
-        builder: (context, list, _) => _FeaturedBody(t: list.first),
+        builder: (context, list, _) => Column(children: [
+          _FeaturedBody(t: list.first),
+          for (final tournament in list.skip(1))
+            ListTile(title: Text(tournament.title), subtitle: Text(fmtRange(context.lang, tournament.startsOn, tournament.endsOn)),
+              onTap: () => context.push('/events/${tournament.id}')),
+        ]),
       ),
     );
   }
@@ -353,10 +360,9 @@ class _Shortcuts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = <(IconData, String, String)>[
-      (Icons.support_agent, 'tile_keahlian', '/keahlian'),
+      (Icons.calendar_month, 'takwim', '/takwim'),
       (Icons.emoji_events, 'tile_kejohanan', '/events'),
-      (Icons.signal_cellular_alt, 'tile_ranking', '/rankings'),
-      (Icons.credit_card, 'tile_yuran', '/yuran'),
+      if (context.watch<Session>().isClub) (Icons.credit_card, 'tile_yuran', '/yuran'),
       (Icons.campaign, 'tile_pengumuman', '/pengumuman'),
       (Icons.photo, 'tile_galeri', '/galeri'),
       (Icons.groups, 'tile_ajk', '/ajk'),

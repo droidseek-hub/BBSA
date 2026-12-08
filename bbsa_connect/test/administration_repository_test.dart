@@ -42,22 +42,19 @@ void main() {
     });
   });
 
-  test(
-    'access uses server permissions, position and acting position',
-    () async {
-      response = {
-        'role': 'member',
-        'position': 'penolong_bendahari',
-        'acting_as': 'bendahari',
-        'perms': ['payments.confirm', 'card.scan'],
-      };
-      final access = await repo.myAccess();
-      expect(requestUri.path, '/rest/v1/rpc/my_access');
-      expect(access.perms, {'payments.confirm', 'card.scan'});
-      expect(access.position, 'penolong_bendahari');
-      expect(access.actingAs, 'bendahari');
-    },
-  );
+  test('access uses the server kind, permissions and position', () async {
+    response = {
+      'role': 'member',
+      'position': 'bendahari',
+      'kind': 'officer',
+      'perms': ['payments.confirm', 'card.scan'],
+    };
+    final access = await repo.myAccess();
+    expect(requestUri.path, '/rest/v1/rpc/my_access');
+    expect(access.perms, {'payments.confirm', 'card.scan'});
+    expect(access.position, 'bendahari');
+    expect(access.kind, 'officer');
+  });
 
   NewMemberInput newMember(String? position) => NewMemberInput(
     fullName: 'Test Member',
@@ -70,7 +67,7 @@ void main() {
     password: 'temporary-password',
   );
 
-  for (final position in [null, 'ajk']) {
+  for (final position in ['pengerusi', 'bendahari']) {
     test('create sends position $position with the member role', () async {
       response = {
         'ok': true,
@@ -178,6 +175,8 @@ void main() {
     for (final entry in {
       'receipt_required': 'receipt_required',
       'already_pending': 'already_pending',
+      'not_club': 'not_club',
+      'club_terminated': 'club_terminated',
     }.entries) {
       response = {'ok': false, 'code': entry.key};
       await expectLater(
@@ -212,8 +211,8 @@ void main() {
             'created_at': '2026-12-07T12:00:00Z',
             'receipt_path': 'uid/receipt.pdf',
             'review_note': 'Checked',
-            'member_no': 'BBSA-0001',
-            'full_name': 'Member',
+            'club_no': 'BBSA-K001',
+            'club_name': 'Kelab',
           },
       ];
       final list = await repo.paymentQueue(null);
@@ -227,6 +226,8 @@ void main() {
         PaymentStatus.rejected,
       ]);
       expect(list.first.reviewNote, 'Checked');
+      expect(list.first.memberNo, 'BBSA-K001');
+      expect(list.first.name, 'Kelab');
       expect(list.first.receiptPath, 'uid/receipt.pdf');
     },
   );
@@ -258,171 +259,17 @@ void main() {
   test('recording a cash payment returns its confirmation status', () async {
     response = {'ok': true, 'status': 'pending'};
     expect(
-      await repo.recordPayment('BBSA-0001', 'cash', null, null),
+      await repo.recordPayment('BBSA-K001', 'cash', null, null),
       PaymentStatus.pending,
     );
     expect(requestUri.path, '/rest/v1/rpc/record_payment');
     expect(body, {
-      'p_member_no': 'BBSA-0001',
+      'p_club_no': 'BBSA-K001',
       'p_method': 'cash',
       'p_receipt_path': null,
       'p_note': null,
     });
   });
-
-  test('current rankings keep tied ranks and filter by gender', () async {
-    response = [
-      {
-        'season': 2026,
-        'gender': 'L',
-        'rank': 10,
-        'full_name': 'First',
-        'points': 50,
-      },
-      {
-        'season': 2026,
-        'gender': 'L',
-        'rank': 10,
-        'full_name': 'Second',
-        'points': 50,
-      },
-      {
-        'season': 2026,
-        'gender': 'W',
-        'rank': 1,
-        'full_name': 'Other',
-        'points': 100,
-      },
-    ];
-    final list = await repo.rankings('L');
-    expect(requestUri.path, '/rest/v1/rpc/top_rankings');
-    expect(body, {'p_season': null});
-    expect(list.map((entry) => entry.name), ['First', 'Second']);
-    expect(list.map((entry) => entry.rank), [10, 10]);
-    expect(list.first.season, 2026);
-  });
-
-  const input = ApplicationInput(
-    fullName: 'Test Applicant',
-    icNo: '900101-13-5678',
-    phone: '+60 11-2233 4455',
-    email: 'Applicant@example.com',
-    gender: 'W',
-  );
-
-  test('submission uses the RPC and returns the server reference', () async {
-    response = {'ok': true, 'reference': 'server-reference'};
-    expect(await repo.submitApplication(input), 'server-reference');
-    expect(requestUri.path, '/rest/v1/rpc/submit_application');
-    expect(body, {
-      'p_full_name': input.fullName,
-      'p_ic_no': input.icNo,
-      'p_phone': input.phone,
-      'p_email': input.email,
-      'p_gender': input.gender,
-    });
-  });
-
-  test('submission preserves the error code and field', () async {
-    response = {'ok': false, 'code': 'already_member', 'field': 'email'};
-    await expectLater(
-      repo.submitApplication(input),
-      throwsA(
-        isA<AppException>()
-            .having((error) => error.code, 'code', 'already_member')
-            .having((error) => error.detail, 'field', 'email'),
-      ),
-    );
-  });
-
-  test('status parses member number and review timestamp', () async {
-    response = [
-      {
-        'status': 'approved',
-        'member_no': 'BBSA-0002',
-        'reviewed_at': '2026-12-07T12:00:00Z',
-      },
-    ];
-    final result = await repo.applicationStatus(' reference ');
-    expect(body, {'app_id': 'reference'});
-    expect(result.status, ApplicationStatus.approved);
-    expect(result.memberNo, 'BBSA-0002');
-    expect(result.reviewedAt, DateTime.utc(2026, 12, 7, 12));
-  });
-
-  test('invalid and missing references use the same message', () async {
-    final notFound = throwsA(
-      isA<AppException>().having(
-        (error) => error.code,
-        'code',
-        'application_reference_not_found',
-      ),
-    );
-    response = {'code': '22P02', 'message': 'invalid uuid'};
-    statusCode = 400;
-    await expectLater(repo.applicationStatus('invalid'), notFound);
-    response = [];
-    statusCode = 200;
-    await expectLater(repo.applicationStatus('missing'), notFound);
-  });
-
-  test(
-    'approval sends optional fields and preserves an email failure',
-    () async {
-      response = {'ok': true, 'member_no': 'BBSA-0002', 'email_sent': false};
-      final result = await repo.approveApplication(
-        'reference',
-        category: ' Ahli Biasa ',
-        expiresOn: DateTime(2027, 12, 31),
-      );
-      expect(requestUri.path, '/functions/v1/members-admin');
-      expect(body, {
-        'action': 'approve_application',
-        'application_id': 'reference',
-        'category': 'Ahli Biasa',
-        'expires_on': '2027-12-31',
-      });
-      expect(result.memberNo, 'BBSA-0002');
-      expect(result.emailSent, isFalse);
-    },
-  );
-
-  test('review conflicts use the application error code', () async {
-    statusCode = 409;
-    response = {'ok': false, 'code': 'not_pending'};
-    await expectLater(
-      repo.rejectApplication('reference', note: ' '),
-      throwsA(
-        isA<AppException>().having(
-          (error) => error.code,
-          'code',
-          'application_not_pending',
-        ),
-      ),
-    );
-    expect(body, {
-      'action': 'reject_application',
-      'application_id': 'reference',
-    });
-  });
-
-  test(
-    'review of a missing application uses the application error code',
-    () async {
-      statusCode = 404;
-      response = {'ok': false, 'code': 'not_found'};
-      await expectLater(
-        repo.approveApplication('reference'),
-        throwsA(
-          isA<AppException>().having(
-            (error) => error.code,
-            'code',
-            'application_not_found',
-          ),
-        ),
-      );
-    },
-  );
 
   test(
     'result save uses one RPC with typed numbers and existing links',

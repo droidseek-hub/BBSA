@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show NetworkAssetBundle;
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
+import 'clubs_api.dart';
 import 'repository.dart';
 
 /// BBSA backend on Supabase. Rules (eligibility, capacity, renewal, payment
@@ -16,9 +19,72 @@ class SupabaseRepository implements Repository {
     });
   }
 
+
+  @override
+  Future<Club?> myClub() => _guard(() async {
+    final row = await _sb.rpc('my_club') as Map<String, dynamic>?;
+    return row == null ? null : Club.fromJson(row);
+  });
+
+  @override
+  Future<List<Club>> listClubs(String query) => _guard(() async {
+    final rows = await _sb.rpc('list_clubs', params: {'p_query': query.trim()}) as List;
+    return [for (final row in rows) Club.fromJson(row as Map<String, dynamic>)];
+  });
+
+  @override
+  Future<Club?> verifyClub(String number) => _guard(() async {
+    final rows = await _sb.rpc('verify_club', params: {'p_club_no': number}) as List;
+    return rows.isEmpty ? null : Club.fromJson(rows.first as Map<String, dynamic>);
+  });
+
+  @override
+  Future<String> createClub(Map<String, String> fields) => _guard(() async {
+    final response = await _sb.functions.invoke('members-admin', body: {...fields, 'action': 'create_club'});
+    final row = response.data as Map<String, dynamic>;
+    if (row['ok'] != true) throw AppException(row['code'] as String? ?? 'error_generic');
+    return row['club_no'] as String;
+  });
+
+  @override
+  Future<void> terminateClub(String number, String reason) async {
+    await _mutation('terminate_club', {'p_club_no': number, 'p_reason': reason});
+  }
+
+  @override
+  Future<void> reinstateClub(String number) async {
+    await _mutation('reinstate_club', {'p_club_no': number});
+  }
+
+  @override
+  Future<EntryResponse> registerEntry(String id, String name, String phone, List<EntryPlayer> players) => _guard(() async {
+    final row = await _sb.rpc('register_entry', params: {
+      'p_tournament_id': id, 'p_team_name': name, 'p_contact_phone': phone,
+      'p_players': players.map((player) => player.toJson()).toList(),
+    });
+    return EntryResponse.fromJson(row as Map<String, dynamic>);
+  });
+
+  @override
+  Future<List<PublicEntry>> publicEntries(String id) => _guard(() async {
+    final rows = await _sb.rpc('public_entries', params: {'p_tournament_id': id}) as List;
+    return [for (final row in rows) PublicEntry.fromJson(row as Map<String, dynamic>)];
+  });
+
+  @override
+  Future<List<CalendarTournament>> takwim(int? year) => _guard(() async {
+    final rows = await _sb.rpc('takwim', params: {'p_year': year}) as List;
+    return [for (final row in rows) CalendarTournament.fromJson(row as Map<String, dynamic>)];
+  });
+
+  @override
+  Future<void> cancelEntry(String id) async {
+    await _mutation('cancel_entry', {'p_entry_id': id});
+  }
+
+  static const _bucket = 'gallery';
   final SupabaseClient _sb;
   final _recovery = StreamController<void>.broadcast();
-  Member? _me;
 
   Future<T> _guard<T>(Future<T> Function() run) async {
     try {
@@ -52,24 +118,16 @@ class SupabaseRepository implements Repository {
 
   // ---------------------------------------------------------------- account
   @override
-  Future<Member?> restoreSession() async {
-    if (_sb.auth.currentSession == null) return null;
-    try {
-      return await currentMember();
-    } on AppException {
-      return null;
-    }
-  }
+  Future<bool> restoreSession() async => _sb.auth.currentSession != null;
 
   @override
-  Future<Member> signIn(String identifier, String password) async {
+  Future<void> signIn(String identifier, String password) async {
     try {
-      return await _guard(() async {
+      await _guard(() async {
         final res = await _sb.functions.invoke('login', body: {'identifier': identifier, 'password': password});
         final data = res.data as Map<String, dynamic>;
         if (data['ok'] != true) throw const AppException('login_failed');
         await _sb.auth.setSession(data['refresh_token'] as String);
-        return currentMember();
       });
     } on AppException catch (e) {
       // The login function answers 401 {code: invalid} / 400 {code: missing}.
@@ -80,94 +138,7 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<void> signOut() async {
-    _me = null;
     await _sb.auth.signOut();
-  }
-
-  @override
-  Future<Member> currentMember() => _guard(() async {
-        final uid = _sb.auth.currentUser?.id;
-        if (uid == null) throw const AppException('login_failed');
-        final row = await _sb.from('members').select().eq('user_id', uid).single();
-        return _me = Member.fromJson(row);
-      });
-
-  @override
-  Future<String> submitApplication(ApplicationInput i) => _guard(() async {
-        final data = await _sb.rpc('submit_application', params: {
-          'p_full_name': i.fullName,
-          'p_ic_no': i.icNo,
-          'p_phone': i.phone,
-          'p_email': i.email,
-          'p_gender': i.gender,
-        }) as Map<String, dynamic>;
-        if (data['ok'] != true) throw AppException(data['code'] as String, data['field'] as String?);
-        return data['reference'] as String;
-      });
-
-  @override
-  Future<ApplicationStatusResult> applicationStatus(String reference) => _guard(() async {
-        try {
-          final rows = await _sb.rpc('application_status', params: {'app_id': reference.trim()}) as List;
-          if (rows.isEmpty) throw const AppException('application_reference_not_found');
-          final row = rows.first as Map<String, dynamic>;
-          final reviewedAt = row['reviewed_at'] as String?;
-          return ApplicationStatusResult(
-            status: ApplicationStatus.values.byName(row['status'] as String),
-            memberNo: row['member_no'] as String?,
-            reviewedAt: reviewedAt == null ? null : DateTime.parse(reviewedAt),
-            reviewNote: row['review_note'] as String?,
-          );
-        } on PostgrestException catch (e) {
-          if (e.code == '22P02') throw const AppException('application_reference_not_found');
-          rethrow;
-        }
-      });
-
-  @override
-  Future<List<PendingApplication>> pendingApplications() => _guard(() async {
-        final rows = await _sb
-            .from('applications')
-            .select('id, full_name, ic_no, phone, email, gender, category, submitted_at')
-            .eq('status', 'pending')
-            .order('submitted_at', ascending: true);
-        return rows.map(PendingApplication.fromJson).toList();
-      });
-
-  @override
-  Future<ApplicationApproval> approveApplication(String id, {String? category, DateTime? expiresOn}) async {
-    final data = await _reviewApplication({
-      'action': 'approve_application',
-      'application_id': id,
-      if (category != null && category.trim().isNotEmpty) 'category': category.trim(),
-      if (expiresOn != null) 'expires_on': _day(expiresOn),
-    });
-    return ApplicationApproval(memberNo: data['member_no'] as String, emailSent: data['email_sent'] == true);
-  }
-
-  @override
-  Future<void> rejectApplication(String id, {String? note}) async {
-    await _reviewApplication({
-      'action': 'reject_application',
-      'application_id': id,
-      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
-    });
-  }
-
-  Future<Map<String, dynamic>> _reviewApplication(Map<String, dynamic> body) async {
-    try {
-      return await _guard(() async {
-        final res = await _sb.functions.invoke('members-admin', body: body);
-        final data = res.data as Map<String, dynamic>;
-        if (data['ok'] != true) throw AppException((data['code'] as String?) ?? 'error_generic');
-        return data;
-      });
-    } on AppException catch (e) {
-      if (e.code == 'not_found' || e.code == 'not_pending') {
-        throw AppException('application_${e.code}');
-      }
-      rethrow;
-    }
   }
 
   @override
@@ -185,17 +156,6 @@ class SupabaseRepository implements Repository {
 
   @override
   Stream<void> get passwordRecovery => _recovery.stream;
-
-  @override
-  Future<Member> uploadPhoto(Uint8List bytes, String extension) => _guard(() async {
-        final uid = _sb.auth.currentUser!.id;
-        final path = '$uid/photo_${DateTime.now().millisecondsSinceEpoch}.$extension';
-        await _sb.storage.from('avatars').uploadBinary(path, bytes,
-            fileOptions: FileOptions(contentType: 'image/$extension', upsert: true));
-        final url = _sb.storage.from('avatars').getPublicUrl(path);
-        await _sb.from('members').update({'photo_url': url}).eq('user_id', uid);
-        return currentMember();
-      });
 
   // ------------------------------------------------------------ tournaments
   @override
@@ -220,45 +180,6 @@ class SupabaseRepository implements Repository {
             .eq('tournament_id', tournamentId)
             .order('position', ascending: true);
         return [for (final r in rows) TournamentResult(r['position'] as int, r['entry_label'] as String)];
-      });
-
-  @override
-  Future<bool> isRegistered(String tournamentId) => _guard(() async {
-        final me = _me ?? await currentMember();
-        final rows = await _sb
-            .from('registration_members')
-            .select('registration_id')
-            .eq('tournament_id', tournamentId)
-            .eq('member_id', me.id);
-        return rows.isNotEmpty;
-      });
-
-  @override
-  Future<RegistrationResult> register(String tournamentId,
-          {String? teamName, List<String> teammates = const []}) =>
-      _guard(() async {
-        final r = await _sb.rpc('register_for_tournament', params: {
-          'p_tournament_id': tournamentId,
-          'p_team_name': teamName,
-          'p_teammates': teammates,
-        }) as Map<String, dynamic>;
-        return RegistrationResult(
-          ok: r['ok'] == true,
-          code: r['code'] as String?,
-          memberNo: r['member_no'] as String?,
-          teamSize: r['team_size'] as int?,
-        );
-      });
-
-  // --------------------------------------------------------------- rankings
-  @override
-  Future<List<RankingEntry>> rankings(String gender) => _guard(() async {
-        final rows = await _sb.rpc('top_rankings', params: {'p_season': null}) as List;
-        return [
-          for (final r in rows)
-            if (r['gender'] == gender)
-              RankingEntry(rank: r['rank'] as int, name: r['full_name'] as String, points: r['points'] as int, season: r['season'] as int),
-        ];
       });
 
   // -------------------------------------------------------------------- fees
@@ -335,11 +256,9 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<List<Payment>> payments() => _guard(() async {
-        final me = _me ?? await currentMember();
         final rows = await _sb
             .from('payments')
             .select('id, amount, status, created_at, paid_at, method, review_note')
-            .eq('member_id', me.id)
             .order('created_at', ascending: false);
         return rows.map(Payment.fromJson).toList();
       });
@@ -385,9 +304,9 @@ class SupabaseRepository implements Repository {
   }
 
   @override
-  Future<PaymentStatus> recordPayment(String memberNo, String method, String? path, String? note) async {
+  Future<PaymentStatus> recordPayment(String clubNo, String method, String? path, String? note) async {
     final result = await _mutation('record_payment', {
-      'p_member_no': memberNo, 'p_method': method, 'p_receipt_path': path, 'p_note': note,
+      'p_club_no': clubNo, 'p_method': method, 'p_receipt_path': path, 'p_note': note,
     });
     return PaymentStatus.values.byName(result['status'] as String);
   }
@@ -403,24 +322,6 @@ class SupabaseRepository implements Repository {
   });
 
   @override
-  Future<List<Member>> members() => _guard(() async {
-    // Page through PostgREST's row limit so search includes the entire directory.
-    final members = <Member>[];
-    const pageSize = 500;
-    while (true) {
-      final rows = await _sb.from('members').select().order('member_no')
-          .range(members.length, members.length + pageSize - 1);
-      members.addAll(rows.map(Member.fromJson));
-      if (rows.length < pageSize) return members;
-    }
-  });
-
-  @override
-  Future<void> updateMember(String memberNo, Map<String, dynamic> fields) async {
-    await _mutation('update_member', {'p_member_no': memberNo, 'p_fields': fields});
-  }
-
-  @override
   Future<List<Map<String, dynamic>>> positionHolders() =>
       _guard(() => _sb.from('association_committee').select().order('sort'));
 
@@ -429,27 +330,6 @@ class SupabaseRepository implements Repository {
     final result = await _mutation('assign_position', {'p_member_no': memberNo, 'p_position': position});
     return result['replaced_member_no'] as String?;
   }
-
-  @override
-  Future<void> setActing(String memberNo, DateTime? until) async {
-    await _mutation('set_acting', {'p_member_no': memberNo, 'p_until': until == null ? null : _day(until)});
-  }
-
-  @override
-  Future<Map<int, int>> pointsRules() => _guard(() async {
-    final rows = await _sb.from('points_rules').select('position, points').order('position');
-    return {for (final row in rows) row['position'] as int: row['points'] as int};
-  });
-
-  @override
-  Future<void> savePoints(int position, int points) => _guard(() async {
-    await _sb.from('points_rules').upsert({'position': position, 'points': points});
-  });
-
-  @override
-  Future<void> deletePoints(int position) => _guard(() async {
-    await _sb.from('points_rules').delete().eq('position', position);
-  });
 
   @override
   Future<List<Map<String, dynamic>>> auditEntries(String? table) => _guard(() async {
@@ -496,15 +376,14 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<void> markRead(String notificationId) => _guard(() async {
-        final me = _me ?? await currentMember();
-        await _sb.from('notification_reads').upsert({'notification_id': notificationId, 'member_id': me.id});
+        await _sb.rpc('mark_notifications_read', params: {'p_ids': [notificationId]});
       });
 
   @override
   Future<List<Album>> albums() => _guard(() async {
         final rows = await _sb
             .from('gallery_albums')
-            .select('id, title, event_date, cover_path, gallery_photos(count)')
+            .select('id, title, event_date, cover_path, tournament_id, tournaments(title), gallery_photos(count)')
             .order('event_date', ascending: false);
         final urls = await _albumUrls(rows.map((row) => row['cover_path'] as String?).nonNulls);
         return [
@@ -514,6 +393,8 @@ class SupabaseRepository implements Repository {
               title: r['title'] as String,
               date: r['event_date'] == null ? null : DateTime.parse(r['event_date'] as String),
               coverUrl: urls[r['cover_path']],
+              tournamentId: r['tournament_id'] as String?,
+              tournamentTitle: r['tournaments']?['title'] as String?,
               coverPath: r['cover_path'] as String?,
               count: ((r['gallery_photos'] as List).firstOrNull?['count'] as int?) ?? 0,
             ),
@@ -531,14 +412,15 @@ class SupabaseRepository implements Repository {
       });
 
   Future<Map<String, String>> _albumUrls(Iterable<String> paths) async {
-    final unique = paths.toSet().toList();
-    if (unique.isEmpty) return {};
-    final signed = await _sb.storage.from('albums').createSignedUrlsResult(unique, 3600);
-    return {for (final item in signed.whereType<SignedUrlSuccess>()) item.path: item.signedUrl};
+    return {for (final path in paths) path: _sb.storage.from('albums').getPublicUrl(path)};
   }
 
   @override
-  Future<Uint8List> downloadPhoto(String path) => _guard(() => _sb.storage.from('albums').download(path));
+  Future<Uint8List> downloadPhoto(String path) => _guard(() async {
+    final url = _sb.storage.from('albums').getPublicUrl(path);
+    final bytes = await NetworkAssetBundle(Uri.parse(url)).load(url);
+    return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+  });
 
   @override
   Future<String> uploadAlbumPhoto(String albumId, Uint8List bytes, String extension) => _guard(() async {
@@ -567,32 +449,16 @@ class SupabaseRepository implements Repository {
 
   // ---------------------------------------------------------------- officials
   @override
-  Future<VerifiedMember?> verifyMember(String memberNo) => _guard(() async {
-        final rows = await _sb.rpc('verify_member', params: {'p_member_no': memberNo}) as List;
-        if (rows.isEmpty) return null;
-        final r = rows.first as Map<String, dynamic>;
-        return VerifiedMember(
-          memberNo: r['member_no'] as String,
-          fullName: r['full_name'] as String,
-          category: r['category'] as String,
-          photoUrl: r['photo_url'] as String?,
-          expiresOn: r['expires_on'] == null ? null : DateTime.parse(r['expires_on'] as String),
-        );
-      });
-
-  // -------------------------------------------------------------------- admin
-  static const _bucket = 'gallery';
-
-  @override
   Future<List<Tournament>> adminTournaments({required bool completed, DateTime? from, DateTime? to}) => _guard(() async {
-        var query = _sb.from('tournaments').select('*, registrations(count)')
+        var query = _sb.from('tournaments').select('*, tournament_entries(count)')
+            .eq('tournament_entries.status', 'confirmed')
             .eq('status', completed ? 'completed' : 'upcoming');
         if (from != null) query = query.gte('ends_on', _day(from));
         if (to != null) query = query.lte('starts_on', _day(to));
         final rows = await query.order('starts_on', ascending: !completed);
         return [
           for (final r in rows)
-            Tournament.fromJson(r).withEntries(((r['registrations'] as List).firstOrNull?['count'] as int?) ?? 0),
+            Tournament.fromJson(r).withEntries(((r['tournament_entries'] as List).firstOrNull?['count'] as int?) ?? 0),
         ];
       });
 
@@ -614,24 +480,10 @@ class SupabaseRepository implements Repository {
       });
 
   @override
-  Future<List<EntryRow>> tournamentEntries(String tournamentId) => _guard(() async {
-        final rows = await _sb
-            .from('registrations')
-            .select('team_name, status, created_at, registration_members(members(member_no, full_name))')
-            .eq('tournament_id', tournamentId)
-            .order('created_at', ascending: true);
-        return [
-          for (final r in rows)
-            EntryRow(
-              teamName: r['team_name'] as String?,
-              status: r['status'] as String,
-              players: [
-                for (final rm in r['registration_members'] as List)
-                  if (rm['members'] != null) '${rm['members']['member_no']} ${rm['members']['full_name']}',
-              ],
-            ),
-        ];
-      });
+  Future<List<EntryRow>> tournamentEntries(String id) => _guard(() async {
+    final rows = await _sb.rpc('entry_list', params: {'p_tournament_id': id}) as List;
+    return [for (final row in rows) EntryRow.fromJson(row as Map<String, dynamic>)];
+  });
 
   @override
   Future<List<PlayerSearchResult>> searchMembers(String query, {int limit = 20}) =>
@@ -731,11 +583,12 @@ class SupabaseRepository implements Repository {
   }
 
   @override
-  Future<String> saveAlbum(String? id, {required String title, DateTime? date, String? coverUrl}) => _guard(() async {
+  Future<String> saveAlbum(String? id, {required String title, DateTime? date, String? coverUrl, String? tournamentId}) => _guard(() async {
         final fields = {
           'title': title.trim(),
           'event_date': date == null ? null : _day(date),
           'cover_path': coverUrl,
+          'tournament_id': tournamentId,
         };
         if (id == null) {
           final row = await _sb.from('gallery_albums').insert(fields).select('id').single();
@@ -785,30 +638,12 @@ class SupabaseRepository implements Repository {
         await _sb.from('gallery_albums').update({'cover_path': urls.first}).eq('id', albumId).isFilter('cover_path', null);
       });
 
-  @override
-  Future<List<StaffMember>> staff() => _guard(() async {
-        final rows = await _sb
-            .from('members')
-            .select('member_no, full_name, role')
-            .neq('role', 'member')
-            .order('member_no', ascending: true);
-        return [for (final r in rows) _staff(r)];
-      });
-
   StaffMember _staff(Map<String, dynamic> r) => StaffMember(
         memberNo: r['member_no'] as String,
         fullName: r['full_name'] as String,
         role: r['role'] as String,
         position: r['position'] as String?,
       );
-
-  @override
-  Future<StaffMember> setRole(String memberNo, String role) => _guard(() async {
-        final r = await _sb.rpc('set_member_role', params: {'p_member_no': memberNo, 'p_role': role})
-            as Map<String, dynamic>;
-        if (r['ok'] != true) throw AppException((r['code'] as String?) ?? 'error_generic', memberNo);
-        return _staff(r);
-      });
 
   @override
   Future<StaffMember> createMember(NewMemberInput i) => _guard(() async {

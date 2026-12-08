@@ -248,18 +248,22 @@ class GalleryScreen extends StatelessWidget {
       body: AsyncView<List<Album>>(
         load: repo.albums,
         isEmpty: (l) => l.isEmpty,
-        builder: (context, list, _) => GridView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
-          itemCount: list.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.8,
-          ),
-          itemBuilder: (context, i) {
-            final a = list[i];
-            return Material(
+        builder: (context, list, _) {
+          final groups = <String?, List<Album>>{};
+          for (final album in list) {
+            (groups[album.tournamentId] ??= []).add(album);
+          }
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
+            children: [
+              for (final group in groups.values) ...[
+                if (group.first.tournamentTitle case final title?)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(title, style: roboto(size: 18, weight: FontWeight.w700))),
+                GridView.count(
+                  shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+                  crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.8,
+                  children: [for (final a in group) Material(
               color: C.surface,
               borderRadius: BorderRadius.circular(14),
               clipBehavior: Clip.antiAlias,
@@ -284,9 +288,13 @@ class GalleryScreen extends StatelessWidget {
                   ],
                 ),
               ),
-            );
-          },
-        ),
+            ),],
+                ),
+                const SizedBox(height: 12),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'models.dart';
+import 'clubs_api.dart';
 
 /// Error codes surfaced to the UI as translated messages.
 class AppException implements Exception {
@@ -13,28 +14,40 @@ class AppException implements Exception {
 
 /// Everything the app reads or writes. [SupabaseRepository] talks to the BBSA backend.
 abstract class Repository {
+
+  Future<Club?> myClub();
+
+  Future<List<Club>> listClubs(String query);
+
+  Future<Club?> verifyClub(String number);
+
+  Future<String> createClub(Map<String, String> fields);
+
+  Future<void> terminateClub(String number, String reason);
+
+  Future<void> reinstateClub(String number);
+
+  Future<EntryResponse> registerEntry(String id, String name, String phone, List<EntryPlayer> players);
+
+  Future<List<PublicEntry>> publicEntries(String id);
+
+  Future<List<CalendarTournament>> takwim(int? year);
+
+  Future<void> cancelEntry(String id);
+
   // account
   Future<MemberAccess> myAccess();
-  Future<Member?> restoreSession();
-  Future<Member> signIn(String identifier, String password);
+  Future<bool> restoreSession();
+  Future<void> signIn(String identifier, String password);
   Future<void> signOut();
-  Future<Member> currentMember();
-  Future<String> submitApplication(ApplicationInput input); // returns reference id
-  Future<ApplicationStatusResult> applicationStatus(String reference);
   Future<String> requestPasswordReset(String identifier, String phoneLast4); // masked email
   Future<void> updatePassword(String newPassword);
   Stream<void> get passwordRecovery;
-  Future<Member> uploadPhoto(Uint8List bytes, String extension);
 
   // tournaments
   Future<List<Tournament>> tournaments({required bool completed, DateTime? from, DateTime? to});
   Future<Tournament> tournament(String id);
   Future<List<TournamentResult>> results(String tournamentId);
-  Future<RegistrationResult> register(String tournamentId, {String? teamName, List<String> teammates});
-  Future<bool> isRegistered(String tournamentId);
-
-  // rankings
-  Future<List<RankingEntry>> rankings(String gender);
 
   // fees
   Future<double> annualFee();
@@ -49,18 +62,12 @@ abstract class Repository {
   Future<List<Payment>> paymentQueue(String? status);
   Future<String> receiptUrl(String path);
   Future<void> reviewPayment(String id, bool approve, String? note);
-  Future<PaymentStatus> recordPayment(String memberNo, String method, String? path, String? note);
+  Future<PaymentStatus> recordPayment(String clubNo, String method, String? path, String? note);
   Future<void> voidPayment(String id, String note);
   Future<void> updateAnnualFee(double amount);
 
-  Future<List<Member>> members();
-  Future<void> updateMember(String memberNo, Map<String, dynamic> fields);
   Future<List<Map<String, dynamic>>> positionHolders();
   Future<String?> assignPosition(String memberNo, String? position);
-  Future<void> setActing(String memberNo, DateTime? until);
-  Future<Map<int, int>> pointsRules();
-  Future<void> savePoints(int position, int points);
-  Future<void> deletePoints(int position);
   Future<List<Map<String, dynamic>>> auditEntries(String? table);
 
   // association info
@@ -75,13 +82,7 @@ abstract class Repository {
   Future<List<CommitteeMember>> committee();
   Future<List<ContactChannel>> contacts();
 
-  // officials
-  Future<VerifiedMember?> verifyMember(String memberNo);
-
   // administration
-  Future<List<PendingApplication>> pendingApplications();
-  Future<ApplicationApproval> approveApplication(String id, {String? category, DateTime? expiresOn});
-  Future<void> rejectApplication(String id, {String? note});
   Future<List<Tournament>> adminTournaments({required bool completed, DateTime? from, DateTime? to});
   /// Inserts when [id] is null. [fields] are tournaments columns. Returns the id.
   Future<String> saveTournament(String? id, Map<String, dynamic> fields);
@@ -95,15 +96,12 @@ abstract class Repository {
   Future<void> setResultsPublished(String tournamentId, bool publish);
   /// Uploads to the public gallery bucket under [folder]; returns the URL.
   Future<String> uploadImage(Uint8List bytes, String extension, String folder);
-  Future<String> saveAlbum(String? id, {required String title, DateTime? date, String? coverUrl});
+  Future<String> saveAlbum(String? id, {required String title, DateTime? date, String? coverUrl, String? tournamentId});
   Future<void> deleteAlbum(String id);
   Future<List<AdminPhoto>> adminPhotos(String albumId);
   Future<void> addPhotos(String albumId, List<String> urls);
   Future<void> deletePhoto(AdminPhoto photo);
 
-  // system roles and account creation
-  /// Members whose role is not 'member' (admins, committee, officials).
-  Future<List<StaffMember>> staff();
-  Future<StaffMember> setRole(String memberNo, String role);
+  // Officer account creation
   Future<StaffMember> createMember(NewMemberInput input);
 }

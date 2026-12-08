@@ -53,87 +53,19 @@ class PaymentInfo {
 }
 
 class MemberAccess {
-  const MemberAccess({this.perms = const {}, this.position, this.actingAs});
+  const MemberAccess({this.perms = const {}, this.position, this.kind = 'member', this.role, this.clubNo});
 
   final Set<String> perms;
   final String? position;
-  final String? actingAs;
+  final String kind;
+  final String? role, clubNo;
 
   factory MemberAccess.fromJson(Map<String, dynamic> row) => MemberAccess(
         perms: Set.unmodifiable((row['perms'] as List).cast<String>()),
         position: row['position'] as String?,
-        actingAs: row['acting_as'] as String?,
-      );
-}
-
-class Member {
-  const Member({
-    required this.id,
-    required this.memberNo,
-    required this.fullName,
-    required this.phone,
-    required this.email,
-    required this.gender,
-    required this.category,
-    required this.photoUrl,
-    required this.role,
-    this.shortName,
-    required this.joinedOn,
-    required this.expiresOn,
-  });
-
-  final String id;
-  final String memberNo;
-  final String fullName;
-  final String phone;
-  final String? email;
-  final String gender; // L / W
-  final String category;
-  final String? photoUrl;
-  final String role; // member, official, committee, admin
-  final String? shortName;
-  final DateTime joinedOn;
-  final DateTime? expiresOn;
-
-  MemberStatus get status => statusFor(expiresOn);
-
-
-  /// 0123456789 -> 012-345 6789
-  String get phoneDisplay {
-    final p = phone;
-    if (p.length == 10) return '${p.substring(0, 3)}-${p.substring(3, 6)} ${p.substring(6)}';
-    if (p.length == 11) return '${p.substring(0, 3)}-${p.substring(3, 7)} ${p.substring(7)}';
-    return p;
-  }
-
-  Member copyWith({String? photoUrl, DateTime? expiresOn}) => Member(
-        id: id,
-        memberNo: memberNo,
-        fullName: fullName,
-        phone: phone,
-        email: email,
-        gender: gender,
-        category: category,
-        photoUrl: photoUrl ?? this.photoUrl,
-        role: role,
-        shortName: shortName,
-        joinedOn: joinedOn,
-        expiresOn: expiresOn ?? this.expiresOn,
-      );
-
-  factory Member.fromJson(Map<String, dynamic> j) => Member(
-        id: j['id'] as String,
-        memberNo: j['member_no'] as String,
-        fullName: j['full_name'] as String,
-        phone: j['phone'] as String,
-        email: j['email'] as String?,
-        gender: j['gender'] as String,
-        category: j['category'] as String,
-        photoUrl: j['photo_url'] as String?,
-        role: j['role'] as String,
-        shortName: j['short_name'] as String?,
-        joinedOn: _date(j['joined_on'])!,
-        expiresOn: _date(j['expires_on']),
+        kind: row['kind'] as String? ?? 'member',
+        role: row['role'] as String?,
+        clubNo: row['club_no'] as String?,
       );
 }
 
@@ -157,6 +89,7 @@ class Tournament {
     required this.completed,
     required this.resultsPublished,
     this.entries = 0,
+    this.category,
   });
 
   final String id;
@@ -177,10 +110,11 @@ class Tournament {
   final bool completed;
   final bool resultsPublished;
   final int entries;
+  final String? category;
 
   bool get registrationOpen {
     final now = DateTime.now();
-    if (completed) return false;
+    if (completed || category == null) return false;
     if (registrationOpens != null && now.isBefore(registrationOpens!)) return false;
     if (registrationCloses != null && now.isAfter(registrationCloses!)) return false;
     return true;
@@ -205,9 +139,11 @@ class Tournament {
         completed: completed,
         resultsPublished: resultsPublished,
         entries: n,
+        category: category,
       );
 
   factory Tournament.fromJson(Map<String, dynamic> j) => Tournament(
+        category: j['category'] as String?,
         id: j['id'] as String,
         title: j['title'] as String,
         startsOn: _date(j['starts_on'])!,
@@ -234,14 +170,6 @@ class TournamentResult {
   final String label;
 }
 
-class RankingEntry {
-  const RankingEntry({required this.rank, required this.name, required this.points, this.season});
-  final int? season;
-  final int rank;
-  final String name;
-  final int points;
-}
-
 enum PaymentStatus { success, pending, failed, rejected, voided }
 
 class Payment {
@@ -258,8 +186,8 @@ class Payment {
         reviewNote: j['review_note'] as String?,
         receiptPath: j['receipt_path'] as String?,
         memberNote: j['member_note'] as String?,
-        memberNo: j['member_no'] as String?,
-        name: j['full_name'] as String?,
+        memberNo: j['club_no'] as String?,
+        name: j['club_name'] as String?,
         date: DateTime.parse((j['paid_at'] ?? j['created_at']) as String).toLocal(),
         amount: (j['amount'] as num).toDouble(),
         status: j['status'] == 'void' ? PaymentStatus.voided : PaymentStatus.values.byName(j['status'] as String),
@@ -302,8 +230,8 @@ class AppNotification {
 }
 
 class Album {
-  const Album({required this.id, required this.title, required this.date, required this.coverUrl, this.coverPath, required this.count});
-  final String? coverPath;
+  const Album({required this.id, required this.title, required this.date, required this.coverUrl, this.coverPath, this.tournamentId, this.tournamentTitle, required this.count});
+  final String? coverPath, tournamentId, tournamentTitle;
   final String id;
   final String title;
   final DateTime? date;
@@ -360,13 +288,6 @@ class ResultRow {
 }
 
 /// One entry in a tournament, for the committee's entry list.
-class EntryRow {
-  const EntryRow({required this.teamName, required this.players, required this.status});
-  final String? teamName;
-  final List<String> players; // "BBSA-0001 Name"
-  final String status;
-}
-
 class StaffMember {
   const StaffMember({required this.memberNo, required this.fullName, required this.role, this.position});
   final String memberNo;
@@ -410,81 +331,4 @@ class ContactChannel {
   final String kind;
   final String label;
   final String value;
-}
-
-class RegistrationResult {
-  const RegistrationResult({required this.ok, this.code, this.memberNo, this.teamSize});
-  final bool ok;
-  final String? code;
-  final String? memberNo;
-  final int? teamSize;
-}
-
-class ApplicationInput {
-  const ApplicationInput({
-    required this.fullName,
-    required this.icNo,
-    required this.phone,
-    required this.email,
-    required this.gender,
-  });
-  final String fullName;
-  final String icNo;
-  final String phone;
-  final String email;
-  final String gender;
-}
-
-enum ApplicationStatus { pending, approved, rejected }
-
-class ApplicationStatusResult {
-  const ApplicationStatusResult({
-    required this.status,
-    this.memberNo,
-    this.reviewedAt,
-    this.reviewNote,
-  });
-
-  final ApplicationStatus status;
-  final String? memberNo;
-  final DateTime? reviewedAt;
-  final String? reviewNote;
-}
-
-class PendingApplication {
-  PendingApplication.fromJson(Map<String, dynamic> row)
-      : id = row['id'] as String,
-        fullName = row['full_name'] as String,
-        icNo = row['ic_no'] as String,
-        phone = row['phone'] as String,
-        email = row['email'] as String,
-        gender = row['gender'] as String,
-        category = row['category'] as String,
-        submittedAt = DateTime.parse(row['submitted_at'] as String);
-
-  final String id, fullName, icNo, phone, email, gender, category;
-  final DateTime submittedAt;
-}
-
-class ApplicationApproval {
-  const ApplicationApproval({required this.memberNo, required this.emailSent});
-
-  final String memberNo;
-  final bool emailSent;
-}
-
-class VerifiedMember {
-  const VerifiedMember({
-    required this.memberNo,
-    required this.fullName,
-    required this.category,
-    required this.photoUrl,
-    required this.expiresOn,
-  });
-  final String memberNo;
-  final String fullName;
-  final String category;
-  final String? photoUrl;
-  final DateTime? expiresOn;
-  MemberStatus get status => statusFor(expiresOn);
 }

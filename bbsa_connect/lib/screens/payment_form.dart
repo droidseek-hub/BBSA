@@ -301,7 +301,7 @@ class _PaymentFormState extends State<PaymentForm> {
                   controller: _member,
                   enabled: !_busy,
                   decoration: InputDecoration(
-                    labelText: context.t('f_member_no'),
+                    labelText: context.t('club_number'),
                   ),
                 ),
                 DropdownButtonFormField<String>(

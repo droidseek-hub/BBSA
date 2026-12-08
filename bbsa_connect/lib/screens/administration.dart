@@ -148,160 +148,6 @@ String _memberNo(Map<String, String> values) {
   return number;
 }
 
-class MembersDirectoryScreen extends StatefulWidget {
-  const MembersDirectoryScreen({super.key});
-
-  @override
-  State<MembersDirectoryScreen> createState() => _MembersDirectoryScreenState();
-}
-
-class _MembersDirectoryScreenState extends State<MembersDirectoryScreen> {
-  String _query = '';
-  int _version = 0;
-
-  Future<void> _details(Member member, Session session) async {
-    final edit = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(member.fullName),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(member.memberNo),
-            if (member.shortName case final name?) Text(name),
-            Text(member.phoneDisplay),
-            if (member.email case final email?) Text(email),
-            Text(member.category),
-            Text(context.t(member.gender == 'L' ? 'lelaki' : 'wanita')),
-            Text(context.t(_statusKey(member))),
-            if (member.expiresOn case final date?)
-              Text(fmtDate(context.lang, date)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.t('close')),
-          ),
-          if (context.watch<Session>().allows('members.edit'))
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.t('edit')),
-            ),
-        ],
-      ),
-    );
-    if (edit != true || !mounted) return;
-    final saved = await _edit(
-      context,
-      'edit_member',
-      [
-        _Input('full_name', 'f_full_name', value: member.fullName),
-        _Input('short_name', 'short_name', value: member.shortName ?? ''),
-        _Input(
-          'phone',
-          'f_phone',
-          value: member.phone,
-          keyboard: TextInputType.phone,
-        ),
-        _Input(
-          'gender',
-          'f_gender',
-          value: member.gender,
-          options: const {'L': 'lelaki', 'W': 'wanita'},
-        ),
-        _Input('category', 'f_category', value: member.category),
-      ],
-      (values) async {
-        final original = {
-          'full_name': member.fullName,
-          'short_name': member.shortName ?? '',
-          'phone': member.phone,
-          'gender': member.gender,
-          'category': member.category,
-        };
-        final changes = Map.of(values)
-          ..removeWhere((key, value) => original[key]?.trim() == value);
-        if (changes.isEmpty) return null;
-        await session.repo.updateMember(member.memberNo, changes);
-        if (member.id == session.member?.id) await session.refresh();
-        return null;
-      },
-    );
-    if (saved && mounted) setState(() => _version++);
-  }
-
-  String _statusKey(Member member) => switch (member.status) {
-    MemberStatus.aktif => 'aktif',
-    MemberStatus.tamat => 'tamat',
-    MemberStatus.tidakAktif => 'tidak_aktif',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final session = context.watch<Session>();
-    return InnerScaffold(
-      title: context.t('members_directory'),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                labelText: context.t('search_members'),
-              ),
-              onChanged: (value) =>
-                  setState(() => _query = value.trim().toLowerCase()),
-            ),
-          ),
-          if (session.allows('members.create'))
-            TextButton(
-              onPressed: () async {
-                await context.push('/admin/ahli/baru');
-                if (mounted) setState(() => _version++);
-              },
-              child: Text(context.t('new_member')),
-            ),
-          Expanded(
-            child: AsyncView<List<Member>>(
-              key: ValueKey(_version),
-              load: session.repo.members,
-              builder: (context, rows, _) {
-                final matches = rows
-                    .where(
-                      (member) =>
-                          '${member.memberNo} ${member.fullName} ${member.shortName ?? ''}'
-                              .toLowerCase()
-                              .contains(_query),
-                    )
-                    .toList();
-                if (matches.isEmpty) {
-                  return Center(child: Text(context.t('empty')));
-                }
-                return ListView.builder(
-                  itemCount: matches.length,
-                  itemBuilder: (context, index) {
-                    final member = matches[index];
-                    return ListTile(
-                      title: Text(member.fullName),
-                      subtitle: Text(
-                        "${member.memberNo} · ${context.t(_statusKey(member))}",
-                      ),
-                      onTap: () => _details(member, session),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class PositionsScreen extends StatefulWidget {
   const PositionsScreen({super.key});
 
@@ -346,31 +192,6 @@ class _PositionsScreenState extends State<PositionsScreen> {
     if (saved && mounted) setState(() => _version++);
   }
 
-  Future<void> _acting(Session session, String number, bool end) async {
-    DateTime? until;
-    if (!end) {
-      final today = DateUtils.dateOnly(DateTime.now());
-      until = await showDatePicker(
-        context: context,
-        initialDate: today,
-        firstDate: today,
-        lastDate: DateTime(today.year + 1, today.month, today.day),
-      );
-      if (until == null || !mounted) return;
-    }
-    final saved = await _edit(
-      context,
-      end ? 'end_acting' : 'set_acting',
-      [_Input('member_no', 'f_member_no', value: number)],
-      (values) async {
-        await session.repo.setActing(_memberNo(values), until);
-        await session.refreshAccess();
-        return null;
-      },
-    );
-    if (saved && mounted) setState(() => _version++);
-  }
-
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
@@ -386,8 +207,8 @@ class _PositionsScreenState extends State<PositionsScreen> {
                 child: Text(context.t('assign_position')),
               ),
               TextButton(
-                onPressed: () => context.push('/admin/jawatan/peranan'),
-                child: Text(context.t('roles')),
+                onPressed: () => context.push('/admin/ahli/baru'),
+                child: Text(context.t('create_officer')),
               ),
             ],
           ),
@@ -409,30 +230,6 @@ class _PositionsScreenState extends State<PositionsScreen> {
                         no: row['member_no'] as String,
                         position: row['position'] as String,
                       ),
-                      trailing:
-                          const {
-                            'timbalan_pengerusi',
-                            'penolong_setiausaha',
-                            'penolong_bendahari',
-                          }.contains(row['position'])
-                          ? PopupMenuButton<bool>(
-                              onSelected: (end) => _acting(
-                                session,
-                                row['member_no'] as String,
-                                end,
-                              ),
-                              itemBuilder: (_) => [
-                                PopupMenuItem(
-                                  value: false,
-                                  child: Text(context.t('set_acting')),
-                                ),
-                                PopupMenuItem(
-                                  value: true,
-                                  child: Text(context.t('end_acting')),
-                                ),
-                              ],
-                            )
-                          : null,
                     ),
                 ],
               ),
@@ -691,101 +488,6 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class PointsRulesScreen extends StatefulWidget {
-  const PointsRulesScreen({super.key});
-
-  @override
-  State<PointsRulesScreen> createState() => _PointsRulesScreenState();
-}
-
-class _PointsRulesScreenState extends State<PointsRulesScreen> {
-  int _version = 0;
-
-  Future<void> _rule(
-    Repository repo,
-    Map<int, int> rules, {
-    int? position,
-  }) async {
-    final saved = await _edit(
-      context,
-      position == null ? 'add_points_rule' : 'edit_points_rule',
-      [
-        if (position == null)
-          const _Input(
-            'position',
-            'points_position',
-            keyboard: TextInputType.number,
-          ),
-        _Input(
-          'points',
-          'mata',
-          value: position == null ? '' : '${rules[position]}',
-          keyboard: TextInputType.number,
-        ),
-      ],
-      (values) async {
-        final place = position ?? int.tryParse(values['position']!);
-        final points = int.tryParse(values['points']!);
-        if (place == null || place < 0 || place > 64) {
-          throw const AppException('points_position', 'position');
-        }
-        if (position == null && rules.containsKey(place)) {
-          throw const AppException('points_rule_exists', 'position');
-        }
-        if (points == null || points < 0 || points > 10000) {
-          throw const AppException('points_range', 'points');
-        }
-        await repo.savePoints(place, points);
-        return null;
-      },
-    );
-    if (saved && mounted) setState(() => _version++);
-  }
-
-  Future<void> _delete(Repository repo, int position) async {
-    final saved = await _edit(context, 'delete_points_rule', [], (_) async {
-      await repo.deletePoints(position);
-      return null;
-    }, action: 'delete');
-    if (saved && mounted) setState(() => _version++);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final repo = context.read<Session>().repo;
-    return InnerScaffold(
-      title: context.t('ranking_points'),
-      body: AsyncView<Map<int, int>>(
-        key: ValueKey(_version),
-        load: repo.pointsRules,
-        builder: (context, rules, _) => ListView(
-          children: [
-            TextButton(
-              onPressed: () => _rule(repo, rules),
-              child: Text(context.t('add_points_rule')),
-            ),
-            for (final rule in rules.entries)
-              ListTile(
-                title: Text(
-                  rule.key == 0
-                      ? context.t('participation')
-                      : context.t('placing', {'n': rule.key}),
-                ),
-                subtitle: Text('${rule.value} ${context.t('mata')}'),
-                onTap: () => _rule(repo, rules, position: rule.key),
-                trailing: IconButton(
-                  tooltip: context.t('delete_points_rule'),
-                  onPressed: () => _delete(repo, rule.key),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

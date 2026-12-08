@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 
-/// Bottom tabs: Home, Kejohanan, Ranking, Profil.
+/// Public bottom navigation.
 class TabShell extends StatelessWidget {
   const TabShell({super.key, required this.shell});
   final StatefulNavigationShell shell;
@@ -15,8 +15,6 @@ class TabShell extends StatelessWidget {
     final tabs = <(IconData, IconData, String)>[
       (Icons.home_rounded, Icons.home_outlined, 'tab_home'),
       (Icons.emoji_events, Icons.emoji_events_outlined, 'tab_kejohanan'),
-      (Icons.leaderboard, Icons.leaderboard_outlined, 'tab_ranking'),
-      (Icons.person, Icons.person_outline_rounded, 'tab_profil'),
     ];
     return Scaffold(
       backgroundColor: C.bg,

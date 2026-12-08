@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
+import '../data/clubs_api.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
@@ -17,9 +19,7 @@ import '../widgets/photo_crop.dart';
 import '../widgets/tournament_date_filter.dart';
 import 'player_picker.dart';
 
-// Admin screens for committee members and admins: tournaments (details,
-// entries, results), gallery albums and photos, and people (roles, new
-// member accounts). The database enforces the same permissions.
+// Officer tournament, gallery, and account management.
 
 Repository _repo(BuildContext context) => context.read<Session>().repo;
 
@@ -42,7 +42,7 @@ Future<List<(Uint8List, String)>> _pickImages({required bool multiple}) async {
   ];
 }
 
-Future<bool> _confirm(BuildContext context, String title, String body) async {
+Future<bool> _confirm(BuildContext context, String title, String body, {String action = 'delete'}) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
@@ -51,7 +51,7 @@ Future<bool> _confirm(BuildContext context, String title, String body) async {
       content: Text(body, style: roboto(size: 15, color: const Color(0xFFCFCFCF))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.t('cancel'), style: roboto(size: 15, color: C.grey))),
-        TextButton(onPressed: () => Navigator.pop(c, true), child: Text(c.t('delete'), style: roboto(size: 15, color: C.red, weight: FontWeight.w700))),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: Text(c.t(action), style: roboto(size: 15, color: C.red, weight: FontWeight.w700))),
       ],
     ),
   );
@@ -61,7 +61,7 @@ Future<bool> _confirm(BuildContext context, String title, String body) async {
 // ------------------------------------------------------------------ widgets
 
 class _Field extends StatelessWidget {
-  const _Field(this.controller, this.label, {this.keyboard, this.lines = 1, this.required = false, this.hint, this.maxLength});
+  const _Field(this.controller, this.label, {this.keyboard, this.lines = 1, this.required = false, this.hint});
 
   final TextEditingController controller;
   final String label;
@@ -69,7 +69,6 @@ class _Field extends StatelessWidget {
   final int lines;
   final bool required;
   final String? hint;
-  final int? maxLength;
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +78,6 @@ class _Field extends StatelessWidget {
         controller: controller,
         keyboardType: keyboard,
         maxLines: lines,
-        maxLength: maxLength,
         minLines: 1,
         cursorColor: C.red,
         style: roboto(size: 16, weight: FontWeight.w500),
@@ -175,13 +173,12 @@ class _Label extends StatelessWidget {
 }
 
 class _Tile extends StatelessWidget {
-  const _Tile({required this.icon, required this.title, this.subtitle, required this.onTap, this.trailing});
+  const _Tile({required this.icon, required this.title, this.subtitle, required this.onTap});
 
   final IconData icon;
   final String title;
   final String? subtitle;
   final VoidCallback? onTap;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -216,7 +213,7 @@ class _Tile extends StatelessWidget {
                     ],
                   ),
                 ),
-                trailing ?? const Icon(Icons.chevron_right_rounded, color: C.grey),
+                const Icon(Icons.chevron_right_rounded, color: C.grey),
               ],
             ),
           ),
@@ -269,13 +266,11 @@ class AdminHomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
     const areas = [
-      ('admin_applications', '/admin/permohonan', Icons.assignment_outlined, ['applications.review']),
-      ('members_directory', '/admin/ahli', Icons.people_outline, ['members.view']),
+      ('clubs', '/admin/kelab', Icons.people_outline, ['members.view']),
       ('positions', '/admin/jawatan', Icons.badge_outlined, ['positions.assign']),
       ('treasury', '/admin/kewangan', Icons.payments_outlined, ['payments.view']),
       ('admin_tournaments', '/admin/kejohanan', Icons.emoji_events_outlined, ['tournaments.manage', 'results.enter', 'results.publish']),
       ('admin_gallery', '/admin/galeri', Icons.photo_library_outlined, ['gallery.upload', 'gallery.delete']),
-      ('ranking_points', '/admin/mata', Icons.leaderboard_outlined, ['rankings.adjust']),
       ('audit_log', '/admin/log', Icons.history, ['audit.read']),
     ];
     return InnerScaffold(
@@ -292,160 +287,6 @@ class AdminHomeScreen extends StatelessWidget {
 
   }
 }
-
-class AdminApplicationsScreen extends StatelessWidget {
-  const AdminApplicationsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final repo = _repo(context);
-    return InnerScaffold(
-      title: context.t('admin_applications'),
-      body: AsyncView<List<PendingApplication>>(
-        load: repo.pendingApplications,
-        builder: (context, applications, reload) => RefreshIndicator(
-          onRefresh: () async => reload(),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (applications.isEmpty)
-                MessageView(icon: Icons.inbox_outlined, text: context.t('no_pending_applications')),
-              for (final application in applications)
-                _Tile(
-                  icon: Icons.assignment_ind_outlined,
-                  title: application.fullName,
-                  subtitle: fmtDate(context.lang, application.submittedAt.toLocal()),
-                  onTap: () async {
-                    final message = await showDialog<String>(
-                      context: context,
-                      barrierDismissible: false,
-                      builder: (_) => _ApplicationReview(application: application, repo: repo),
-                    );
-                    if (!context.mounted || message == null) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(message), duration: const Duration(seconds: 10)),
-                    );
-                    reload();
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ApplicationReview extends StatefulWidget {
-  const _ApplicationReview({required this.application, required this.repo});
-
-  final PendingApplication application;
-  final Repository repo;
-
-  @override
-  State<_ApplicationReview> createState() => _ApplicationReviewState();
-}
-
-class _ApplicationReviewState extends State<_ApplicationReview> {
-  final _category = TextEditingController();
-  final _note = TextEditingController();
-  bool? _approve;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _category.dispose();
-    _note.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final String message;
-      if (_approve == true) {
-        final approval = await widget.repo.approveApplication(
-          widget.application.id,
-          category: _category.text,
-        );
-        if (!mounted) return;
-        message = context.tr(
-          approval.emailSent ? 'application_approved_notice' : 'application_email_warning',
-          {'no': approval.memberNo},
-        );
-      } else {
-        await widget.repo.rejectApplication(widget.application.id, note: _note.text);
-        if (!mounted) return;
-        message = context.tr('application_rejected_notice');
-      }
-      Navigator.pop(context, message);
-    } on AppException catch (e) {
-      if (!mounted) return;
-      final message = _err(context, e);
-      if (e.code == 'application_not_pending' || e.code == 'application_not_found') {
-        Navigator.pop(context, message);
-      } else {
-        setState(() => _error = message);
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final application = widget.application;
-    return PopScope(
-      canPop: !_busy,
-      child: AlertDialog(
-        scrollable: true,
-        title: Text(application.fullName),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('${context.t('f_ic')} • ${application.icNo}'),
-            Text(application.phone),
-            Text(application.email),
-            Text(context.t(application.gender == 'L' ? 'lelaki' : 'wanita')),
-            Text(application.category),
-            if (_approve != null) const SizedBox(height: 16),
-            if (_approve == true) ...[
-              _Field(_category, context.t('application_category_optional'), hint: application.category),
-            ],
-            if (_approve == false)
-              _Field(_note, context.t('application_note_optional'), lines: 4, maxLength: 500),
-            if (_error case final error?) Text(error, style: roboto(size: 14, color: C.red)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
-            child: Text(context.t('cancel')),
-          ),
-          if (_approve == null) ...[
-            TextButton(onPressed: () => setState(() => _approve = false), child: Text(context.t('application_reject'))),
-            FilledButton(onPressed: () => setState(() => _approve = true), child: Text(context.t('application_approve'))),
-          ] else
-            FilledButton(
-              onPressed: _busy ? null : _submit,
-              child: Text(context.t(
-                _busy ? 'application_saving' : (_approve! ? 'application_approve' : 'application_reject'),
-              )),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ------------------------------------------------------------- tournaments
 
 class AdminTournamentsScreen extends StatefulWidget {
   const AdminTournamentsScreen({super.key});
@@ -535,14 +376,11 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   final _venue = TextEditingController();
   final _venueShort = TextEditingController();
   final _desc = TextEditingController();
-  final _teamSize = TextEditingController(text: '2');
   final _capacity = TextEditingController();
   DateTime? _start;
   DateTime? _end;
   DateTime? _closes;
-  String _format = 'individu';
-  String _gender = 'any';
-  bool _activeOnly = true;
+  String? _category;
   bool _completed = false;
   String? _imageUrl;
   int _entries = 0;
@@ -556,6 +394,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   @override
   void initState() {
     super.initState();
+    if (_isNew) _category = 'beregu';
     _load();
   }
 
@@ -572,17 +411,14 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _venue.text = t.venue;
       _venueShort.text = t.venueShort;
       _desc.text = t.description;
-      _teamSize.text = '${t.teamSize}';
       _capacity.text = t.capacity?.toString() ?? '';
       _start = t.startsOn;
       _end = t.endsOn;
       _closes = t.registrationCloses?.toLocal();
-      _format = t.format;
-      _gender = t.gender;
-      _activeOnly = t.activeMemberOnly;
       _completed = t.completed;
+      _category = t.category;
       _imageUrl = t.imageUrl;
-      _entries = entries.length;
+      _entries = entries.where((entry) => entry.status == 'confirmed').length;
     } on AppException catch (e) {
       if (mounted) _error = context.tr(e.code);
     }
@@ -631,9 +467,8 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       setState(() => _error = context.tr('dates_order'));
       return;
     }
-    final teamSize = _format == 'individu' ? 1 : (int.tryParse(_teamSize.text.trim()) ?? 0);
-    if (teamSize < 1 || teamSize > 6) {
-      setState(() => _error = context.tr('team_size_range'));
+    if (_category == null) {
+      setState(() => _error = context.tr('required'));
       return;
     }
     final cap = _capacity.text.trim().isEmpty ? null : int.tryParse(_capacity.text.trim());
@@ -654,11 +489,8 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
         'description': _desc.text.trim(),
         'starts_on': _day(_start!),
         'ends_on': _day(_end!),
-        'format': _format,
-        'team_size': teamSize,
+        'category': _category,
         'capacity': cap,
-        'gender': _gender,
-        'active_member_only': _activeOnly,
         'registration_closes': closes?.toUtc().toIso8601String(),
         'status': _completed ? 'completed' : 'upcoming',
         'image_url': _imageUrl,
@@ -711,33 +543,14 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                   _DateTile(label: context.t('f_starts'), value: _start, onChanged: (d) => setState(() => _start = d)),
                   _DateTile(label: context.t('f_ends'), value: _end, onChanged: (d) => setState(() => _end = d)),
                   _Field(_desc, context.t('f_description'), lines: 5),
-                  _Label(context.t('f_format')),
-                  PillTabs(
-                    labels: [context.t('format_individu'), context.t('format_team')],
-                    index: _format == 'individu' ? 0 : 1,
-                    height: 44,
-                    fontSize: 15,
-                    onChanged: (i) => setState(() => _format = i == 0 ? 'individu' : 'beregu'),
+                  DropdownButtonFormField<String>(
+                    initialValue: _category, isExpanded: true,
+                    decoration: InputDecoration(labelText: context.t('category')),
+                    items: [for (final category in categorySizes.keys)
+                      DropdownMenuItem(value: category, child: Text(context.t('category_$category')))],
+                    onChanged: _busy ? null : (value) => setState(() => _category = value),
                   ),
-                  const SizedBox(height: 12),
-                  if (_format == 'beregu') _Field(_teamSize, context.t('f_team_size'), keyboard: TextInputType.number),
                   _Field(_capacity, context.t('f_capacity'), keyboard: TextInputType.number, hint: context.t('capacity_hint')),
-                  _Label(context.t('f_eligibility')),
-                  PillTabs(
-                    labels: [context.t('elig_all'), context.t('lelaki'), context.t('wanita')],
-                    index: switch (_gender) { 'L' => 1, 'W' => 2, _ => 0 },
-                    height: 44,
-                    fontSize: 15,
-                    onChanged: (i) => setState(() => _gender = const ['any', 'L', 'W'][i]),
-                  ),
-                  const SizedBox(height: 4),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: C.red,
-                    value: _activeOnly,
-                    onChanged: (v) => setState(() => _activeOnly = v),
-                    title: Text(context.t('f_active_only'), style: roboto(size: 15.5)),
-                  ),
                   _DateTile(
                     label: context.t('f_reg_closes'),
                     value: _closes,
@@ -844,12 +657,25 @@ class TournamentEntriesScreen extends StatelessWidget {
         load: () => repo.tournamentEntries(id),
         isEmpty: (l) => l.isEmpty,
         emptyKey: 'no_entries',
-        builder: (context, list, _) => ListView.separated(
+        builder: (context, list, reload) => ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          itemCount: list.length,
+          itemCount: list.length + 1,
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, i) {
-            final e = list[i];
+            if (i == 0) {
+              return OutlinedButton.icon(
+                icon: const Icon(Icons.copy_outlined),
+                label: Text(context.t('copy_entries')),
+                onPressed: () async {
+                  final text = list.where((entry) => entry.status == 'confirmed').map(
+                    (entry) => [entry.teamName, for (final player in entry.players) '• ${player.name}'].join('\n'),
+                  ).join('\n\n');
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (context.mounted) showSnack(context, context.tr('entries_copied'));
+                },
+              );
+            }
+            final e = list[i - 1];
             return Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14)),
@@ -861,8 +687,25 @@ class TournamentEntriesScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (e.teamName != null) Text(e.teamName!, style: roboto(size: 16, weight: FontWeight.w700)),
-                        for (final p in e.players) Text(p, style: roboto(size: 14.5, color: const Color(0xFFD6D6D6))),
+                        Text(e.teamName, style: roboto(size: 16, weight: FontWeight.w700)),
+                        if (e.phone != null) Text(e.phone!),
+for (final player in e.players) ...[
+  Text([player.name, ?player.id, ?player.country].join(' · ')),
+  if (player.checkOnSite) Chip(label: Text(context.t('check_on_site'))),
+],
+if (e.status == 'confirmed') TextButton(
+  onPressed: () async {
+    final label = context.tr('cancel_entry');
+    if (!await _confirm(context, label, e.teamName, action: 'confirm_action') || !context.mounted) return;
+    try {
+      await repo.cancelEntry(e.id);
+      if (context.mounted) reload();
+    } on AppException catch (error) {
+      if (context.mounted) showSnack(context, _err(context, error));
+    }
+  },
+  child: Text(context.t('cancel_entry')),
+),
                         if (e.status != 'confirmed') Text(e.status, style: roboto(size: 13, color: C.amber)),
                       ],
                     ),
@@ -913,6 +756,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
   bool _busy = false;
   String? _error;
   String _title = '';
+  List<String> _teams = [];
 
   @override
   void initState() {
@@ -933,8 +777,10 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
       final repo = _repo(context);
       final t = await repo.tournament(widget.id);
       final rows = await repo.adminResults(widget.id);
+      final entries = await repo.publicEntries(widget.id);
       if (!mounted) return;
       _title = t.title;
+      _teams = entries.map((entry) => entry.name).toSet().toList();
       _publish = _wasPublished = t.resultsPublished;
       _loaded = true;
       _rows.addAll(rows.map(_RowCtl.new));
@@ -1033,7 +879,14 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                         Expanded(
                           child: Column(
                             children: [
-                              _Field(_rows[i].label, context.t('f_result_label')),
+                              DropdownButtonFormField<String>(
+  initialValue: _rows[i].label.text.isEmpty ? null : _rows[i].label.text,
+  isExpanded: true,
+  decoration: InputDecoration(labelText: context.t('f_result_label')),
+  items: [for (final name in {..._teams, if (_rows[i].label.text.isNotEmpty) _rows[i].label.text})
+    DropdownMenuItem(value: name, child: Text(name, overflow: TextOverflow.ellipsis))],
+  onChanged: _busy ? null : (name) => _rows[i].label.text = name ?? '',
+),
                               _Field(_rows[i].members, context.t('f_result_members'), hint: 'BBSA-0001, BBSA-0002'),
                               TextButton.icon(
                                 icon: const Icon(Icons.search),
@@ -1078,28 +931,67 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
 
 // ----------------------------------------------------------------- gallery
 
-Future<(String, DateTime?)?> _albumDialog(BuildContext context, {String title = '', DateTime? date}) {
+Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String title = '', DateTime? date, String? tournamentId}) async {
   final ctl = TextEditingController(text: title);
   var picked = date;
-  return showDialog<(String, DateTime?)>(
-    context: context,
+  var missingDate = false;
+  final repo = _repo(context);
+  final tournaments = Future.wait([repo.adminTournaments(completed: true), repo.adminTournaments(completed: false)]);
+  String? linked = tournamentId;
+  try {
+    return await showDialog<(String, DateTime?, String?)>(
+      context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, setLocal) => AlertDialog(
         backgroundColor: C.surface,
         title: Text(c.t(title.isEmpty ? 'add_album' : 'edit_album'), style: roboto(size: 18, weight: FontWeight.w700)),
-        content: Column(
+        content: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _Field(ctl, c.t('f_album_title')),
-            _DateTile(label: c.t('f_album_date'), value: picked, optional: true, onChanged: (d) => setLocal(() => picked = d)),
+            _DateTile(label: c.t('f_album_date'), value: picked, onChanged: (d) => setLocal(() {
+              picked = d;
+              missingDate = false;
+            })),
+            FutureBuilder<List<List<Tournament>>>(
+              future: tournaments,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) return Text(c.t('error_generic'));
+                if (!snapshot.hasData) return const LinearProgressIndicator();
+                final options = {for (final t in snapshot.data!.expand((list) => list)) t.id: t};
+                return DropdownButtonFormField<String>(
+                  initialValue: options.containsKey(linked) ? linked : '', isExpanded: true,
+                  decoration: InputDecoration(labelText: c.t('album_tournament')),
+                  items: [
+                    DropdownMenuItem(value: '', child: Text(c.t('album_unlinked'))),
+                    for (final t in options.values)
+                      DropdownMenuItem(value: t.id, child: Text(t.title, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (id) => setLocal(() {
+                    linked = id == '' ? null : id;
+                    if (options[id] case final t?) {
+                      picked ??= t.startsOn;
+                      missingDate = false;
+                    }
+                  }),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Text(c.t('album_retention')),
+            if (missingDate) Text(c.t('album_date_required'), style: const TextStyle(color: C.red)),
           ],
-        ),
+        )),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: Text(c.t('cancel'), style: roboto(size: 15, color: C.grey))),
           TextButton(
             onPressed: () {
               if (ctl.text.trim().isEmpty) return;
-              Navigator.pop(c, (ctl.text.trim(), picked));
+              if (picked == null) {
+                setLocal(() => missingDate = true);
+                return;
+              }
+              Navigator.pop(c, (ctl.text.trim(), picked, linked));
             },
             child: Text(c.t('save'), style: roboto(size: 15, color: C.red, weight: FontWeight.w700)),
           ),
@@ -1107,6 +999,9 @@ Future<(String, DateTime?)?> _albumDialog(BuildContext context, {String title = 
       ),
     ),
   );
+  } finally {
+    WidgetsBinding.instance.addPostFrameCallback((_) => ctl.dispose());
+  }
 }
 
 class AdminGalleryScreen extends StatefulWidget {
@@ -1122,7 +1017,7 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
     final r = await _albumDialog(context);
     if (r == null || !mounted) return;
     try {
-      final id = await _repo(context).saveAlbum(null, title: r.$1, date: r.$2);
+      final id = await _repo(context).saveAlbum(null, title: r.$1, date: r.$2, tournamentId: r.$3);
       if (!mounted) return;
       await context.push('/admin/galeri/$id');
     } catch (e) {
@@ -1292,7 +1187,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
     final repo = _repo(context);
     try {
       if (choice == 'cover') {
-        await repo.saveAlbum(widget.id, title: _album!.title, date: _album!.date, coverUrl: p.path);
+        await repo.saveAlbum(widget.id, title: _album!.title, date: _album!.date, coverUrl: p.path, tournamentId: _album!.tournamentId);
         if (mounted) showSnack(context, context.tr('cover_set'));
       } else {
         await repo.deletePhoto(p);
@@ -1307,10 +1202,10 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
   Future<void> _edit() async {
     final a = _album;
     if (a == null) return;
-    final r = await _albumDialog(context, title: a.title, date: a.date);
+    final r = await _albumDialog(context, title: a.title, date: a.date, tournamentId: a.tournamentId);
     if (r == null || !mounted) return;
     try {
-      await _repo(context).saveAlbum(a.id, title: r.$1, date: r.$2, coverUrl: a.coverPath);
+      await _repo(context).saveAlbum(a.id, title: r.$1, date: r.$2, coverUrl: a.coverPath, tournamentId: r.$3);
     } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
     }
@@ -1415,147 +1310,6 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
 
 // ------------------------------------------------------------------ people
 
-const _roles = ['admin', 'committee', 'official', 'member'];
-
-class AdminPeopleScreen extends StatefulWidget {
-  const AdminPeopleScreen({super.key});
-  @override
-  State<AdminPeopleScreen> createState() => _AdminPeopleScreenState();
-}
-
-class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
-  int _version = 0;
-
-  Future<void> _changeRole({String memberNo = '', String? current}) async {
-    final no = TextEditingController(text: memberNo);
-    var role = current ?? 'official';
-    final result = await showDialog<(String, String)>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setLocal) => AlertDialog(
-          backgroundColor: C.surface,
-          title: Text(c.t(memberNo.isEmpty ? 'add_staff' : 'change_role'), style: roboto(size: 18, weight: FontWeight.w700)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (memberNo.isEmpty) _Field(no, c.t('f_member_no'), hint: 'BBSA-0002') else Text(memberNo, style: roboto(size: 16, weight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              RadioGroup<String>(
-                groupValue: role,
-                onChanged: (v) => setLocal(() => role = v!),
-                child: Column(
-                  children: [
-                    for (final r in _roles)
-                      RadioListTile<String>(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        activeColor: C.red,
-                        value: r,
-                        title: Text(c.t('role_$r'), style: roboto(size: 15)),
-                        subtitle: Text(c.t('role_${r}_desc'), style: roboto(size: 12.5, color: C.grey)),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: Text(c.t('cancel'), style: roboto(size: 15, color: C.grey))),
-            TextButton(
-              onPressed: () {
-                if (no.text.trim().isEmpty) return;
-                Navigator.pop(c, (no.text.trim(), role));
-              },
-              child: Text(c.t('save'), style: roboto(size: 15, color: C.red, weight: FontWeight.w700)),
-            ),
-          ],
-        ),
-      ),
-    );
-    no.dispose();
-    if (result == null || !mounted) return;
-    try {
-      final session = context.read<Session>();
-      final s = await session.repo.setRole(result.$1, result.$2);
-      await session.refreshAccess();
-      if (mounted) showSnack(context, context.tr('role_set', {'name': s.fullName, 'role': context.tr('role_${s.role}')}));
-    } catch (e) {
-      if (mounted) showSnack(context, _err(context, e));
-    }
-    if (mounted) setState(() => _version++);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final repo = _repo(context);
-    final session = context.watch<Session>();
-    final canAssign = session.allows('positions.assign');
-    return InnerScaffold(
-      title: context.t('roles'),
-      body: Column(
-        children: [
-          Expanded(
-            child: AsyncView<List<StaffMember>>(
-              key: ValueKey(_version),
-              load: repo.staff,
-              builder: (context, list, _) => ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                children: [
-                  if (!canAssign)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(context.t('roles_admin_only'), style: roboto(size: 13.5, color: C.amber)),
-                    ),
-                  for (final s in [...list]..sort((a, b) => _roles.indexOf(a.role).compareTo(_roles.indexOf(b.role))))
-                    _Tile(
-                      icon: switch (s.role) {
-                        'admin' => Icons.admin_panel_settings_rounded,
-                        'committee' => Icons.groups_rounded,
-                        _ => Icons.qr_code_scanner_rounded,
-                      },
-                      title: s.fullName,
-                      subtitle: '${s.memberNo} · ${context.t('role_${s.role}')}',
-                      onTap: canAssign ? () => _changeRole(memberNo: s.memberNo, current: s.role) : null,
-                      trailing: canAssign ? const Icon(Icons.edit_outlined, color: C.grey, size: 20) : const SizedBox(),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: Column(
-                children: [
-                  if (canAssign) ...[
-                    RedButton(label: context.t('add_staff'), onPressed: () => _changeRole()),
-                    const SizedBox(height: 10),
-                  ],
-                  if (session.allows('members.create')) OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: C.white,
-                      side: const BorderSide(color: C.border),
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onPressed: () async {
-                      await context.push('/admin/ahli/baru');
-                      if (mounted) setState(() => _version++);
-                    },
-                    icon: const Icon(Icons.person_add_alt_1_rounded),
-                    label: Text(context.t('new_member'), style: roboto(size: 16, weight: FontWeight.w600)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class NewMemberScreen extends StatefulWidget {
   const NewMemberScreen({super.key});
@@ -1571,7 +1325,6 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
   final _category = TextEditingController(text: 'Ahli Biasa');
   final _password = TextEditingController(text: _tempPassword());
   String _gender = 'L';
-  String _role = 'member';
   String? _position;
   DateTime? _expires = DateTime(DateTime.now().year, 12, 31);
   bool _busy = false;
@@ -1594,7 +1347,11 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
+    if (_position == null) {
+      setState(() => _error = context.tr('bad_position'));
+      return;
+    }
     if (_password.text.length < 8) {
       setState(() => _error = context.tr('password_short'));
       return;
@@ -1604,15 +1361,13 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
       _error = null;
     });
     final session = context.read<Session>();
-    final canAssign = session.allows('positions.assign');
     final input = NewMemberInput(
       fullName: _name.text.trim(),
       phone: _phone.text.trim(),
       email: _email.text.trim(),
       gender: _gender,
       category: _category.text.trim(),
-      role: session.member?.role == 'admin' && canAssign ? _role : 'member',
-      position: canAssign ? _position : null,
+      position: _position,
       expiresOn: _expires,
       password: _password.text,
     );
@@ -1651,7 +1406,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
         setState(
           () => _error = switch (e) {
             AppException(code: 'position_taken', detail: final String holder) =>
-              context.tr('member_position_taken', {'holder': holder}),
+              context.tr('position_taken', {'holder': holder}),
             AppException(code: 'position_taken') => context.tr(
               'member_position_unavailable',
             ),
@@ -1669,13 +1424,13 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
     final session = context.watch<Session>();
     final canAssign = session.allows('positions.assign');
     return InnerScaffold(
-      title: context.t('new_member'),
+      title: context.t('create_officer'),
       body: Form(
         key: _form,
         child: _FormBody(
           error: _error,
           action: RedButton(
-            label: context.t('create_member'),
+            label: context.t('create_officer'),
             onPressed: _save,
             loading: _busy,
           ),
@@ -1705,11 +1460,11 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
             const SizedBox(height: 12),
             if (canAssign) ...[
               DropdownButtonFormField<String>(
-                initialValue: _position ?? '',
+                initialValue: _position,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: context.t('positions')),
                 items: [
-                  for (final value in ['', ...positionLabels.keys])
+                  for (final value in positionLabels.keys)
                     DropdownMenuItem(
                       value: value,
                       child: Text(context.t(_positionLabel(value))),
@@ -1742,28 +1497,6 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
               optional: true,
               onChanged: (d) => setState(() => _expires = d),
             ),
-            if (session.member?.role == 'admin')
-              ExpansionTile(
-                title: Text(context.t('member_advanced')),
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: _role,
-                    decoration: InputDecoration(labelText: context.t('f_role')),
-                    items: [
-                      for (final role in ['member', 'official', 'admin'])
-                        DropdownMenuItem(
-                          value: role,
-                          child: Text(context.t('role_$role')),
-                        ),
-                    ],
-                    onChanged: !canAssign || _busy
-                        ? null
-                        : (role) {
-                            if (role != null) setState(() => _role = role);
-                          },
-                  ),
-                ],
-              ),
             const SizedBox(height: 6),
             _Field(_password, context.t('f_temp_password'), required: true),
             Text(
@@ -1777,7 +1510,4 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
   }
 }
 
-String _positionLabel(String? position) => switch (position) {
-  'ajk' => 'member_position_ajk',
-  _ => positionLabels[position] ?? 'member_position_none',
-};
+String _positionLabel(String? position) => positionLabels[position] ?? 'member_position_none';
