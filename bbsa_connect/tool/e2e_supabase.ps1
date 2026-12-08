@@ -697,6 +697,43 @@ Test-Check 'withdraw pending request' ($r.data.ok -eq $true -and $n -eq 0) "$n $
 $r = Invoke-Api POST '/rest/v1/rpc/update_my_tournament' @{ p_id = $tR; p_fields = @{ title = 'Kelab Ditolak Semula' } } $club
 Test-Check 'editing rejected request resubmits' ($r.data.ok -eq $true -and $r.data.approval -eq 'pending') ($r.data | ConvertTo-Json -Compress)
 
+# --- Officer approval and cancellation (v0.5) ----------------------------
+function Get-Notes($token, $title) { ,@((Invoke-Api GET "/rest/v1/notifications?select=id,body&title=eq.$([uri]::EscapeDataString($title))" $null $token).data) }
+$r = Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tP } $club
+Test-Check 'non-officer cannot approve' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/tournament_queue' @{} $bnd
+$q = @($r.data); $iP = [array]::IndexOf(@($q | ForEach-Object { $_.tournament_id }), $tP)
+$iK = [array]::IndexOf(@($q | ForEach-Object { $_.title }), 'Kelab Satu Kedua')
+Test-Check 'officer queue lists pending oldest first' ($r.code -eq 200 -and $iP -ge 0 -and $q[$iP].host_club_no -eq 'BBSA-K901' -and $iK -gt $iP) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/tournament_queue' @{} $club
+Test-Check 'club cannot read the queue' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/reject_tournament' @{ p_id = $tR; p_reason = ' ' } $bnd
+Test-Check 'reject needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/reject_tournament' @{ p_id = $tR; p_reason = 'Tarikh masih bertembung' } $bnd
+$nt = Get-Notes $club 'Kejohanan tidak diluluskan'
+Test-Check 'officer rejects with reason, club notified' ($r.data.ok -eq $true -and $nt.Count -ge 1 -and $nt[0].body -like '*Tarikh masih bertembung*') "$($r.data | ConvertTo-Json -Compress) $($nt | ConvertTo-Json -Compress)"
+$r = Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tP; p_note = 'Selamat maju jaya' } $bnd
+$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $null).data).Count
+Test-Check 'officer approves club tournament' ($r.data.ok -eq $true -and $r.data.approval -eq 'approved' -and $n -eq 1) "$n $($r.data | ConvertTo-Json -Compress)"
+Test-Check 'club notified of approval' ((Get-Notes $club 'Kejohanan diluluskan').Count -ge 1) ''
+$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null
+$row = @($r.data | Where-Object { $_.tournament_id -eq $tP })
+Test-Check 'approved club tournament on takwim with host' ($row.Count -eq 1 -and $row[0].host_name -eq 'Kelab Ujian Satu' -and @($r.data | Where-Object { $_.tournament_id -eq $tB -and $_.host_name -eq 'BBSA' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tP } $bnd
+Test-Check 'approve twice refused' ($r.data.code -eq 'not_pending') ($r.data | ConvertTo-Json -Compress)
+Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$tP" @{ venue = 'Gelanggang Baharu' } $bnd | Out-Null
+Test-Check 'officer edit notifies host' ((Get-Notes $club 'Butiran kejohanan dikemas kini').Count -ge 1) ''
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tP; p_reason = '' } $bnd
+Test-Check 'cancel needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tP; p_reason = 'Banjir di gelanggang' } $bnd
+$a = @((Invoke-Api GET "/rest/v1/tournaments?select=status&id=eq.$tP" $null $null).data)
+$tk = @((Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null).data | Where-Object { $_.tournament_id -eq $tP })
+Test-Check 'officer cancels tournament' ($r.data.ok -eq $true -and $r.data.status -eq 'cancelled' -and $a.Count -eq 1 -and $a[0].status -eq 'cancelled' -and $tk.Count -eq 1 -and $tk[0].note -eq 'Banjir di gelanggang' -and (Get-Notes $club 'Kejohanan dibatalkan').Count -ge 1) "$($r.data | ConvertTo-Json -Compress) $($tk | ConvertTo-Json -Compress -Depth 5)"
+$r = Register-Entry $tP 'Pasukan Batal' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'cannot register for cancelled tournament' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tP; p_reason = 'Lagi' } $bnd
+Test-Check 'cancel twice refused' ($r.data.code -eq 'not_cancellable') ($r.data | ConvertTo-Json -Compress)
+
 # --- v0.4 review minors ---------------------------------------------------
 $e0 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on&club_no=eq.BBSA-K901' $null $bnd).data[0].expires_on
 $r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ expires_on = '2099-12-31' } $bnd
