@@ -1,5 +1,6 @@
-// Identity check for "Lupa kata laluan?": the member gives their member or
-// phone number plus the last 4 digits of their phone; a reset link is then
+// Identity check for "Lupa kata laluan?": the member or club gives their
+// member, club or phone number plus the last 4 digits of their phone (for a
+// club, either contact's phone); a reset link is then
 // sent to the email on their account.
 import { admin, anon, authEmail, cors, findMember, json, maskEmail } from "../_shared/common.ts";
 
@@ -14,10 +15,18 @@ Deno.serve(async (req) => {
   const member = await findMember(db, String(identifier));
   if (!member) return json({ ok: false, code: "not_verified" }, 400);
 
-  const { data: full } = await db.from("members").select("phone").eq("id", member.id).single();
-  if (!full || !String(full.phone).replace(/\D/g, "").endsWith(String(phone_last4))) {
-    return json({ ok: false, code: "not_verified" }, 400);
+  // A club (v0.4) is checked against either contact's phone.
+  const phones: string[] = [];
+  if ("club_no" in member) {
+    const { data: c } = await db.from("clubs")
+      .select("contact1_phone, contact2_phone").eq("id", member.id).single();
+    if (c) phones.push(c.contact1_phone, c.contact2_phone);
+  } else {
+    const { data: m } = await db.from("members").select("phone").eq("id", member.id).single();
+    if (m) phones.push(m.phone);
   }
+  const ok = phones.some((p) => p && String(p).replace(/\D/g, "").endsWith(String(phone_last4)));
+  if (!ok) return json({ ok: false, code: "not_verified" }, 400);
 
   const email = await authEmail(db, member.user_id);
   if (!email) return json({ ok: false, code: "no_account" }, 400);

@@ -108,6 +108,10 @@ $r = Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'BBSA-9001';
 Test-Check 'reset refuses 1-digit check' ($r.code -eq 400) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'BBSA-9001'; phone_last4 = '9001' }
 Test-Check 'reset link sent, email masked' ($r.code -eq 200 -and $r.data.email -match '\*') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'BBSA-K901'; phone_last4 = '7001' }
+Test-Check 'club reset link sent' ($r.code -eq 200 -and $r.data.email -match '\*') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'BBSA-K901'; phone_last4 = '0000' }
+Test-Check 'club reset refused with wrong digits' ($r.code -eq 400 -and $r.data.code -eq 'not_verified') ($r.data | ConvertTo-Json -Compress)
 
 # --- Content ---------------------------------------------------------------
 foreach ($t in 'announcements', 'notifications', 'gallery_albums', 'committee_members', 'contacts') {
@@ -536,9 +540,15 @@ $r = Register-Entry $tW 'Wanita A' @((New-Mykad 'Siti' '900101135672'), (New-Myk
 Test-Check 'wanita women only' ($r.data.code -eq 'category_rule' -and $r.data.rule -eq 'wanita_only') ($r.data | ConvertTo-Json -Compress)
 $r = Register-Entry $tW 'Wanita Brunei' @((New-Foreign 'Nur Brunei' 'a 987-6543' 'Brunei' 'W' 1990), (New-Mykad 'Siti' '900101135672'))
 Test-Check 'foreign player accepted' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tW 'Wanita Brunei 2' @((New-Foreign 'Nur Brunei' 'A9876543' 'Brunei' 'W' 1990), (New-Mykad 'Siti Dua' '920202135674'))
+Test-Check 'foreign ID with other punctuation is duplicate' ($r.data.code -eq 'duplicate_player' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tW 'Wanita Palsu' @((New-Foreign 'Orang Sini' '850505-13-5674' 'Brunei' 'W' 1985), (New-Mykad 'Siti Tiga' '930303135676'))
+Test-Check 'MyKad number entered as foreign ID refused' ($r.data.code -eq 'use_mykad' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Entry $tW 'Wanita Malaysia' @((New-Foreign 'Orang Sana' 'A1234567' 'Malaysia' 'W' 1990), (New-Mykad 'Siti Empat' '940404135678'))
+Test-Check 'Malaysian player must use MyKad' ($r.data.code -eq 'use_mykad' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $bnd
 $fp = @($r.data | Where-Object { $_.team_name -eq 'Wanita Brunei' })
-Test-Check 'officer sees ID and check-on-site flag' ($fp.Count -eq 1 -and $fp[0].check_on_site -eq $true -and @($fp[0].players | Where-Object { $_.id_no -eq 'A987-6543' -and $_.country -eq 'Brunei' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+Test-Check 'officer sees ID and check-on-site flag' ($fp.Count -eq 1 -and $fp[0].check_on_site -eq $true -and @($fp[0].players | Where-Object { $_.id_no -eq 'A9876543' -and $_.country -eq 'Brunei' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $null
 Test-Check 'anon cannot list entries with IDs' ($r.code -ge 400) $r.code
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tW } $ajk2
@@ -598,6 +608,7 @@ $r = Invoke-Api POST '/rest/v1/rpc/expired_albums' @{} $null
 Test-Check 'anon cannot call expired_albums' ($r.code -ge 400) $r.code
 $r = Invoke-Retention 'ujian-cron-secret'
 Test-Check 'retention runs with secret' ($r.code -eq 200 -and $r.data.ok -eq $true -and $r.data.albums_deleted -ge 1 -and $r.data.ids_cleared -ge 2) ($r.data | ConvertTo-Json -Compress)
+Test-Check 'retention reports failed albums' ($null -ne $r.data.failed_albums -and @($r.data.failed_albums).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
 $n = @((Invoke-Api GET "/rest/v1/gallery_albums?select=id&id=eq.$oid" $null $null).data).Count
 Test-Check 'retention deletes old album' ($n -eq 0) $n
 Test-Check 'retention deletes old album files' ((Get-Public 'albums' "$oid/lama.png") -ge 400) 'old file'
@@ -607,6 +618,12 @@ $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-00
 Test-Check 'retention clears ids after 30 days' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 0 -and $r.data[0].players[0].full_name -eq 'Lama Satu' -and $r.data[0].players[0].birth_year -eq 1980) ($r.data | ConvertTo-Json -Compress -Depth 5)
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000b' } $bnd
 Test-Check 'retention keeps recent ids' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 2) ($r.data | ConvertTo-Json -Compress -Depth 5)
+
+# --- Clubs with payment history cannot be deleted (v0.4 review) ----------
+$r = Invoke-Api DELETE '/rest/v1/clubs?club_no=eq.BBSA-K901' $null $bnd
+$n = @((Invoke-Api GET '/rest/v1/clubs?select=id&club_no=eq.BBSA-K901' $null $bnd).data).Count
+$pn = @((Invoke-Api GET '/rest/v1/payments?select=id&club_id=not.is.null' $null $bnd).data).Count
+Test-Check 'club with payments cannot be deleted' ($n -eq 1 -and $pn -ge 1) "club $n payments $pn code $($r.code)"
 
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }
