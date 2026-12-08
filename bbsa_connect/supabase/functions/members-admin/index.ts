@@ -109,6 +109,10 @@ Deno.serve(async (req) => {
   const { data: perms } = await caller.rpc("my_perms");
   const me: Me | null = row ? { ...row, perms: (perms as string[] | null) ?? [] } : null;
 
+  // v0.4: applications are walk-in only; clubs are created with create_club.
+  if (body.action === "approve_application" || body.action === "reject_application") {
+    return json({ ok: false, code: "applications_closed" }, 410);
+  }
   const needed = NEEDS[body.action as string];
   if (!needed) return json({ ok: false, code: "unknown_action" }, 400);
   if (!me || !me.perms.includes(needed)) return json({ ok: false, code: "not_authorized" }, 403);
