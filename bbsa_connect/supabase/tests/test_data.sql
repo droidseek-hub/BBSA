@@ -157,13 +157,11 @@ insert into public.entry_players (entry_id, tournament_id, ord, full_name, id_ty
   ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 1, 'Baru Satu', 'mykad', '810101135673', 'Malaysia', 1981, 'L'),
   ('e0000000-0000-0000-0000-00000000000b', 'b0000000-0000-0000-0000-00000000000b', 2, 'Baru Dua', 'mykad', '820101135672', 'Malaysia', 1982, 'W');
 
--- v0.5 club-hosted tournaments: a pending and a rejected request by K901.
+-- v0.5 club-hosted tournaments: one entered by an officer for K901 (approved by letter).
 insert into public.tournaments (id, title, starts_on, ends_on, venue, venue_short, capacity,
-  status, results_published, sort, category, host_club_id, approval, review_note, submitted_at) values
-  ('b0000000-0000-0000-0000-00000000000c', 'Kelab Pending', '2027-08-07', '2027-08-07', 'Gelanggang Kelab', 'Kelab', 16,
-   'upcoming', false, 12, 'beregu', 'd0000000-0000-0000-0000-000000000901', 'pending', null, now()),
-  ('b0000000-0000-0000-0000-00000000000d', 'Kelab Ditolak', '2027-09-04', '2027-09-04', 'Gelanggang Kelab', 'Kelab', 16,
-   'upcoming', false, 13, 'beregu', 'd0000000-0000-0000-0000-000000000901', 'rejected', 'Tarikh bertembung', now());
+  status, results_published, sort, category, host_club_id) values
+  ('b0000000-0000-0000-0000-00000000000c', 'Kelab Anjuran', '2027-08-07', '2027-08-07', 'Gelanggang Kelab', 'Kelab', 16,
+   'upcoming', false, 12, 'beregu', 'd0000000-0000-0000-0000-000000000901');
 
 insert into public.tournament_results (tournament_id, position, entry_label) values
   ('b0000000-0000-0000-0000-000000000004', 1, 'Pemain Ujian 1'),

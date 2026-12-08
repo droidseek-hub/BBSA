@@ -627,139 +627,43 @@ Test-Check 'retention clears ids after 30 days' (@($r.data[0].players | Where-Ob
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000b' } $bnd
 Test-Check 'retention keeps recent ids' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 2) ($r.data | ConvertTo-Json -Compress -Depth 5)
 
-# --- Club-hosted tournaments (v0.5) ---------------------------------------
+# --- Club-hosted tournaments (v0.5): approved by letter, entered by officers ---
 $club3 = Get-Token 'BBSA-K903'; $club4 = Get-Token 'BBSA-K904'
-$tP = 'b0000000-0000-0000-0000-00000000000c'; $tR = 'b0000000-0000-0000-0000-00000000000d'
-# The v0.4 club tests terminate and reinstate K901, which rejects its pending
-# requests; put the fixture back to pending for this section.
-"update public.tournaments set approval = 'pending', review_note = null, reviewed_at = null where id = '$tP';" | docker exec -i $db psql -q -U postgres -d postgres | Out-Null
-$r = Invoke-Api GET "/rest/v1/tournaments?select=approval&id=eq.$tB" $null $null
-Test-Check 'existing tournaments are approved' ($r.code -eq 200 -and $r.data[0].approval -eq 'approved') ($r.data | ConvertTo-Json -Compress)
-$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $null).data).Count
-Test-Check 'anon cannot see pending tournament' ($n -eq 0) $n
-$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tR" $null $null).data).Count
-Test-Check 'anon cannot see rejected tournament' ($n -eq 0) $n
-$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $club).data).Count
-Test-Check 'host club sees its pending tournament' ($n -eq 1) $n
-$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $club3).data).Count
-Test-Check 'other club cannot see pending tournament' ($n -eq 0) $n
-$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $bnd).data).Count
-Test-Check 'officer sees pending tournament' ($n -eq 1) $n
-$r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null
-Test-Check 'takwim hides pending' ($r.code -eq 200 -and @($r.data | Where-Object { $_.tournament_id -eq $tP -or $_.tournament_id -eq $tR }).Count -eq 0) ($r.data | ConvertTo-Json -Compress -Depth 5)
-$r = Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tP } $null
-Test-Check 'public_entries of pending is empty' ($r.code -eq 200 -and @($r.data).Count -eq 0) ($r.data | ConvertTo-Json -Compress)
-$r = Register-Entry $tP 'Pasukan Awal' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
-Test-Check 'cannot register for pending tournament' ($r.data.code -eq 'not_found') ($r.data | ConvertTo-Json -Compress)
-Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Pegawai v05'; starts_on = '2027-11-06'; ends_on = '2027-11-06'; venue = 'V'; venue_short = 'V'; category = 'beregu' } $bnd | Out-Null
-$r = Invoke-Api GET '/rest/v1/tournaments?select=approval,host_club_id&title=eq.Pegawai%20v05' $null $null
-Test-Check 'new officer tournament approved by default' (@($r.data).Count -eq 1 -and $r.data[0].approval -eq 'approved' -and $null -eq $r.data[0].host_club_id) ($r.data | ConvertTo-Json -Compress)
-
-# --- Club tournament requests (v0.5) -------------------------------------
-$u1 = 'c1000000-0000-0000-0000-000000000001'; $u3 = 'c3000000-0000-0000-0000-000000000003'
+$k1 = 'd0000000-0000-0000-0000-000000000901'; $k3 = 'd0000000-0000-0000-0000-000000000903'
+$k4 = 'd0000000-0000-0000-0000-000000000904'; $tC = 'b0000000-0000-0000-0000-00000000000c'
 $pub = "$api/storage/v1/object/public/gallery"
-function New-TFields($title, $start) { @{ title = $title; starts_on = $start; ends_on = $start; venue = 'Padang Ujian'; category = 'beregu'; capacity = 16 } }
-function Submit-T($fields, $token) { Invoke-Api POST '/rest/v1/rpc/submit_tournament' @{ p_fields = $fields } $token }
-$code = Send-File $club 'gallery' "club-posters/$u1/f.png"
-Test-Check 'club uploads flyer to own folder' ($code -lt 300) $code
-$code = Send-File $club 'gallery' "club-posters/$u3/f.png"
-Test-Check 'club cannot upload outside its folder' ($code -ge 400) $code
-$f = New-TFields 'Kelab Satu Terbuka' '2027-10-02'; $f.image_url = "$pub/club-posters/$u1/f.png"
-$r = Submit-T $f $club
-Test-Check 'club submits tournament, pending' ($r.data.ok -eq $true -and $r.data.approval -eq 'pending' -and $r.data.tournament_id) ($r.data | ConvertTo-Json -Compress)
-$tA = $r.data.tournament_id
-$n = @((Invoke-Api GET '/rest/v1/notifications?select=id&title=eq.Permohonan%20kejohanan%20baharu' $null $bnd).data).Count
-Test-Check 'officers notified of tournament request' ($n -ge 1) $n
-$r = Submit-T (New-TFields 'Kelab Empat' '2027-10-09') $club4
-Test-Check 'expired club cannot submit' ($r.data.code -eq 'club_not_active') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-T (New-TFields 'Kelab Dua' '2027-10-09') $club2
-Test-Check 'terminated club cannot submit' ($r.data.code -eq 'club_not_active') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-T (New-TFields 'Lampau' (Get-Date).AddDays(-2).ToString('yyyy-MM-dd')) $club
-Test-Check 'past start refused' ($r.data.code -eq 'bad_dates') ($r.data | ConvertTo-Json -Compress)
-$f = New-TFields 'Tutup Lewat' '2027-10-16'; $f.registration_closes = '2027-10-17T08:00:00+08:00'
-$r = Submit-T $f $club
-Test-Check 'closing after start refused' ($r.data.code -eq 'bad_closing') ($r.data | ConvertTo-Json -Compress)
-$f = New-TFields 'Flyer Luar' '2027-10-16'; $f.image_url = 'https://contoh.com/a.png'
-$r = Submit-T $f $club
-Test-Check 'foreign flyer url refused' ($r.data.code -eq 'bad_image') ($r.data | ConvertTo-Json -Compress)
-$f = New-TFields 'Flyer Kelab Lain' '2027-10-16'; $f.image_url = "$pub/club-posters/$u3/f.png"
-$r = Submit-T $f $club
-Test-Check 'flyer in another club folder refused' ($r.data.code -eq 'bad_image') ($r.data | ConvertTo-Json -Compress)
-$r = Submit-T (New-TFields 'Kelab Satu Kedua' '2027-10-23') $club
-$r2 = Submit-T (New-TFields 'Kelab Satu Ketiga' '2027-10-30') $club
-Test-Check 'fourth pending request refused' ($r.data.ok -eq $true -and $r2.data.code -eq 'too_many_pending') "$($r.data | ConvertTo-Json -Compress) $($r2.data | ConvertTo-Json -Compress)"
-$r = Invoke-Api POST '/rest/v1/rpc/update_my_tournament' @{ p_id = $tP; p_fields = @{ title = 'Rampas' } } $club3
-Test-Check 'other club cannot update tournament' ($r.data.code -eq 'not_found') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/booked_dates' @{ p_from = '2027-01-01'; p_to = '2027-12-31' } $club3
-Test-Check 'booked dates show pending and approved' ($r.code -eq 200 -and @($r.data | Where-Object { $_.tournament_id -eq $tP -and $_.approval -eq 'pending' }).Count -eq 1 -and @($r.data | Where-Object { $_.tournament_id -eq $tB -and $_.approval -eq 'approved' -and $_.host_name -eq 'BBSA' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/booked_dates' @{ p_from = '2027-01-01'; p_to = '2027-12-31' } $null
-Test-Check 'anon cannot read booked dates' ($r.code -ge 400) $r.code
-$r = Invoke-Api POST '/rest/v1/rpc/withdraw_my_tournament' @{ p_id = $tA } $club
-$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tA" $null $bnd).data).Count
-Test-Check 'withdraw pending request' ($r.data.ok -eq $true -and $n -eq 0) "$n $($r.data | ConvertTo-Json -Compress)"
-$r = Invoke-Api POST '/rest/v1/rpc/update_my_tournament' @{ p_id = $tR; p_fields = @{ title = 'Kelab Ditolak Semula' } } $club
-Test-Check 'editing rejected request resubmits' ($r.data.ok -eq $true -and $r.data.approval -eq 'pending') ($r.data | ConvertTo-Json -Compress)
-
-# --- Officer approval and cancellation (v0.5) ----------------------------
 function Get-Notes($token, $title) { ,@((Invoke-Api GET "/rest/v1/notifications?select=id,body&title=eq.$([uri]::EscapeDataString($title))" $null $token).data) }
-$r = Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tP } $club
-Test-Check 'non-officer cannot approve' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/tournament_queue' @{} $bnd
-$q = @($r.data); $iP = [array]::IndexOf(@($q | ForEach-Object { $_.tournament_id }), $tP)
-$iK = [array]::IndexOf(@($q | ForEach-Object { $_.title }), 'Kelab Satu Kedua')
-Test-Check 'officer queue lists pending oldest first' ($r.code -eq 200 -and $iP -ge 0 -and $q[$iP].host_club_no -eq 'BBSA-K901' -and $iK -gt $iP) ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/tournament_queue' @{} $club
-Test-Check 'club cannot read the queue' ($r.code -ge 400) $r.code
-$r = Invoke-Api POST '/rest/v1/rpc/reject_tournament' @{ p_id = $tR; p_reason = ' ' } $bnd
-Test-Check 'reject needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/reject_tournament' @{ p_id = $tR; p_reason = 'Tarikh masih bertembung' } $bnd
-$nt = Get-Notes $club 'Kejohanan tidak diluluskan'
-Test-Check 'officer rejects with reason, club notified' ($r.data.ok -eq $true -and $nt.Count -ge 1 -and $nt[0].body -like '*Tarikh masih bertembung*') "$($r.data | ConvertTo-Json -Compress) $($nt | ConvertTo-Json -Compress)"
-$r = Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tP; p_note = 'Selamat maju jaya' } $bnd
-$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$tP" $null $null).data).Count
-Test-Check 'officer approves club tournament' ($r.data.ok -eq $true -and $r.data.approval -eq 'approved' -and $n -eq 1) "$n $($r.data | ConvertTo-Json -Compress)"
-Test-Check 'club notified of approval' ((Get-Notes $club 'Kejohanan diluluskan').Count -ge 1) ''
+function New-ClubT($title, $start, $hostId) {
+  Invoke-Api POST '/rest/v1/tournaments' @{ title = $title; starts_on = $start; ends_on = $start; venue = 'Padang Ujian'; venue_short = 'Padang'; category = 'beregu'; capacity = 16; host_club_id = $hostId } $bnd | Out-Null
+  @((Invoke-Api GET "/rest/v1/tournaments?select=id&title=eq.$([uri]::EscapeDataString($title))" $null $null).data)[0].id
+}
+$r = Invoke-Api POST '/rest/v1/rpc/submit_tournament' @{ p_fields = @{ title = 'X' } } $club
+Test-Check 'in-app tournament requests are removed' ($r.code -eq 404) $r.code
+$tH = New-ClubT 'Kelab Satu Hos' '2027-11-13' $k1
+$r = Invoke-Api GET "/rest/v1/tournaments?select=host_club_id&id=eq.$tH" $null $null
+Test-Check 'officer creates tournament for a club, public sees it' ($tH -and $r.data[0].host_club_id -eq $k1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null
-$row = @($r.data | Where-Object { $_.tournament_id -eq $tP })
-Test-Check 'approved club tournament on takwim with host' ($row.Count -eq 1 -and $row[0].host_name -eq 'Kelab Ujian Satu' -and @($r.data | Where-Object { $_.tournament_id -eq $tB -and $_.host_name -eq 'BBSA' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
-$r = Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tP } $bnd
-Test-Check 'approve twice refused' ($r.data.code -eq 'not_pending') ($r.data | ConvertTo-Json -Compress)
-Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$tP" @{ venue = 'Gelanggang Baharu' } $bnd | Out-Null
+Test-Check 'takwim shows host name' (@($r.data | Where-Object { $_.tournament_id -eq $tH -and $_.host_name -eq 'Kelab Ujian Satu' }).Count -eq 1 -and @($r.data | Where-Object { $_.tournament_id -eq $tB -and $_.host_name -eq 'BBSA' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kelab Curi'; starts_on = '2027-11-27'; ends_on = '2027-11-27'; venue = 'V'; venue_short = 'V'; category = 'beregu'; host_club_id = $k1 } $club
+$n = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Kelab%20Curi' $null $bnd).data).Count
+Test-Check 'club cannot create tournaments' ($r.code -ge 400 -and $n -eq 0) "$($r.code) $n"
+Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$tH" @{ title = 'Diubah Kelab' } $club | Out-Null
+$ti = @((Invoke-Api GET "/rest/v1/tournaments?select=title&id=eq.$tH" $null $null).data)[0].title
+Test-Check 'club cannot edit its tournament through REST' ($ti -eq 'Kelab Satu Hos') $ti
+Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$tH" @{ venue = 'Gelanggang Baharu' } $bnd | Out-Null
 Test-Check 'officer edit notifies host' ((Get-Notes $club 'Butiran kejohanan dikemas kini').Count -ge 1) ''
-$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tP; p_reason = '' } $bnd
-Test-Check 'cancel needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tP; p_reason = 'Banjir di gelanggang' } $bnd
-$a = @((Invoke-Api GET "/rest/v1/tournaments?select=status&id=eq.$tP" $null $null).data)
-$tk = @((Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null).data | Where-Object { $_.tournament_id -eq $tP })
-Test-Check 'officer cancels tournament' ($r.data.ok -eq $true -and $r.data.status -eq 'cancelled' -and $a.Count -eq 1 -and $a[0].status -eq 'cancelled' -and $tk.Count -eq 1 -and $tk[0].note -eq 'Banjir di gelanggang' -and (Get-Notes $club 'Kejohanan dibatalkan').Count -ge 1) "$($r.data | ConvertTo-Json -Compress) $($tk | ConvertTo-Json -Compress -Depth 5)"
-$r = Register-Entry $tP 'Pasukan Batal' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
-Test-Check 'cannot register for cancelled tournament' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tP; p_reason = 'Lagi' } $bnd
-Test-Check 'cancel twice refused' ($r.data.code -eq 'not_cancellable') ($r.data | ConvertTo-Json -Compress)
-
-# --- Host club runs its tournament; lapse rules (v0.5) -------------------
-$tH = (Submit-T (New-TFields 'Kelab Satu Hos' '2027-11-13') $club).data.tournament_id
-Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tH } $bnd | Out-Null
 $e1 = (Register-Entry $tH 'Pasukan H1' @((New-Mykad 'Ali Hos' '900101135671'), (New-Mykad 'Abu Hos' '910202135673'))).data.entry_id
 $e2 = (Register-Entry $tH 'Pasukan H2' @((New-Mykad 'Chong Hos' '930303135675'), (New-Mykad 'Dayang Hos' '940404135677'))).data.entry_id
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tH } $club
 Test-Check 'host club sees entry list with IDs' ($r.code -eq 200 -and @($r.data).Count -eq 2 -and $r.data[0].players[0].id_no) ($r.data | ConvertTo-Json -Compress -Depth 5)
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $tH } $club3
 Test-Check 'other club cannot see entry list' ($r.code -ge 400) $r.code
-$r = Invoke-Api POST '/rest/v1/rpc/update_my_tournament' @{ p_id = $tH; p_fields = @{ starts_on = '2027-11-20'; ends_on = '2027-11-20' } } $club
-Test-Check 'host locked from date change with entries' ($r.data.code -eq 'has_entries') ($r.data | ConvertTo-Json -Compress)
-$r = Invoke-Api POST '/rest/v1/rpc/update_my_tournament' @{ p_id = $tH; p_fields = @{ capacity = 1 } } $club
-Test-Check 'capacity below entries refused' ($r.data.code -eq 'capacity_below_entries') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $e1 } $club
 Test-Check 'host cancels an entry' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $e2 } $club3
 Test-Check 'other club cannot cancel an entry' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
 Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $e2 } $bnd | Out-Null
 Test-Check 'host told when officer cancels an entry' ((Get-Notes $club 'Penyertaan dibatalkan oleh BBSA').Count -ge 1) ''
-$r = Invoke-Api POST '/rest/v1/rpc/update_my_tournament' @{ p_id = $tH; p_fields = @{ starts_on = '2027-11-20'; ends_on = '2027-11-20' } } $club
-Test-Check 'date unlocks after last entry cancelled' ($r.data.ok -eq $true -and $r.data.approval -eq 'pending') ($r.data | ConvertTo-Json -Compress)
-Invoke-Api POST '/rest/v1/rpc/approve_tournament' @{ p_id = $tH } $bnd | Out-Null
-Register-Entry $tH 'Pasukan H3' @((New-Mykad 'Ali Hos' '900101135671'), (New-Mykad 'Abu Hos' '910202135673')) | Out-Null
 $rows = @(@{ position = 1; entry_label = 'Pasukan H3' }, @{ position = 2; entry_label = 'Pasukan H4' }, @{ position = 3; entry_label = 'Pasukan H5' })
 $r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tH; p_rows = $rows; p_publish = $null } $club
 Test-Check 'host saves draft results' ($r.data.ok -eq $true -and $r.data.published -eq $false) ($r.data | ConvertTo-Json -Compress)
@@ -770,22 +674,34 @@ $n = @((Invoke-Api GET "/rest/v1/tournament_results?select=id&tournament_id=eq.$
 Test-Check 'host reads its draft results' ($n -ge 3) $n
 $n = @((Invoke-Api GET "/rest/v1/tournament_results?select=id&tournament_id=eq.$tH" $null $null).data).Count
 Test-Check 'public cannot read draft results' ($n -eq 0) $n
-Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Hos Tamat'; starts_on = '2027-12-04'; ends_on = '2027-12-04'; venue = 'V'; venue_short = 'V'; category = 'beregu'; host_club_id = 'd0000000-0000-0000-0000-000000000904' } $bnd | Out-Null
-$t4h = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Hos%20Tamat' $null $null).data)[0].id
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tH; p_rows = $rows; p_publish = $true } $bnd
+Test-Check 'officer publishes, host notified' ($r.data.ok -eq $true -and (Get-Notes $club 'Keputusan diterbitkan').Count -ge 1) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tC; p_reason = 'Banjir' } $club
+Test-Check 'non-officer cannot cancel' ($r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tC; p_reason = ' ' } $bnd
+Test-Check 'cancel needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tC; p_reason = 'Banjir di gelanggang' } $bnd
+$a = @((Invoke-Api GET "/rest/v1/tournaments?select=status,cancel_reason&id=eq.$tC" $null $null).data)
+$tk = @((Invoke-Api POST '/rest/v1/rpc/takwim' @{ p_year = 2027 } $null).data | Where-Object { $_.tournament_id -eq $tC })
+Test-Check 'officer cancels tournament' ($r.data.ok -eq $true -and $a.Count -eq 1 -and $a[0].status -eq 'cancelled' -and $a[0].cancel_reason -eq 'Banjir di gelanggang' -and $tk.Count -eq 1 -and $tk[0].note -eq 'Banjir di gelanggang' -and (Get-Notes $club 'Kejohanan dibatalkan').Count -ge 1) "$($r.data | ConvertTo-Json -Compress) $($a | ConvertTo-Json -Compress) $($tk | ConvertTo-Json -Compress -Depth 5)"
+$r = Register-Entry $tC 'Pasukan Batal' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'cannot register for cancelled tournament' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tC; p_reason = 'Lagi' } $bnd
+Test-Check 'cancel twice refused' ($r.data.code -eq 'not_cancellable') ($r.data | ConvertTo-Json -Compress)
+$t4h = New-ClubT 'Hos Tamat' '2027-12-04' $k4
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $t4h } $club4
 Test-Check 'expired host keeps rights' ($t4h -and $r.code -eq 200) $r.code
-$t3p = (Submit-T (New-TFields 'Kelab Tiga Mohon' '2027-12-11') $club3).data.tournament_id
-Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Kelab Tiga Lulus'; starts_on = '2027-12-18'; ends_on = '2027-12-18'; venue = 'V'; venue_short = 'V'; category = 'beregu'; host_club_id = 'd0000000-0000-0000-0000-000000000903' } $bnd | Out-Null
-$t3a = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Kelab%20Tiga%20Lulus' $null $null).data)[0].id
+$t3a = New-ClubT 'Kelab Tiga Hos' '2027-12-18' $k3
 Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K903'; p_reason = 'Ujian penamatan' } $ajk | Out-Null
-$r = Invoke-Api GET "/rest/v1/tournaments?select=approval,review_note&id=eq.$t3p" $null $bnd
-Test-Check 'terminating club rejects its pending requests' ($t3p -and $r.data[0].approval -eq 'rejected' -and $r.data[0].review_note -eq 'Kelab ditamatkan') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = $t3a } $club3
-Test-Check 'terminated host loses entry list' ($t3a -and $r.code -ge 400) $r.code
+$n = @((Invoke-Api GET "/rest/v1/tournaments?select=id&id=eq.$t3a" $null $null).data).Count
+Test-Check 'terminated host loses entry list, tournament stays public' ($t3a -and $r.code -ge 400 -and $n -eq 1) "$($r.code) $n"
 Invoke-Api POST '/rest/v1/rpc/reinstate_club' @{ p_club_no = 'BBSA-K903' } $ajk | Out-Null
 $r = Invoke-Api DELETE '/rest/v1/clubs?club_no=eq.BBSA-K903' $null $bnd
 $n = @((Invoke-Api GET '/rest/v1/clubs?select=id&club_no=eq.BBSA-K903' $null $bnd).data).Count
 Test-Check 'club hosting tournaments cannot be deleted' ($r.code -ge 400 -and $n -eq 1) "$($r.code) $n"
+Invoke-Api DELETE "/rest/v1/tournaments?id=eq.$t3a" $null $bnd | Out-Null
+Test-Check 'officer deletes club tournament, host notified' ((Get-Notes $club3 'Kejohanan dipadam').Count -ge 1) ''
 
 # --- Club logos and public club names (v0.5) -----------------------------
 $k1 = 'd0000000-0000-0000-0000-000000000901'; $k3 = 'd0000000-0000-0000-0000-000000000903'
