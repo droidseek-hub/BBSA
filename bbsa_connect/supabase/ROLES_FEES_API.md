@@ -1,5 +1,8 @@
 # BBSA roles, fees, gallery and rankings API (backend contract v0.3)
 
+> **Superseded from v0.4 by `CLUBS_API.md`.** Clubs, 4 officers, public tournaments,
+> public gallery and no rankings. Keep this file for history.
+
 Contract for the Flutter app. The backend is migrations `20261208000000` to
 `20261208000004` and `functions/members-admin`. The owner's decisions are in
 `AGENTS.md`.
