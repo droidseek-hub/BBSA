@@ -46,18 +46,15 @@ Future<void> showFullScreenPhoto(BuildContext context, String url) {
 class PosterThumbnail extends StatelessWidget {
   const PosterThumbnail(this.url, {super.key});
 
-  static const width = 72.0;
-  static const height = 88.0;
-
   final String? url;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(10),
     child: SizedBox(
-      width: width,
-      height: height,
-      child: BbsaImage(url, fit: BoxFit.contain),
+      width: 96,
+      height: 120,
+      child: BbsaImage(url, fit: BoxFit.cover),
     ),
   );
 }

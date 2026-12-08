@@ -51,7 +51,7 @@ Future<bool> _confirm(BuildContext context, String title, String body) async {
       content: Text(body, style: roboto(size: 15, color: const Color(0xFFCFCFCF))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.t('cancel'), style: roboto(size: 15, color: C.grey))),
-        TextButton(onPressed: () => Navigator.pop(c, true), child: Text(c.t('delete'), style: roboto(size: 15, color: C.redText, weight: FontWeight.w700))),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: Text(c.t('delete'), style: roboto(size: 15, color: C.red, weight: FontWeight.w700))),
       ],
     ),
   );
@@ -87,10 +87,10 @@ class _Field extends StatelessWidget {
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
-          hintStyle: roboto(size: 14, color: C.white),
-          labelStyle: roboto(size: 14, color: C.white),
+          hintStyle: roboto(size: 14, color: C.greyDark),
+          labelStyle: roboto(size: 14, color: C.grey),
           floatingLabelStyle: WidgetStateTextStyle.resolveWith(
-            (s) => roboto(size: 14, color: s.contains(WidgetState.focused) ? C.redText : C.white),
+            (s) => roboto(size: 14, color: s.contains(WidgetState.focused) ? C.red : C.grey),
           ),
           filled: true,
           fillColor: C.surface2,
@@ -151,7 +151,7 @@ class _DateTile extends StatelessWidget {
                   ),
                 ),
                 if (optional && value != null)
-                  IconButton(tooltip: context.t('clear_date'), onPressed: () => onChanged(null), icon: const Icon(Icons.close, color: C.grey, size: 20))
+                  IconButton(onPressed: () => onChanged(null), icon: const Icon(Icons.close, color: C.grey, size: 20))
                 else
                   const SizedBox(height: 40),
               ],
@@ -262,16 +262,8 @@ class _FormBody extends StatelessWidget {
 
 // --------------------------------------------------------------------- hub
 
-class AdminHomeScreen extends StatefulWidget {
+class AdminHomeScreen extends StatelessWidget {
   const AdminHomeScreen({super.key});
-
-  @override
-  State<AdminHomeScreen> createState() => _AdminHomeScreenState();
-}
-
-class _AdminHomeScreenState extends State<AdminHomeScreen> {
-  Future<int>? _applications;
-  Future<int>? _payments;
 
   @override
   Widget build(BuildContext context) {
@@ -286,81 +278,19 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       ('ranking_points', '/admin/mata', Icons.leaderboard_outlined, ['rankings.adjust']),
       ('audit_log', '/admin/log', Icons.history, ['audit.read']),
     ];
-    if (session.allows('applications.review')) {
-      _applications ??= session.repo.pendingApplications().then((items) => items.length);
-    }
-    if (session.allows('payments.view')) {
-      _payments ??= session.repo.paymentQueue('pending').then((items) => items.length);
-    }
     return InnerScaffold(
       title: context.t('admin_title'),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          const gap = 8.0;
-          const padding = 16.0;
-          final columns = (constraints.maxWidth / 170).floor().clamp(1, 4);
-          final width = (constraints.maxWidth - padding * 2 - gap * (columns - 1)) / columns;
-          return ListView(
-            padding: Ui.pagePadding,
-            children: [
-              Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (final (label, route, icon, permissions) in areas)
-                    if (permissions.any(session.allows))
-                      SizedBox(
-                        width: width,
-                        child: BbsaTile(
-                          icon: icon,
-                          label: context.t(label),
-                          badge: switch (label) {
-                            'admin_applications' => _PendingBadge(count: _applications!),
-                            'treasury' => _PendingBadge(count: _payments!),
-                            _ => null,
-                          },
-                          onTap: () async {
-                            await context.push(route);
-                            if (mounted) {
-                              setState(() {
-                                if (label == 'admin_applications') _applications = null;
-                                if (label == 'treasury') _payments = null;
-                              });
-                            }
-                          },
-                        ),
-                      ),
-                ],
-              ),
-            ],
-          );
-        },
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          for (final (label, route, icon, permissions) in areas)
+            if (permissions.any(session.allows))
+              ListTile(leading: Icon(icon), title: Text(context.t(label)), onTap: () => context.push(route)),
+        ],
       ),
     );
+
   }
-}
-
-class _PendingBadge extends StatelessWidget {
-  const _PendingBadge({required this.count});
-  final Future<int> count;
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<int>(
-    future: count,
-    builder: (context, snapshot) {
-      final total = snapshot.data ?? 0;
-      if (total == 0) return const SizedBox.shrink();
-      return Semantics(
-        label: context.t('pending_count', {'n': total}),
-        excludeSemantics: true,
-        child: Badge(
-          backgroundColor: C.red,
-          textColor: C.white,
-          label: Text(total > 99 ? '99+' : '$total'),
-        ),
-      );
-    },
-  );
 }
 
 class AdminApplicationsScreen extends StatelessWidget {
@@ -491,7 +421,7 @@ class _ApplicationReviewState extends State<_ApplicationReview> {
             ],
             if (_approve == false)
               _Field(_note, context.t('application_note_optional'), lines: 4, maxLength: 500),
-            if (_error case final error?) Text(error, style: roboto(size: 14, color: C.redText)),
+            if (_error case final error?) Text(error, style: roboto(size: 14, color: C.red)),
           ],
         ),
         actions: [
@@ -620,7 +550,6 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   bool _busy = false;
   bool _uploading = false;
   String? _error;
-  String? _loadError;
 
   bool get _isNew => widget.id == null;
 
@@ -635,15 +564,10 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       setState(() => _loading = false);
       return;
     }
-    setState(() {
-      _loading = true;
-      _loadError = null;
-    });
     try {
       final repo = _repo(context);
       final t = await repo.tournament(widget.id!);
       final entries = await repo.tournamentEntries(widget.id!);
-      if (!mounted) return;
       _title.text = t.title;
       _venue.text = t.venue;
       _venueShort.text = t.venueShort;
@@ -659,8 +583,8 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _completed = t.completed;
       _imageUrl = t.imageUrl;
       _entries = entries.length;
-    } catch (error) {
-      if (mounted) _loadError = appErrorMessage(context, error);
+    } on AppException catch (e) {
+      if (mounted) _error = context.tr(e.code);
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -669,6 +593,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   Future<void> _openAndReload(String route) async {
     await context.push(route);
     if (!mounted) return;
+    setState(() => _loading = true);
     await _load();
   }
 
@@ -772,13 +697,6 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       title: context.t(_isNew ? 'add_tournament' : 'edit_tournament'),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _loadError != null
-          ? MessageView(
-              icon: Icons.error_outline,
-              text: _loadError!,
-              actionLabel: context.t('retry'),
-              onAction: _load,
-            )
           : Form(
               key: _form,
               child: _FormBody(
@@ -852,7 +770,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                     TextButton.icon(
                       onPressed: _busy ? null : _delete,
                       icon: const Icon(Icons.delete_outline, color: C.red),
-                      label: Text(context.t('delete_tournament'), style: roboto(size: 15, color: C.redText, weight: FontWeight.w600)),
+                      label: Text(context.t('delete_tournament'), style: roboto(size: 15, color: C.red, weight: FontWeight.w600)),
                     ),
                   ],
                 ],
@@ -938,7 +856,7 @@ class TournamentEntriesScreen extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(width: 30, child: Text('${i + 1}.', style: roboto(size: 16, weight: FontWeight.w700, color: C.redText))),
+                  SizedBox(width: 30, child: Text('${i + 1}.', style: roboto(size: 16, weight: FontWeight.w700, color: C.red))),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1011,10 +929,6 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
     try {
       final repo = _repo(context);
       final t = await repo.tournament(widget.id);
@@ -1029,8 +943,8 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
           _rows.add(_RowCtl(ResultRow(position: p, label: '')));
         }
       }
-    } catch (error) {
-      if (mounted) _error = appErrorMessage(context, error);
+    } on AppException catch (e) {
+      if (mounted) _error = context.tr(e.code);
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -1098,13 +1012,6 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
       title: context.t('results_title'),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : !_loaded
-          ? MessageView(
-              icon: Icons.error_outline,
-              text: _error ?? context.t('error_generic'),
-              actionLabel: context.t('retry'),
-              onAction: _load,
-            )
           : _FormBody(
               error: _error,
               action: RedButton(label: context.t('save'), onPressed: _loaded && (edit || (publish && _publish != _wasPublished)) ? _save : null, loading: _busy),
@@ -1194,7 +1101,7 @@ Future<(String, DateTime?)?> _albumDialog(BuildContext context, {String title = 
               if (ctl.text.trim().isEmpty) return;
               Navigator.pop(c, (ctl.text.trim(), picked));
             },
-            child: Text(c.t('save'), style: roboto(size: 15, color: C.redText, weight: FontWeight.w700)),
+            child: Text(c.t('save'), style: roboto(size: 15, color: C.red, weight: FontWeight.w700)),
           ),
         ],
       ),
@@ -1374,7 +1281,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
             ),
             if (session.allows('gallery.delete')) ListTile(
               leading: const Icon(Icons.delete_outline, color: C.red),
-              title: Text(c.t('delete_photo'), style: roboto(size: 16, color: C.redText)),
+              title: Text(c.t('delete_photo'), style: roboto(size: 16, color: C.red)),
               onTap: () => Navigator.pop(c, 'delete'),
             ),
           ],
@@ -1446,8 +1353,8 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                               style: roboto(size: 14, color: C.grey),
                             ),
                           ),
-                          if (session.allows('gallery.upload')) IconButton(tooltip: context.t('edit'), onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: C.white)),
-                          if (session.allows('gallery.delete')) IconButton(tooltip: context.t('delete'), onPressed: _delete, icon: const Icon(Icons.delete_outline, color: C.red)),
+                          if (session.allows('gallery.upload')) IconButton(onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: C.white)),
+                          if (session.allows('gallery.delete')) IconButton(onPressed: _delete, icon: const Icon(Icons.delete_outline, color: C.red)),
                         ],
                       ),
                     ),
@@ -1560,7 +1467,7 @@ class _AdminPeopleScreenState extends State<AdminPeopleScreen> {
                 if (no.text.trim().isEmpty) return;
                 Navigator.pop(c, (no.text.trim(), role));
               },
-              child: Text(c.t('save'), style: roboto(size: 15, color: C.redText, weight: FontWeight.w700)),
+              child: Text(c.t('save'), style: roboto(size: 15, color: C.red, weight: FontWeight.w700)),
             ),
           ],
         ),
@@ -1733,7 +1640,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c),
-              child: Text(c.t('done'), style: roboto(size: 15, color: C.redText)),
+              child: Text(c.t('done'), style: roboto(size: 15, color: C.red)),
             ),
           ],
         ),

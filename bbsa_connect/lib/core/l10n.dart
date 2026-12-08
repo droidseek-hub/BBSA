@@ -61,24 +61,8 @@ extension L10nX on BuildContext {
 
 /// key: [Bahasa Melayu, English]
 const Map<String, List<String>> _strings = {
-  'album_photo_label': ['Gambar {n}', 'Photo {n}'],
-  'loading': ['Sedang dimuatkan', 'Loading'],
-  'change_profile_photo': ['Tukar gambar profil', 'Change profile photo'],
-  'home_next_tournament': ['Kejohanan Akan Datang', 'Next Tournament'],
-  'no_announcements': ['Tiada pengumuman buat masa ini.', 'There are no announcements yet.'],
-  'latest_announcements': ['Pengumuman Terkini', 'Latest Announcements'],
-  'membership': ['Keahlian', 'Membership'],
-  'renew_membership': ['Perbaharui Keahlian', 'Renew Membership'],
-  'quick_actions': ['Akses Pantas', 'Quick Actions'],
-  'member_card_short': ['Kad Ahli', 'Member Card'],
-  'view_poster': ['Lihat poster', 'View poster'],
-  'pending_count': ['{n} menunggu', '{n} pending'],
-  'clear_date': ['Kosongkan tarikh', 'Clear date'],
-  'payment_method': ['Kaedah bayaran', 'Payment method'],
-  'show_password': ['Tunjukkan kata laluan', 'Show password'],
-  'hide_password': ['Sembunyikan kata laluan', 'Hide password'],
   // general
-  'retry': ['Cuba lagi', 'Try again'],
+  'retry': ['Cuba Lagi', 'Try Again'],
   'cancel': ['Batal', 'Cancel'],
   'close': ['Tutup', 'Close'],
   'done': ['Selesai', 'Done'],

@@ -25,7 +25,7 @@ class _Brand extends StatelessWidget {
         const SizedBox(height: 18),
         const BrandTitle(size: 45),
         const SizedBox(height: 4),
-        Text('BINTULU BOULES SPORT ASSOCIATION', style: roboto(size: 14, weight: FontWeight.w500, spacing: 2.15)),
+        Text('BINTULU BOULES SPORT ASSOCIATION', textAlign: TextAlign.center, style: roboto(size: 14, weight: FontWeight.w500, spacing: 2.15)),
       ],
     );
   }
@@ -137,7 +137,6 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
-    if (_busy) return;
     if (_id.text.trim().isEmpty || _pw.text.isEmpty) {
       setState(() => _error = context.tr('login_fill'));
       return;
@@ -157,130 +156,89 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final top = topInset(context);
     return Scaffold(
       body: _AuthBackground(
-        child: SafeArea(
-          child: FormLayout(
-            fields: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
-              child: AutofillGroup(
-                child: Column(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(19, top + 53, 19, 24),
+          child: AutofillGroup(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _Brand(),
+                const SizedBox(height: 50),
+                DarkField(
+                  controller: _id,
+                  hint: context.t('id_hint'),
+                  icon: Icons.phone_outlined,
+                  height: 68,
+                  keyboardType: TextInputType.text,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.username],
+                ),
+                const SizedBox(height: 14),
+                DarkField(
+                  controller: _pw,
+                  hint: context.t('password'),
+                  icon: Icons.lock,
+                  height: 68,
+                  obscure: _hide,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _submit(),
+                  autofillHints: const [AutofillHints.password],
+                  suffix: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: IconButton(
+                      onPressed: () => setState(() => _hide = !_hide),
+                      icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined, color: C.white, size: 26),
+                    ),
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  _ErrorBanner(text: _error!, onRetry: _submit),
+                ],
+                const SizedBox(height: 34),
+                RedButton(label: context.t('login'), onPressed: _submit, loading: _busy, height: 68, radius: 16, fontSize: 18.5),
+                const SizedBox(height: 14),
+                TextButton(
+                  onPressed: () => context.push('/lupa'),
+                  style: TextButton.styleFrom(foregroundColor: C.white),
+                  child: Text(context.t('forgot'), style: roboto(size: 17)),
+                ),
+                const SizedBox(height: 22),
+                Row(
                   children: [
-                    const _Brand(),
-                    const SizedBox(height: 50),
-                    DarkField(
-                      controller: _id,
-                      hint: context.t('id_hint'),
-                      icon: Icons.phone_outlined,
-                      height: 68,
-                      keyboardType: TextInputType.text,
-                      textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.username],
+                    const Expanded(child: Divider(color: Color(0xFF3A3A3A), thickness: 1)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Text(context.t('or'), style: roboto(size: 16, color: const Color(0xFFCFCFCF))),
                     ),
-                    const SizedBox(height: 14),
-                    DarkField(
-                      controller: _pw,
-                      hint: context.t('password'),
-                      icon: Icons.lock,
-                      height: 68,
-                      obscure: _hide,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _submit(),
-                      autofillHints: const [AutofillHints.password],
-                      suffix: Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: IconButton(
-                          tooltip: context.t(
-                            _hide ? 'show_password' : 'hide_password',
-                          ),
-                          onPressed: () => setState(() => _hide = !_hide),
-                          icon: Icon(
-                            _hide
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: C.white,
-                            size: 26,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      _ErrorBanner(text: _error!, onRetry: _submit),
-                    ],
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () => context.push('/lupa'),
-                      style: TextButton.styleFrom(foregroundColor: C.white),
-                      child: Text(context.t('forgot'), style: roboto(size: 17)),
-                    ),
-                    const SizedBox(height: 22),
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Divider(
-                            color: Color(0xFF3A3A3A),
-                            thickness: 1,
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          child: Text(
-                            context.t('or'),
-                            style: roboto(
-                              size: 16,
-                              color: const Color(0xFFCFCFCF),
-                            ),
-                          ),
-                        ),
-                        const Expanded(
-                          child: Divider(
-                            color: Color(0xFF3A3A3A),
-                            thickness: 1,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      height: 69,
-                      width: double.infinity,
-                      child: Material(
-                        color: C.panel,
-                        borderRadius: BorderRadius.circular(16),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => context.push('/daftar'),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.person_add_alt_1,
-                                color: C.ink,
-                                size: 26,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                context.t('register_new'),
-                                style: roboto(
-                                  size: 18.5,
-                                  weight: FontWeight.w700,
-                                  color: C.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                    const Expanded(child: Divider(color: Color(0xFF3A3A3A), thickness: 1)),
                   ],
                 ),
-              ),
-            ),
-            actions: RedButton(
-              label: context.t('login'),
-              onPressed: _submit,
-              loading: _busy,
+                const SizedBox(height: 20),
+                SizedBox(
+                  height: 68,
+                  width: double.infinity,
+                  child: Material(
+                    color: C.panel,
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => context.push('/daftar'),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.person_add_alt_1, color: C.ink, size: 26),
+                          const SizedBox(width: 12),
+                          Flexible(child: Text(context.t('register_new'), textAlign: TextAlign.center, style: roboto(size: 18.5, weight: FontWeight.w700, color: C.ink))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -312,10 +270,7 @@ class _ErrorBanner extends StatelessWidget {
             TextButton(
               onPressed: onRetry,
               style: TextButton.styleFrom(foregroundColor: C.white),
-              child: Text(
-                context.t('retry'),
-                style: roboto(size: 14, weight: FontWeight.w700),
-              ),
+              child: Text(context.t('retry'), style: roboto(size: 14, weight: FontWeight.w700)),
             ),
         ],
       ),
@@ -492,7 +447,7 @@ class _ApplyScreenState extends State<ApplyScreen> {
               style: roboto(
                 size: 14,
                 weight: FontWeight.w600,
-                color: _fieldError('gender') == null ? C.white : C.redText,
+                color: _fieldError('gender') == null ? C.white : C.red,
               ),
             ),
             const SizedBox(height: 8),
@@ -507,7 +462,7 @@ class _ApplyScreenState extends State<ApplyScreen> {
               }),
             ),
             if (_fieldError('gender') case final error?)
-              Text(error, style: roboto(size: 13, color: C.redText)),
+              Text(error, style: roboto(size: 13, color: C.red)),
             if (_submitError case AppException(:final code, detail: null)) ...[
               const SizedBox(height: 14),
               _ErrorBanner(
@@ -515,6 +470,14 @@ class _ApplyScreenState extends State<ApplyScreen> {
                 onRetry: _busy ? null : _submit,
               ),
             ],
+            const SizedBox(height: 26),
+            RedButton(
+              label: context.t('apply_submit'),
+              onPressed: _submit,
+              loading: _submitting,
+              height: 58,
+              radius: 14,
+            ),
           ],
         ),
       ),
@@ -547,6 +510,26 @@ class _ApplyScreenState extends State<ApplyScreen> {
         ),
       ),
       const SizedBox(height: 14),
+      OutlinedButton(
+        onPressed: _busy ? null : _check,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: C.white,
+          side: const BorderSide(color: C.border),
+          minimumSize: const Size.fromHeight(50),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: _checking
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(
+                context.t('check_status'),
+                style: roboto(size: 16, weight: FontWeight.w600),
+              ),
+      ),
       if (_statusError != null) ...[
         const SizedBox(height: 12),
         _ErrorBanner(
@@ -622,64 +605,44 @@ class _ApplyScreenState extends State<ApplyScreen> {
                   reference: _reference!,
                   status: _statusText(ApplicationStatus.pending),
                 )
-              : FormLayout(
-                  fields: SingleChildScrollView(
-                    padding: Ui.pagePadding,
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        PillTabs(
-                          labels: [
-                            context.t('apply_tab'),
-                            context.t('check_status'),
-                          ],
-                          index: _tab,
-                          height: 50,
-                          fontSize: 15,
-                          onChanged: (index) {
-                            if (_busy || index == _tab) return;
-                            FocusScope.of(context).unfocus();
-                            setState(() => _tab = index);
-                          },
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PillTabs(
+                        labels: [
+                          context.t('apply_tab'),
+                          context.t('check_status'),
+                        ],
+                        index: _tab,
+                        height: 50,
+                        fontSize: 15,
+                        onChanged: (index) {
+                          if (_busy || index == _tab) return;
+                          FocusScope.of(context).unfocus();
+                          setState(() => _tab = index);
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      _ApplicationPanel(
+                        icon: _tab == 0
+                            ? Icons.person_outline
+                            : Icons.search_outlined,
+                        title: context.t(
+                          _tab == 0 ? 'apply_details' : 'check_app',
                         ),
-                        const SizedBox(height: 16),
-                        _ApplicationPanel(
-                          icon: _tab == 0
-                              ? Icons.person_outline
-                              : Icons.search_outlined,
-                          title: context.t(
-                            _tab == 0 ? 'apply_details' : 'check_app',
-                          ),
-                          description: context.t(
-                            _tab == 0 ? 'apply_intro' : 'check_app_intro',
-                          ),
-                          child: _tab == 0
-                              ? _applicationForm(context)
-                              : _statusLookup(context),
+                        description: context.t(
+                          _tab == 0 ? 'apply_intro' : 'check_app_intro',
                         ),
-                      ],
-                    ),
+                        child: _tab == 0
+                            ? _applicationForm(context)
+                            : _statusLookup(context),
+                      ),
+                    ],
                   ),
-                  actions: _tab == 0
-                      ? RedButton(
-                          label: context.t('apply_submit'),
-                          onPressed: _submit,
-                          loading: _submitting,
-                        )
-                      : OutlinedButton(
-                          onPressed: _busy ? null : _check,
-                          child: _checking
-                              ? SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    semanticsLabel: context.t('loading'),
-                                  ),
-                                )
-                              : Text(context.t('check_status')),
-                        ),
                 ),
         ),
       ),
@@ -948,34 +911,27 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
       title: context.t('new_password_title'),
       body: Form(
         key: _form,
-        child: FormLayout(
-          fields: ListView(
-            padding: Ui.pagePadding,
-            children: [
-              DarkField(
-                controller: _pw,
-                hint: context.t('new_password'),
-                icon: Icons.lock_outline,
-                obscure: true,
-                validator: (v) =>
-                    (v ?? '').length < 8 ? context.tr('password_short') : null,
-              ),
-              const SizedBox(height: 12),
-              DarkField(
-                controller: _pw2,
-                hint: context.t('confirm_password'),
-                icon: Icons.lock_outline,
-                obscure: true,
-                validator: (v) =>
-                    v != _pw.text ? context.tr('password_mismatch') : null,
-              ),
-            ],
-          ),
-          actions: RedButton(
-            label: context.t('save_password'),
-            onPressed: _save,
-            loading: _busy,
-          ),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(19, 8, 19, 32),
+          children: [
+            DarkField(
+              controller: _pw,
+              hint: context.t('new_password'),
+              icon: Icons.lock_outline,
+              obscure: true,
+              validator: (v) => (v ?? '').length < 8 ? context.tr('password_short') : null,
+            ),
+            const SizedBox(height: 12),
+            DarkField(
+              controller: _pw2,
+              hint: context.t('confirm_password'),
+              icon: Icons.lock_outline,
+              obscure: true,
+              validator: (v) => v != _pw.text ? context.tr('password_mismatch') : null,
+            ),
+            const SizedBox(height: 24),
+            RedButton(label: context.t('save_password'), onPressed: _save, loading: _busy, height: 56, radius: 14),
+          ],
         ),
       ),
     );

@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,12 +10,7 @@ double topInset(BuildContext context) => MediaQuery.paddingOf(context).top;
 
 /// Image source: `asset:name` or a network URL.
 class BbsaImage extends StatelessWidget {
-  const BbsaImage(
-    this.src, {
-    super.key,
-    this.fit = BoxFit.cover,
-    this.alignment = Alignment.center,
-  });
+  const BbsaImage(this.src, {super.key, this.fit = BoxFit.cover, this.alignment = Alignment.center});
 
   final String? src;
   final BoxFit fit;
@@ -31,12 +24,7 @@ class BbsaImage extends StatelessWidget {
     final s = src;
     if (s == null || s.isEmpty) return Container(color: C.surface2);
     if (s.startsWith('asset:')) {
-      return Image.asset(
-        assetPath(s.substring(6)),
-        fit: fit,
-        alignment: alignment,
-        filterQuality: FilterQuality.high,
-      );
+      return Image.asset(assetPath(s.substring(6)), fit: fit, alignment: alignment, filterQuality: FilterQuality.high);
     }
     return Image.network(
       s,
@@ -50,13 +38,7 @@ class BbsaImage extends StatelessWidget {
 /// Back arrow + centred title, as on every inner screen of the mockup.
 /// [centerY] is the title's centre below the status bar.
 class BbsaHeader extends StatelessWidget {
-  const BbsaHeader({
-    super.key,
-    required this.title,
-    this.onBack,
-    this.centerY = 30,
-    this.titleSize = 20,
-  });
+  const BbsaHeader({super.key, required this.title, this.onBack, this.centerY = 30, this.titleSize = 22.5});
 
   final String title;
   final VoidCallback? onBack;
@@ -72,24 +54,14 @@ class BbsaHeader extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 56),
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: roboto(size: titleSize, weight: FontWeight.w600),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 50),
+            child: Text(title, textAlign: TextAlign.center, style: roboto(size: titleSize, weight: FontWeight.w700)),
           ),
-          PositionedDirectional(
-            start: 4,
+          Positioned(
+            left: 1,
             child: IconButton(
               onPressed: onBack ?? () => _back(context),
-              icon: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                size: 21,
-                color: C.white,
-              ),
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 21, color: C.white),
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
             ),
           ),
@@ -130,35 +102,20 @@ class RedButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
+      height: height,
       width: width ?? double.infinity,
-      child: FilledButton(
-        onPressed: loading ? null : onPressed,
-        style: FilledButton.styleFrom(
-          backgroundColor: C.red,
-          foregroundColor: C.white,
-          disabledBackgroundColor: C.surface2,
-          disabledForegroundColor: C.white,
-          minimumSize: Size(0, max(height, Ui.target)),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radius),
-          ),
-          textStyle: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.w600,
-            height: 1.3,
+      child: Material(
+        color: onPressed == null ? C.red.withValues(alpha: 0.5) : C.red,
+        borderRadius: BorderRadius.circular(radius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: loading ? null : onPressed,
+          child: Center(
+            child: loading
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: C.white))
+                : Text(label, style: roboto(size: fontSize, weight: FontWeight.w700)),
           ),
         ),
-        child: loading
-            ? SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  color: C.white,
-                  semanticsLabel: label,
-                ),
-              )
-            : Text(label, textAlign: TextAlign.center),
       ),
     );
   }
@@ -202,15 +159,7 @@ class PillTabs extends StatelessWidget {
                   child: SizedBox(
                     height: height,
                     child: Center(
-                      child: Text(
-                        labels[i],
-                        style: roboto(
-                          size: fontSize,
-                          weight: i == index
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
+                      child: Text(labels[i], style: roboto(size: fontSize, weight: i == index ? FontWeight.w700 : FontWeight.w500)),
                     ),
                   ),
                 ),
@@ -225,18 +174,10 @@ class PillTabs extends StatelessWidget {
 
 /// Loads [future] and shows loading, error-with-retry and empty states.
 class AsyncView<T> extends StatefulWidget {
-  const AsyncView({
-    super.key,
-    required this.load,
-    required this.builder,
-    this.isEmpty,
-    this.emptyKey = 'empty',
-    this.placeholderFrame,
-  });
+  const AsyncView({super.key, required this.load, required this.builder, this.isEmpty, this.emptyKey = 'empty', this.placeholderFrame});
 
   final Future<T> Function() load;
-  final Widget Function(BuildContext context, T data, VoidCallback reload)
-  builder;
+  final Widget Function(BuildContext context, T data, VoidCallback reload) builder;
   final bool Function(T data)? isEmpty;
   final String emptyKey;
   final Widget Function(Widget body)? placeholderFrame;
@@ -246,53 +187,26 @@ class AsyncView<T> extends StatefulWidget {
 }
 
 class _AsyncViewState<T> extends State<AsyncView<T>> {
-  late Future<T> _future = Future<T>.sync(widget.load);
+  late Future<T> _future = widget.load();
 
-  void _reload() {
-    final next = Future<T>.sync(widget.load);
-    setState(() {
-      _future = next;
-    });
-  }
+  void _reload() => setState(() => _future = widget.load());
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<T>(
       future: _future,
       builder: (context, snap) {
-        Widget placeholder(Widget body) =>
-            widget.placeholderFrame?.call(body) ?? body;
+        Widget placeholder(Widget body) => widget.placeholderFrame?.call(body) ?? body;
         if (snap.connectionState != ConnectionState.done) {
-          return placeholder(
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: CircularProgressIndicator(
-                  semanticsLabel: context.t('loading'),
-                ),
-              ),
-            ),
-          );
+          return placeholder(const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())));
         }
         if (snap.hasError) {
-          final error = snap.error!;
-          return placeholder(
-            MessageView(
-              icon: Icons.wifi_off_rounded,
-              text: appErrorMessage(context, error),
-              actionLabel: context.t('retry'),
-              onAction: _reload,
-            ),
-          );
+          final code = snap.error is AppException ? (snap.error as AppException).code : 'error_generic';
+          return placeholder(MessageView(icon: Icons.wifi_off_rounded, text: context.t(code), actionLabel: context.t('retry'), onAction: _reload));
         }
         final data = snap.data as T;
         if (widget.isEmpty?.call(data) ?? false) {
-          return placeholder(
-            MessageView(
-              icon: Icons.inbox_outlined,
-              text: context.t(widget.emptyKey),
-            ),
-          );
+          return placeholder(MessageView(icon: Icons.inbox_outlined, text: context.t(widget.emptyKey)));
         }
         return widget.builder(context, data, _reload);
       },
@@ -301,14 +215,7 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
 }
 
 class MessageView extends StatelessWidget {
-  const MessageView({
-    super.key,
-    required this.icon,
-    required this.text,
-    this.actionLabel,
-    this.onAction,
-    this.color = C.grey,
-  });
+  const MessageView({super.key, required this.icon, required this.text, this.actionLabel, this.onAction, this.color = C.grey});
 
   final IconData icon;
   final String text;
@@ -326,14 +233,10 @@ class MessageView extends StatelessWidget {
           children: [
             Icon(icon, size: 44, color: color),
             const SizedBox(height: 12),
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: roboto(size: 15, color: C.white),
-            ),
+            Text(text, textAlign: TextAlign.center, style: roboto(size: 15, color: C.white)),
             if (actionLabel != null) ...[
               const SizedBox(height: 20),
-              OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
+              RedButton(label: actionLabel!, onPressed: onAction, width: 180, height: 46),
             ],
           ],
         ),
@@ -360,7 +263,7 @@ class DarkField extends StatelessWidget {
     this.onSubmitted,
     this.autofillHints,
     this.maxLength,
-    this.persistentLabel = true,
+    this.persistentLabel = false,
     this.textCapitalization = TextCapitalization.none,
   });
 
@@ -401,20 +304,13 @@ class DarkField extends StatelessWidget {
         counterText: '',
         hintText: persistentLabel ? null : hint,
         labelText: persistentLabel ? hint : null,
-        floatingLabelBehavior: persistentLabel
-            ? FloatingLabelBehavior.always
-            : null,
-        floatingLabelStyle: persistentLabel
-            ? roboto(size: 16, color: C.white)
-            : null,
+        floatingLabelBehavior: persistentLabel ? FloatingLabelBehavior.always : null,
+        floatingLabelStyle: persistentLabel ? roboto(size: 16, color: C.white) : null,
         hintStyle: roboto(size: 18, weight: FontWeight.w500, color: C.white),
         filled: true,
         fillColor: C.surface2,
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(
-          vertical: (height - 22) / 2,
-          horizontal: 20,
-        ),
+        contentPadding: EdgeInsets.symmetric(vertical: (height - 22) / 2, horizontal: 20),
         prefixIcon: icon == null
             ? null
             : Padding(
@@ -423,10 +319,7 @@ class DarkField extends StatelessWidget {
               ),
         prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
         suffixIcon: suffix,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: C.red, width: 1.2),
@@ -440,13 +333,7 @@ class DarkField extends StatelessWidget {
 
 /// Plain scaffold for inner screens: black background, header, body.
 class InnerScaffold extends StatelessWidget {
-  const InnerScaffold({
-    super.key,
-    required this.title,
-    required this.body,
-    this.centerY = 30,
-    this.background = C.black,
-  });
+  const InnerScaffold({super.key, required this.title, required this.body, this.centerY = 30, this.background = C.black});
 
   final String title;
   final Widget body;
@@ -457,83 +344,15 @@ class InnerScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            BbsaHeader(title: title, centerY: centerY),
-            Expanded(child: body),
-          ],
-        ),
+      body: Column(
+        children: [
+          SizedBox(height: topInset(context)),
+          BbsaHeader(title: title, centerY: centerY),
+          Expanded(child: body),
+        ],
       ),
     );
   }
-}
-
-class FormLayout extends StatelessWidget {
-  const FormLayout({super.key, required this.fields, required this.actions});
-
-  final Widget fields;
-  final Widget actions;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Flexible(child: fields),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: actions,
-      ),
-    ],
-  );
-}
-
-String appErrorMessage(BuildContext context, Object error) {
-  final code = error is AppException ? error.code : 'error_generic';
-  final message = context.tr(code);
-  return message == code ? context.tr('error_generic') : message;
-}
-
-class BbsaTile extends StatelessWidget {
-  const BbsaTile({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.badge,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Widget? badge;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: C.surface,
-    borderRadius: BorderRadius.circular(Ui.radius),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: Ui.pagePadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: C.redText),
-                if (badge != null) ...[const Spacer(), badge!],
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(label, style: roboto(size: 15, weight: FontWeight.w500)),
-          ],
-        ),
-      ),
-    ),
-  );
 }
 
 void showSnack(BuildContext context, String text) {

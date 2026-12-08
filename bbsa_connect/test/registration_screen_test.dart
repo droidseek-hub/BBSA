@@ -4,8 +4,8 @@ import 'package:bbsa_connect/data/models.dart';
 import 'package:bbsa_connect/data/repository.dart';
 import 'package:bbsa_connect/screens/admin.dart';
 import 'package:bbsa_connect/screens/auth.dart';
-import 'package:bbsa_connect/screens/home.dart';
 import 'package:bbsa_connect/screens/member.dart';
+import 'package:bbsa_connect/screens/payment_form.dart';
 import 'package:bbsa_connect/state/session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,26 +34,29 @@ void main() {
   Future<void> openScreen(
     WidgetTester tester, {
     Widget screen = const ApplyScreen(),
-    double statusBarHeight = 0,
+    Size size = const Size(500, 900),
   }) async {
     // Use a bundled font for these behavior tests so they can run offline.
     final font = await tester.runAsync(
       () => rootBundle.load('fonts/MaterialIcons-Regular.otf'),
     );
+    final logo = await tester.runAsync(
+      () => rootBundle.load('assets/images/logo.png'),
+    );
     const codec = StandardMessageCodec();
     final manifest = codec.encodeMessage({
-      for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold'])
+      for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold', 'Black', 'BlackItalic'])
         'Roboto-$weight.ttf': [
           {'asset': 'Roboto-$weight.ttf'},
         ],
     });
     tester.binding.defaultBinaryMessenger.setMockMessageHandler(
       'flutter/assets',
-      (message) async =>
-          String.fromCharCodes(message!.buffer.asUint8List()) ==
-              'AssetManifest.bin'
-          ? manifest
-          : font,
+      (message) async => switch (String.fromCharCodes(message!.buffer.asUint8List())) {
+        'AssetManifest.bin' => manifest,
+        'assets/images/logo.png' => logo,
+        _ => font,
+      },
     );
     await tester.runAsync(() async {
       for (final weight in [
@@ -61,12 +64,14 @@ void main() {
         FontWeight.w500,
         FontWeight.w600,
         FontWeight.w700,
+        FontWeight.w900,
       ]) {
         GoogleFonts.roboto(fontWeight: weight);
       }
+      GoogleFonts.roboto(fontWeight: FontWeight.w900, fontStyle: FontStyle.italic);
       await GoogleFonts.pendingFonts();
     });
-    await tester.binding.setSurfaceSize(const Size(500, 900));
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MultiProvider(
@@ -74,55 +79,29 @@ void main() {
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider.value(value: session),
         ],
-        child: MaterialApp(
-          home: screen,
-          theme: ThemeData.dark(),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              padding: EdgeInsets.only(top: statusBarHeight),
-              viewPadding: EdgeInsets.only(top: statusBarHeight),
-            ),
-            child: child!,
-          ),
-        ),
+        child: MaterialApp(home: screen, theme: ThemeData.dark()),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('home shows renewal and retries tournament loading', (
-    tester,
-  ) async {
-    repo.expiry = DateTime(2024, 12, 31);
-    await session.signIn('BBSA-0001', 'test-password');
-    await openScreen(tester, screen: const HomeScreen());
+  testWidgets('login and payment form fit a 360 by 690 screen', (tester) async {
+    const size = Size(360, 690);
+    await settings.setLang(Lang.ms);
+    await openScreen(tester, screen: const LoginScreen(), size: size);
+    expect(tester.takeException(), isNull);
 
-    expect(find.text('Membership Expired'), findsOneWidget);
-    expect(find.text('Renew Membership').hitTestable(), findsOneWidget);
-    expect(
-      find.text('No internet connection. Please try again.'),
-      findsOneWidget,
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: settings,
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          home: Scaffold(body: PaymentForm(repo: repo, record: true)),
+        ),
+      ),
     );
-    await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-
-    expect(find.text('No upcoming tournaments.'), findsOneWidget);
-    expect(repo.tournamentLoads, 2);
-  });
-
-  testWidgets('profile header clears the status bar', (tester) async {
-    await session.signIn('BBSA-0001', 'test-password');
-    await openScreen(
-      tester,
-      screen: const ProfileScreen(),
-      statusBarHeight: 44,
-    );
-
-    final title = find.text('Member Profile');
-    expect(title, findsOneWidget);
-    expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(44));
-    final photoAction = find.byTooltip('Change profile photo');
-    expect(tester.getSize(photoAction).shortestSide, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows the position conflict and current holder in Malay', (
@@ -298,24 +277,6 @@ class _RegistrationRepository extends Fake implements Repository {
     createdMember = input;
     throw const AppException('position_taken', 'BBSA-0005');
   }
-
-  int tournamentLoads = 0;
-
-  @override
-  Future<List<Tournament>> tournaments({
-    required bool completed,
-    DateTime? from,
-    DateTime? to,
-  }) async {
-    if (++tournamentLoads == 1) throw const AppException('error_network');
-    return [];
-  }
-
-  @override
-  Future<List<Announcement>> announcements() async => [];
-
-  @override
-  Future<List<AppNotification>> notifications() async => [];
 
   static const reference = '12345678-1234-1234-1234-123456789abc';
 

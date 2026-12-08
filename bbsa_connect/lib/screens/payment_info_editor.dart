@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/l10n.dart';
-import '../core/theme.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../widgets/common.dart';
@@ -166,127 +165,117 @@ class _PaymentInfoFormState extends State<_PaymentInfoForm> {
     final qr = _qr;
     return PopScope(
       canPop: !_busy,
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
         ),
         child: Form(
           key: _form,
-          child: FormLayout(
-            fields: SingleChildScrollView(
-              padding: Ui.pagePadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    context.t('payment_info'),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  if (updatedAt != null)
-                    Text(
-                      context.t(
-                        editor != null
-                            ? 'payment_updated_by'
-                            : 'payment_updated_at',
-                        {
-                          'date': fmtDate(
-                            context.lang,
-                            updatedAt.toUtc().add(const Duration(hours: 8)),
-                          ),
-                          'name': ?editor,
-                        },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: [
+              Text(
+                context.t('payment_info'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (updatedAt != null)
+                Text(
+                  context.t(
+                    editor != null
+                        ? 'payment_updated_by'
+                        : 'payment_updated_at',
+                    {
+                      'date': fmtDate(
+                        context.lang,
+                        updatedAt.toUtc().add(const Duration(hours: 8)),
                       ),
-                    ),
-                  TextFormField(
-                    controller: _bank,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                      labelText: context.t('payment_bank_name'),
-                    ),
-                  ),
-                  TextFormField(
-                    controller: _account,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                      labelText: context.t('payment_account_name'),
-                    ),
-                  ),
-                  TextFormField(
-                    controller: _number,
-                    keyboardType: TextInputType.phone,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                      labelText: context.t('payment_account_no'),
-                    ),
-                    validator: (value) {
-                      final number = value!.trim();
-                      if (number.isEmpty &&
-                          _bank.text.trim().isEmpty &&
-                          _account.text.trim().isEmpty) {
-                        return null;
-                      }
-                      return RegExp(r'^[0-9 -]{6,25}$').hasMatch(number) &&
-                              RegExp(r'[0-9]').hasMatch(number)
-                          ? null
-                          : context.t('payment_account_invalid');
+                      'name': ?editor,
                     },
                   ),
-                  TextFormField(
-                    controller: _instructions,
-                    enabled: !_busy,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      labelText: context.t('payment_instructions'),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (qr != null)
-                    Image.memory(qr, height: 140)
-                  else if (widget.info.qrPath case final path?)
-                    AsyncView<String>(
-                      load: () => widget.repo.paymentQrUrl(path),
-                      builder: (context, url, _) => Image.network(
-                        url,
-                        height: 140,
-                        errorBuilder: (_, _, _) =>
-                            Text(context.t('photo_download_failed')),
-                      ),
-                    ),
-                  OutlinedButton(
-                    onPressed: _busy ? null : _pickQr,
-                    child: Text(context.t('payment_change_qr')),
-                  ),
-                  if (_error case final error?)
-                    Text(
-                      context.t(error),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  if (_error == 'payment_info_changed')
-                    TextButton(
-                      onPressed: widget.reload,
-                      child: Text(context.t('retry')),
-                    ),
-                ],
+                ),
+              TextFormField(
+                controller: _bank,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: context.t('payment_bank_name'),
+                ),
               ),
-            ),
-            actions: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                RedButton(
-                  label: context.t('save'),
-                  onPressed: _error == 'payment_info_changed' ? null : _save,
-                  loading: _busy,
+              TextFormField(
+                controller: _account,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: context.t('payment_account_name'),
                 ),
+              ),
+              TextFormField(
+                controller: _number,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: context.t('payment_account_no'),
+                ),
+                validator: (value) {
+                  final number = value!.trim();
+                  if (number.isEmpty &&
+                      _bank.text.trim().isEmpty &&
+                      _account.text.trim().isEmpty) {
+                    return null;
+                  }
+                  return RegExp(r'^[0-9 -]{6,25}$').hasMatch(number) &&
+                          RegExp(r'[0-9]').hasMatch(number)
+                      ? null
+                      : context.t('payment_account_invalid');
+                },
+              ),
+              TextFormField(
+                controller: _instructions,
+                enabled: !_busy,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: context.t('payment_instructions'),
+                ),
+              ),
+              if (qr != null)
+                Image.memory(qr, height: 140)
+              else if (widget.info.qrPath case final path?)
+                AsyncView<String>(
+                  load: () => widget.repo.paymentQrUrl(path),
+                  builder: (context, url, _) => Image.network(
+                    url,
+                    height: 140,
+                    errorBuilder: (_, _, _) =>
+                        Text(context.t('photo_download_failed')),
+                  ),
+                ),
+              OutlinedButton(
+                onPressed: _busy ? null : _pickQr,
+                child: Text(context.t('payment_change_qr')),
+              ),
+              if (_error case final error?)
+                Text(
+                  context.t(error),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              if (_error == 'payment_info_changed')
                 TextButton(
-                  onPressed: _busy ? null : () => Navigator.pop(context),
-                  child: Text(context.t('cancel')),
+                  onPressed: widget.reload,
+                  child: Text(context.t('retry')),
                 ),
-              ],
-            ),
+              FilledButton(
+                onPressed: _busy || _error == 'payment_info_changed'
+                    ? null
+                    : _save,
+                child: Text(context.t('save')),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => Navigator.pop(context),
+                child: Text(context.t('cancel')),
+              ),
+            ],
           ),
         ),
       ),

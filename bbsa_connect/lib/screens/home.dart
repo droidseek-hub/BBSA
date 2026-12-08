@@ -10,51 +10,27 @@ import '../state/session.dart';
 import '../widgets/common.dart';
 import '../widgets/photo_viewer.dart';
 import 'drawer.dart';
-import 'info.dart';
 
+/// Home. Positions follow the reference at a 390-wide viewport; the page
+/// scrolls on shorter screens.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
-    final repo = session.repo;
+    final top = topInset(context);
     return Scaffold(
+      backgroundColor: C.bg,
       drawer: const BbsaDrawer(),
-      appBar: AppBar(
-        title: const Text('BBSA Connect'),
-        actions: const [_Bell()],
-      ),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: Ui.pagePadding,
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (session.member case final member?) ...[
-              _Membership(member: member),
-              const SizedBox(height: 24),
-            ],
-            const _SectionTitle('home_next_tournament', route: '/events'),
+            _Hero(top: top),
             const _FeaturedCard(),
-            const SizedBox(height: 24),
-            const _SectionTitle('latest_announcements', route: '/pengumuman'),
-            AsyncView<List<Announcement>>(
-              load: repo.announcements,
-              emptyKey: 'no_announcements',
-              isEmpty: (items) => items.isEmpty,
-              builder: (context, items, _) => Column(
-                children: [
-                  for (final announcement in items.take(2))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: AnnouncementTile(a: announcement),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            const _SectionTitle('quick_actions'),
+            const SizedBox(height: 12),
             const _Shortcuts(),
+            const SizedBox(height: 22),
           ],
         ),
       ),
@@ -62,104 +38,87 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _Membership extends StatelessWidget {
-  const _Membership({required this.member});
-  final Member member;
+class _Hero extends StatelessWidget {
+  const _Hero({required this.top});
+  final double top;
 
   @override
   Widget build(BuildContext context) {
-    final expiry = member.expiresOn;
-    final status = member.status;
-    final now = DateUtils.dateOnly(DateTime.now());
-    final renewalDue =
-        status == MemberStatus.tamat ||
-        (expiry != null &&
-            !expiry.isAfter(DateTime(now.year, now.month, now.day + 30)));
-    final (label, icon, color) = switch (status) {
-      MemberStatus.aktif => (
-        'status_aktif',
-        Icons.check_circle_outline,
-        C.green,
-      ),
-      MemberStatus.tamat => (
-        'status_tamat',
-        Icons.event_busy_outlined,
-        C.amber,
-      ),
-      MemberStatus.tidakAktif => (
-        'status_tidak_aktif',
-        Icons.info_outline,
-        C.white,
-      ),
-    };
-    return Container(
-      padding: Ui.pagePadding,
-      decoration: BoxDecoration(
-        color: C.surface,
-        borderRadius: BorderRadius.circular(Ui.radius),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    // Reference: art from y=37 (status bar 47) to 335, title cap top 338,
+    // subtitle 388, slogan 417, card at 469.
+    final shift = top - 47;
+    return SizedBox(
+      height: 469 + shift,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          Text(
-            context.t('membership'),
-            style: roboto(size: 18, weight: FontWeight.w600),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Chip(
-                avatar: Icon(icon, color: color, size: 18),
-                label: Text(context.t(label)),
-              ),
-              if (expiry != null)
-                Text(
-                  '${context.t('f_expires')} ${fmtDate(context.lang, expiry)}',
-                  style: roboto(color: C.white),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF1A1A1C), Color(0xFF111113), C.bg],
+                  stops: [0, 0.45, 1],
                 ),
-            ],
-          ),
-          if (renewalDue) ...[
-            const SizedBox(height: 8),
-            RedButton(
-              label: context.t('renew_membership'),
-              onPressed: () => context.push('/yuran'),
+              ),
             ),
-          ],
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 30 + shift,
+            height: 318,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (r) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
+                stops: [0, 0.06, 0.8, 1],
+              ).createShader(r),
+              child: const BbsaImage('asset:hero', fit: BoxFit.cover, alignment: Alignment.topCenter),
+            ),
+          ),
+          // Title block
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 326 + shift,
+            child: Column(
+              children: [
+                const BrandTitle(size: 45),
+                const SizedBox(height: 9),
+                Text(
+                  'BINTULU BOULES SPORT ASSOCIATION',
+                  style: roboto(size: 15, weight: FontWeight.w400, spacing: 2.25),
+                ),
+                const SizedBox(height: 12),
+                Text(context.t('slogan'), style: roboto(size: 19.5, weight: FontWeight.w500)),
+              ],
+            ),
+          ),
+          // Hamburger and bell
+          Positioned(
+            left: 5,
+            top: top + 2,
+            child: Builder(
+              builder: (ctx) => IconButton(
+                tooltip: MaterialLocalizations.of(ctx).openAppDrawerTooltip,
+                onPressed: () => Scaffold.of(ctx).openDrawer(),
+                icon: const _Hamburger(),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 2,
+            top: top - 2,
+            child: const _Bell(),
+          ),
         ],
       ),
     );
   }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.label, {this.route});
-  final String label;
-  final String? route;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      spacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(
-          context.t(label),
-          style: roboto(size: 18, weight: FontWeight.w600),
-        ),
-        if (route != null)
-          TextButton(
-            onPressed: () => context.push(route!),
-            child: Text(context.t('see_all')),
-          ),
-      ],
-    ),
-  );
 }
 
 /// "BBSA CONNECT" wordmark: white heavy + red heavy italic.
@@ -170,30 +129,31 @@ class BrandTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: 'BBSA ',
-            style: roboto(
-              size: size,
-              weight: FontWeight.w900,
-              height: 1.0,
-              spacing: 0.2,
-            ),
-          ),
-          TextSpan(
-            text: 'CONNECT',
-            style: roboto(
-              size: size,
-              weight: FontWeight.w900,
-              color: C.red,
-              style: FontStyle.italic,
-              height: 1.0,
-            ),
-          ),
-        ],
-      ),
+      TextSpan(children: [
+        TextSpan(text: 'BBSA ', style: roboto(size: size, weight: FontWeight.w900, height: 1.0, spacing: 0.2)),
+        TextSpan(
+          text: 'CONNECT',
+          style: roboto(size: size, weight: FontWeight.w900, color: C.red, style: FontStyle.italic, height: 1.0),
+        ),
+      ]),
       textAlign: TextAlign.center,
+    );
+  }
+}
+
+class _Hamburger extends StatelessWidget {
+  const _Hamburger();
+  @override
+  Widget build(BuildContext context) {
+    Widget bar() => Container(
+          width: 27,
+          height: 3.4,
+          decoration: BoxDecoration(color: C.white, borderRadius: BorderRadius.circular(2)),
+        );
+    return SizedBox(
+      width: 30,
+      height: 24,
+      child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [bar(), bar(), bar()]),
     );
   }
 }
@@ -206,10 +166,8 @@ class _Bell extends StatefulWidget {
 }
 
 class _BellState extends State<_Bell> {
-  late Future<List<AppNotification>> _notifications = context
-      .read<Session>()
-      .repo
-      .notifications();
+  late Future<List<AppNotification>> _notifications =
+      context.read<Session>().repo.notifications();
 
   @override
   Widget build(BuildContext context) {
@@ -218,9 +176,7 @@ class _BellState extends State<_Bell> {
       onPressed: () async {
         await context.push('/notifikasi');
         if (mounted) {
-          setState(
-            () => _notifications = context.read<Session>().repo.notifications(),
-          );
+          setState(() => _notifications = context.read<Session>().repo.notifications());
         }
       },
       icon: FutureBuilder<List<AppNotification>>(
@@ -244,14 +200,7 @@ class _BellState extends State<_Bell> {
                       shape: BoxShape.circle,
                       border: Border.all(color: C.white, width: 1.2),
                     ),
-                    child: Text(
-                      '$unread',
-                      style: roboto(
-                        size: 7.5,
-                        weight: FontWeight.w700,
-                        height: 1,
-                      ),
-                    ),
+                    child: Text('$unread', style: roboto(size: 7.5, weight: FontWeight.w700, height: 1)),
                   ),
                 ),
             ],
@@ -268,53 +217,132 @@ class _FeaturedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final repo = context.read<Session>().repo;
-    return AsyncView<List<Tournament>>(
-      load: () => repo.tournaments(completed: false),
-      isEmpty: (items) => items.isEmpty,
-      emptyKey: 'no_upcoming',
-      builder: (context, items, _) {
-        final tournament = items.first;
-        return Material(
-          color: C.surface,
-          borderRadius: BorderRadius.circular(Ui.radius),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => context.push('/events/${tournament.id}'),
-            child: Padding(
-              padding: Ui.pagePadding,
-              child: Row(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      child: AsyncView<List<Tournament>>(
+        load: () => repo.tournaments(completed: false),
+        isEmpty: (l) => l.isEmpty,
+        emptyKey: 'no_upcoming',
+        builder: (context, list, _) => _FeaturedBody(t: list.first),
+      ),
+    );
+  }
+}
+
+class _FeaturedBody extends StatelessWidget {
+  const _FeaturedBody({required this.t});
+  final Tournament t;
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = context.lang;
+    return Material(
+      color: const Color(0xFF0E0F11),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFF2B2B2D)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push('/events/${t.id}'),
+        child: Stack(
+          children: [
+            if (t.imageUrl case final poster? when poster.isNotEmpty)
+              Positioned(right: 9, top: 9, child: PosterThumbnail(poster))
+            else
+              Positioned.fill(
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (rect) => const LinearGradient(
+                    colors: [Colors.transparent, Colors.black],
+                    stops: [0.4, 1],
+                  ).createShader(rect),
+                  child: const BbsaImage('asset:featured'),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                14,
+                9,
+                t.imageUrl?.isNotEmpty == true ? 117 : 14,
+                12,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (tournament.imageUrl?.isNotEmpty == true) ...[
-                    PosterThumbnail(tournament.imageUrl),
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tournament.title,
-                          style: roboto(size: 17, weight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          fmtRange(
-                            context.lang,
-                            tournament.startsOn,
-                            tournament.endsOn,
-                          ),
-                        ),
-                        if (tournament.venue.isNotEmpty)
-                          Text(tournament.venue, style: roboto(color: C.grey)),
-                      ],
+                  Text(
+                    context.t('upcoming_header'),
+                    style: roboto(
+                      size: 13.5,
+                      weight: FontWeight.w700,
+                      color: C.red,
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: roboto(
+                      size: 17.5,
+                      weight: FontWeight.w700,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _IconLine(
+                    icon: Icons.calendar_month_outlined,
+                    color: C.white,
+                    text: fmtRange(lang, t.startsOn, t.endsOn, long: true),
+                  ),
+                  const SizedBox(height: 5),
+                  _IconLine(
+                    icon: Icons.location_on,
+                    color: C.red,
+                    text: t.venue,
+                  ),
+                  TextButton.icon(
+                    onPressed: () => context.push('/events'),
+                    iconAlignment: IconAlignment.end,
+                    icon: const Icon(Icons.arrow_forward, size: 15),
+                    label: Text(context.t('see_all')),
+                    style: TextButton.styleFrom(foregroundColor: C.white),
                   ),
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _IconLine extends StatelessWidget {
+  const _IconLine({
+    required this.icon,
+    required this.color,
+    required this.text,
+  });
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: roboto(size: 13.5, height: 1.1),
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
@@ -324,32 +352,57 @@ class _Shortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const items = [
-      (Icons.badge_outlined, 'member_card_short', '/kad'),
-      (Icons.payments_outlined, 'tile_yuran', '/yuran'),
-      (Icons.photo_library_outlined, 'tile_galeri', '/galeri'),
-      (Icons.leaderboard_outlined, 'tile_ranking', '/rankings'),
+    final items = <(IconData, String, String)>[
+      (Icons.support_agent, 'tile_keahlian', '/keahlian'),
+      (Icons.emoji_events, 'tile_kejohanan', '/events'),
+      (Icons.signal_cellular_alt, 'tile_ranking', '/rankings'),
+      (Icons.credit_card, 'tile_yuran', '/yuran'),
+      (Icons.campaign, 'tile_pengumuman', '/pengumuman'),
+      (Icons.photo, 'tile_galeri', '/galeri'),
+      (Icons.groups, 'tile_ajk', '/ajk'),
+      (Icons.call, 'tile_hubungi', '/hubungi'),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 600 ? 4 : 2;
-        final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (icon, label, route) in items)
-              SizedBox(
-                width: width,
-                child: BbsaTile(
-                  icon: icon,
-                  label: context.t(label),
-                  onTap: () => context.push(route),
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        itemCount: items.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 4,
+          mainAxisSpacing: 11,
+          crossAxisSpacing: 9,
+          childAspectRatio: 86.5 / 98,
+        ),
+        itemBuilder: (context, i) {
+          final (icon, key, route) = items[i];
+          return Material(
+            color: C.surface,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(11),
+              onTap: () => context.push(route),
+              child: Column(
+                children: [
+                  const SizedBox(height: 15),
+                  SizedBox(height: 38, child: Icon(icon, size: 38, color: C.red)),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        context.t(key),
+                        textAlign: TextAlign.center,
+                        style: roboto(size: 12.8, weight: FontWeight.w500, height: 1.3),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
               ),
-          ],
-        );
-      },
+            ),
+          );
+        },
+      ),
     );
   }
 }

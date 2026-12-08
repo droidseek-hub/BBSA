@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/l10n.dart';
-import '../core/theme.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../widgets/common.dart';
@@ -280,134 +279,116 @@ class _PaymentFormState extends State<PaymentForm> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_busy,
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: SafeArea(
-          child: FormLayout(
-            fields: SingleChildScrollView(
-              padding: Ui.pagePadding,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    context.t(
-                      widget.record ? 'record_payment' : 'pay_transfer',
-                    ),
-                    style: Theme.of(context).textTheme.titleLarge,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            20 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              Text(
+                context.t(widget.record ? 'record_payment' : 'pay_transfer'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (widget.record) ...[
+                TextField(
+                  controller: _member,
+                  enabled: !_busy,
+                  decoration: InputDecoration(
+                    labelText: context.t('f_member_no'),
                   ),
-                  if (widget.record) ...[
-                    TextField(
-                      controller: _member,
-                      enabled: !_busy,
-                      decoration: InputDecoration(
-                        labelText: context.t('f_member_no'),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: _method,
+                  isExpanded: true,
+                  items: [
+                    for (final method in ['cash', 'transfer'])
+                      DropdownMenuItem(
+                        value: method,
+                        child: Text(context.t('method_$method')),
                       ),
-                    ),
-                    DropdownButtonFormField<String>(
-                      initialValue: _method,
-                      decoration: InputDecoration(
-                        labelText: context.t('payment_method'),
-                      ),
-                      items: [
-                        for (final method in ['cash', 'transfer'])
-                          DropdownMenuItem(
-                            value: method,
-                            child: Text(context.t('method_$method')),
-                          ),
-                      ],
-                      onChanged: _busy
-                          ? null
-                          : (value) => setState(() => _method = value!),
-                    ),
-                  ] else ...[
-                    if (widget.amount case final amount?)
-                      Text(
-                        fmtMoney(amount),
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                    const SizedBox(height: 12),
-                    AsyncView<PaymentInfo>(
-                      load: widget.repo.paymentInfo,
-                      builder: (context, info, _) => _PaymentDirections(
-                        repo: widget.repo,
-                        info: info,
-                        memberNo: widget.memberNo,
-                        expiresOn: widget.expiresOn,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                   ],
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _pick(ImageSource.gallery),
-                        child: Text(context.t('receipt_photo')),
-                      ),
-                      OutlinedButton(
-                        onPressed: _busy ? null : () => _pick(null),
-                        child: Text(context.t('receipt_file')),
-                      ),
-                      if (!widget.record)
-                        OutlinedButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _pick(ImageSource.camera),
-                          child: Text(context.t('take_receipt_photo')),
-                        ),
-                    ],
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _method = value!),
+                ),
+              ] else ...[
+                if (widget.amount case final amount?)
+                  Text(
+                    fmtMoney(amount),
+                    style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                  if (_receipt case final receipt?)
-                    ListTile(
-                      title: Text(receipt.name),
-                      trailing: IconButton(
-                        tooltip: context.t('clear_receipt'),
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() {
-                                _receipt = null;
-                                _path = null;
-                              }),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ),
-                  TextField(
-                    controller: _note,
-                    enabled: !_busy,
-                    decoration: InputDecoration(
-                      labelText: context.t('optional_note'),
-                    ),
+                AsyncView<PaymentInfo>(
+                  load: widget.repo.paymentInfo,
+                  builder: (context, info, _) => _PaymentDirections(
+                    repo: widget.repo,
+                    info: info,
+                    memberNo: widget.memberNo,
+                    expiresOn: widget.expiresOn,
                   ),
-                  if (_error case final error?)
-                    Text(
-                      context.t(error),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                ),
+              ],
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _pick(ImageSource.gallery),
+                    child: Text(context.t('receipt_photo')),
+                  ),
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _pick(null),
+                    child: Text(context.t('receipt_file')),
+                  ),
+                  if (!widget.record)
+                    OutlinedButton(
+                      onPressed: _busy ? null : () => _pick(ImageSource.camera),
+                      child: Text(context.t('take_receipt_photo')),
                     ),
                 ],
               ),
-            ),
-            actions: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                RedButton(
-                  label: context.t('save'),
-                  onPressed: _submit,
-                  loading: _busy,
+              if (_receipt case final receipt?)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(receipt.name),
+                  trailing: IconButton(
+                    tooltip: context.t('clear_receipt'),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            _receipt = null;
+                            _path = null;
+                          }),
+                    icon: const Icon(Icons.close),
+                  ),
                 ),
-                TextButton(
-                  onPressed: _busy ? null : () => Navigator.pop(context),
-                  child: Text(context.t('cancel')),
+              TextField(
+                controller: _note,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: context.t('optional_note'),
                 ),
-              ],
-            ),
+              ),
+              if (_error case final error?)
+                Text(
+                  context.t(error),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: Text(context.t('save')),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => Navigator.pop(context),
+                child: Text(context.t('cancel')),
+              ),
+            ],
           ),
         ),
       ),
