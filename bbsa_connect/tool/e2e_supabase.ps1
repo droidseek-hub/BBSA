@@ -420,6 +420,10 @@ $c2uid = 'c2000000-0000-0000-0000-000000000002'
 Send-File $club2 'receipts' "$c2uid/resit.png" | Out-Null
 $r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$c2uid/resit.png" } $club2
 Test-Check 'terminated club cannot pay' ($r.data.code -eq 'club_terminated') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/record_payment' @{ p_club_no = 'BBSA-K902'; p_method = 'cash' } $bnd
+Test-Check 'officer cannot record payment for terminated club' ($r.data.code -eq 'club_terminated') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/submit_fee_payment' @{ p_receipt_path = "$cuid/resit.pdf" } $club
+$pendId = $r.data.payment_id
 $r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = ' ' } $ajk
 Test-Check 'terminate needs reason' ($r.data.code -eq 'reason_required') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = 'Yuran tidak dibayar' } $ajk2
@@ -427,11 +431,15 @@ Test-Check 'non-officer cannot terminate' ($r.data.code -eq 'not_authorized') ($
 $r = Invoke-Api POST '/rest/v1/rpc/terminate_club' @{ p_club_no = 'BBSA-K901'; p_reason = 'Yuran tidak dibayar' } $ajk
 $st = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club).data.state
 Test-Check 'setiausaha terminates club' ($r.data.ok -eq $true -and $st -eq 'ditamatkan') "$st $($r.data | ConvertTo-Json -Compress)"
+$r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $pendId; p_approve = $true } $bnd
+Test-Check 'pending payment of terminated club cannot be approved' ($pendId -and $r.data.code -eq 'club_terminated') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api GET '/rest/v1/notifications?select=title' $null $club
 Test-Check 'club notified of termination' (@($r.data | Where-Object { $_.title -eq 'Keahlian kelab ditamatkan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/reinstate_club' @{ p_club_no = 'BBSA-K901' } $ajk
 $st = (Invoke-Api POST '/rest/v1/rpc/my_club' @{} $club).data.state
 Test-Check 'setiausaha reinstates club' ($r.data.ok -eq $true -and $st -eq 'aktif') "$st $($r.data | ConvertTo-Json -Compress)"
+$r = Invoke-Api POST '/rest/v1/rpc/review_payment' @{ p_payment_id = $pendId; p_approve = $true } $bnd
+Test-Check 'payment approved after reinstatement' ($r.data.ok -eq $true -and $r.data.status -eq 'success') ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/list_clubs' @{} $bnd
 Test-Check 'officer lists clubs' ($r.code -eq 200 -and @($r.data).Count -ge 2 -and @($r.data | Where-Object { $_.club_no -eq 'BBSA-K902' -and $_.state -eq 'ditamatkan' }).Count -eq 1) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/list_clubs' @{} $club
@@ -618,6 +626,33 @@ $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-00
 Test-Check 'retention clears ids after 30 days' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 0 -and $r.data[0].players[0].full_name -eq 'Lama Satu' -and $r.data[0].players[0].birth_year -eq 1980) ($r.data | ConvertTo-Json -Compress -Depth 5)
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000b' } $bnd
 Test-Check 'retention keeps recent ids' (@($r.data[0].players | Where-Object { $_.id_no }).Count -eq 2) ($r.data | ConvertTo-Json -Compress -Depth 5)
+
+# --- v0.4 review minors ---------------------------------------------------
+$e0 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on&club_no=eq.BBSA-K901' $null $bnd).data[0].expires_on
+$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ expires_on = '2099-12-31' } $bnd
+$e1 = (Invoke-Api GET '/rest/v1/clubs?select=expires_on&club_no=eq.BBSA-K901' $null $bnd).data[0].expires_on
+Test-Check 'officer cannot set club expiry directly' ($r.code -ge 400 -and $e1 -eq $e0) "$($r.code) $e0 -> $e1"
+$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K902' @{ status = 'active' } $bnd
+$st = (Invoke-Api GET '/rest/v1/clubs?select=status&club_no=eq.BBSA-K902' $null $bnd).data[0].status
+Test-Check 'officer cannot reactivate club directly' ($r.code -ge 400 -and $st -eq 'terminated') "$($r.code) $st"
+$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K901' @{ contact2_name = 'Hubungan Baru' } $bnd
+$n2 = (Invoke-Api GET '/rest/v1/clubs?select=contact2_name&club_no=eq.BBSA-K901' $null $bnd).data[0].contact2_name
+Test-Check 'officer still edits club contacts' ($r.code -lt 300 -and $n2 -eq 'Hubungan Baru') "$($r.code) $n2"
+$r = Invoke-Api POST '/rest/v1/rpc/update_member' @{ p_member_no = 'BBSA-9101'; p_fields = @{ phone = '0100007001' } } $ajk
+Test-Check 'member phone cannot take a club login phone' ($r.data.code -eq 'phone_taken') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api PATCH '/rest/v1/clubs?club_no=eq.BBSA-K902' @{ contact1_phone = '0100009001' } $bnd
+$p2 = (Invoke-Api GET '/rest/v1/clubs?select=contact1_phone&club_no=eq.BBSA-K902' $null $bnd).data[0].contact1_phone
+Test-Check 'club login phone cannot take a member phone' ($r.code -ge 400 -and $p2 -ne '0100009001') "$($r.code) $p2"
+$r = Invoke-Api POST '/functions/v1/login' @{ identifier = 'BBSA-K9_1'; password = 'ujian1234' }
+Test-Check 'club number login ignores wildcards' ($r.code -ne 200) $r.code
+$r = Invoke-Api POST '/functions/v1/login' @{ identifier = 'bbsa-k901'; password = 'ujian1234' }
+Test-Check 'club number login is case-insensitive' ($r.code -eq 200) $r.code
+$r = Register-Entry $tB 'Huruf IC' @((New-Mykad 'X' '93O303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'MyKad with a letter refused' ($r.data.code -eq 'bad_id' -and $r.data.index -eq 0) ($r.data | ConvertTo-Json -Compress)
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Tutup Awal'; starts_on = '2027-10-01'; ends_on = '2027-10-01'; venue = 'V'; venue_short = 'V'; category = 'beregu'; registration_closes = (Get-Date).AddDays(-1).ToString('o') } $bnd | Out-Null
+$tc = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Tutup%20Awal' $null $null).data)[0].id
+$r = Register-Entry $tc 'Lewat Daftar' @((New-Mykad 'X' '930303135675'), (New-Mykad 'Y' '940404135677'))
+Test-Check 'registration closed after closing time' ($tc -and $r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
 
 # --- Clubs with payment history cannot be deleted (v0.4 review) ----------
 $r = Invoke-Api DELETE '/rest/v1/clubs?club_no=eq.BBSA-K901' $null $bnd

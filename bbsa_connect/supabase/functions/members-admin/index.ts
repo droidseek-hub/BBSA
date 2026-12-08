@@ -44,7 +44,8 @@ type Created =
 /** Creates the sign-in account and the member row together (or neither). */
 async function createAccount(db: SupabaseClient, a: NewAccount): Promise<Created> {
   const { data: dup } = await db.from("members").select("id").eq("phone", a.phone).maybeSingle();
-  if (dup) return { ok: false, code: "phone_taken", status: 409 };
+  const { data: clubDup } = await db.from("clubs").select("id").eq("contact1_phone", a.phone).maybeSingle();
+  if (dup || clubDup) return { ok: false, code: "phone_taken", status: 409 };
   if (a.position) {
     const { data: held } = await db.from("members").select("member_no").eq("position", a.position).maybeSingle();
     if (held) return { ok: false, code: "position_taken", status: 409, holder: held.member_no };

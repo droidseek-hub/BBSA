@@ -51,15 +51,17 @@ export async function findMember(db: SupabaseClient, identifier: string) {
   const digits = id.replace(/\D/g, "");
   const isPhone = /^[+\d][\d\s-]+$/.test(id) && digits.length >= 9;
   const phone = digits.startsWith("6") ? digits.slice(1) : digits;
+  // ILIKE keeps numbers case-insensitive; escape its wildcards (% and _).
+  const pattern = id.replace(/[\\%_]/g, "\\$&");
   const query = db.from("members").select("id, user_id, member_no, email");
   const { data } = isPhone
     ? await query.eq("phone", phone).maybeSingle()
-    : await query.ilike("member_no", id).maybeSingle();
+    : await query.ilike("member_no", pattern).maybeSingle();
   if (data) return data;
   const clubs = db.from("clubs").select("id, user_id, club_no");
   const { data: club } = isPhone
     ? await clubs.eq("contact1_phone", phone).maybeSingle()
-    : await clubs.ilike("club_no", id).maybeSingle();
+    : await clubs.ilike("club_no", pattern).maybeSingle();
   return club;
 }
 

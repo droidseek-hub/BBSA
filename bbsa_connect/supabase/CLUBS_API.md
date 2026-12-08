@@ -164,6 +164,16 @@ Officers can delete a club row (REST `DELETE /rest/v1/clubs`, needs `members.del
 only if it has **no payments**: a club with payment history is kept, and the delete
 fails with HTTP 409 (foreign key). Use **Tamatkan** for those.
 
+Officers can edit **only** a club's `name`, `contact1_name`, `contact1_phone`,
+`contact2_name` and `contact2_phone` directly (REST `PATCH`, needs `members.edit`). Any
+other column returns HTTP 401/403: use `terminate_club`, `reinstate_club` and the payment
+calls instead.
+
+A club's login phone (`contact1_phone`) and a member's phone are never the same.
+`create_club`, members-admin `create` and `update_member` return `phone_taken`, and a
+direct `PATCH` fails with HTTP 409. Club and member numbers are matched case-insensitively
+at login, with no wildcards.
+
 | Code | BM |
 |---|---|
 | `phone_taken` | Nombor telefon ini sudah digunakan. |
@@ -177,10 +187,12 @@ fails with HTTP 409 (foreign key). Use **Tamatkan** for those.
   - **The first parameter is renamed** from `p_member_no`.
   - It returns `club_no` in place of `member_no`.
   - Its unknown-payer code is `club_not_found`.
+  - A terminated club returns `club_terminated`. Reinstate the club first.
 - `payment_queue(p_status)` returns `club_no` and `club_name` in place of `member_no` and
   `full_name`. Older person payments show their member number and name in the same two
   columns.
-- `review_payment` and `void_payment`: no change.
+- `review_payment`: approving a payment of a terminated club returns `club_terminated`.
+  Rejecting still works. `void_payment`: no change.
 
 ---
 
