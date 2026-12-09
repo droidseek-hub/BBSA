@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../data/clubs_api.dart';
@@ -15,8 +16,9 @@ class EventRegisterScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InnerScaffold(
-    title: context.t('register_team'),
+    title: context.t('register_title'),
     body: AsyncView(
+      skeleton: true,
       load: () => context.read<Session>().repo.tournament(id),
       builder: (context, tournament, _) {
         if (!tournament.registrationOpen) {
@@ -32,7 +34,12 @@ class EventRegisterScreen extends StatelessWidget {
             text: context.t('entry_no_category'),
           );
         }
-        return RegistrationForm(id: id, category: category!);
+        return RegistrationForm(
+          id: id,
+          category: category!,
+          tournamentTitle: tournament.title,
+          entryFee: tournament.entryFee,
+        );
       },
     ),
   );
@@ -48,8 +55,16 @@ String entryError(BuildContext context, EntryResponse response) => context.tr(
 );
 
 class RegistrationForm extends StatefulWidget {
-  const RegistrationForm({super.key, required this.id, required this.category});
+  const RegistrationForm({
+    super.key,
+    required this.id,
+    required this.category,
+    this.tournamentTitle,
+    this.entryFee,
+  });
   final String id, category;
+  final String? tournamentTitle;
+  final double? entryFee;
 
   @override
   State<RegistrationForm> createState() => _RegistrationFormState();
@@ -208,10 +223,40 @@ class _RegistrationFormState extends State<RegistrationForm> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        Text(
-          context.t('category_$category'),
-          style: roboto(size: 20, weight: FontWeight.w700),
+        if (widget.tournamentTitle case final title?) ...[
+          Text(title, style: roboto(size: 22, weight: FontWeight.w800)),
+          const SizedBox(height: 16),
+        ],
+        if (formatFee(widget.entryFee, lang: context.lang) case final fee?) ...[
+          SurfaceCard(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                spacing: 12,
+                children: [
+                  Expanded(child: Text(context.t('entry_fee'))),
+                  Text(fee, style: roboto(size: 15, weight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          ),
+          if (widget.entryFee! > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                context.t('entry_fee_payment'),
+                style: roboto(size: 13, color: C.grey),
+              ),
+            ),
+          const SizedBox(height: 16),
+        ],
+        TextFormField(
+          initialValue: context.t('category_$category'),
+          readOnly: true,
+          decoration: filledFieldDecoration(label: context.t('category'))
+              .copyWith(floatingLabelBehavior: FloatingLabelBehavior.always),
         ),
+        const SizedBox(height: 8),
         Text(context.t('rule_$category')),
         if (category.contains('veteran')) Text(context.t('age_rule')),
         const SizedBox(height: 16),
@@ -281,8 +326,12 @@ class _RegistrationFormState extends State<RegistrationForm> {
               style: const TextStyle(color: C.red),
             ),
           ),
+        Text(context.t('entry_id_consent'), style: roboto(color: C.grey)),
+        const SizedBox(height: 6),
+        Text(context.t('entry_id_retention'), style: roboto(color: C.grey)),
+        const SizedBox(height: 12),
         RedButton(
-          label: context.t('confirm_register'),
+          label: context.t('register_team'),
           loading: _busy,
           onPressed: _busy ? null : _submit,
           height: 54,

@@ -238,7 +238,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     'tournament' => '/events/${n.linkId}',
                     'results' => context.read<Session>().allows('results.publish')
                         ? '/admin/kejohanan/${n.linkId}/keputusan'
-                        : '/events/${n.linkId}',
+                        : '/events/${n.linkId}/keputusan',
                     'announcement' => '/pengumuman/${n.linkId}',
                     'payment' => context.read<Session>().allows('payments.confirm')
                         ? '/admin/kewangan'
@@ -287,76 +287,185 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 }
 
 // ---------------------------------------------------------------- gallery
-class GalleryScreen extends StatelessWidget {
+class GalleryScreen extends StatefulWidget {
   const GalleryScreen({super.key});
+
+  @override
+  State<GalleryScreen> createState() => _GalleryScreenState();
+}
+
+class _GalleryScreenState extends State<GalleryScreen> {
+  final _search = TextEditingController();
+  final _focus = FocusNode();
+  String _query = '';
+  int? _year;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final repo = context.read<Session>().repo;
     return InnerScaffold(
-      title: context.t('galeri_title'),
-      body: AsyncView<List<Album>>(
-        refreshable: true,
-        load: repo.albums,
-        isEmpty: (l) => l.isEmpty,
-        builder: (context, list, _) {
-          final groups = <String?, List<Album>>{};
-          for (final album in list) {
-            (groups[album.tournamentId] ??= []).add(album);
-          }
-          return CustomScrollView(
-            slivers: [
-              for (final group in groups.values) ...[
-                if (group.first.tournamentTitle case final title?)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                    sliver: SliverToBoxAdapter(
-                      child: Text(title, style: roboto(size: 18, weight: FontWeight.w700)),
-                    ),
-                  ),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                  sliver: SliverGrid.builder(
-                    itemCount: group.length,
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12,
-                      childAspectRatio: 0.8,
-                    ),
-                    itemBuilder: (context, index) {
-                      final a = group[index];
-                      return Material(
-              color: C.surface,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => context.push('/galeri/${a.id}', extra: a.title),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: SizedBox(width: double.infinity, child: BbsaImage(a.coverUrl))),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(a.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                              style: roboto(size: 14.5, weight: FontWeight.w700, height: 1.25)),
-                          const SizedBox(height: 3),
-                          Text(context.t('photos_count', {'n': a.count}), style: roboto(size: 12.5, color: C.grey)),
-                        ],
+      title: context.t('gallery_title'),
+      action: IconButton(
+        tooltip: context.t('gallery_search'),
+        onPressed: _focus.requestFocus,
+        icon: const Icon(Icons.search),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 5, 14, 6),
+            child: TextField(
+              controller: _search,
+              focusNode: _focus,
+              decoration: filledFieldDecoration(
+                hint: context.t('gallery_search'),
+              ).copyWith(prefixIcon: const Icon(Icons.search)),
+              onChanged: (value) =>
+                  setState(() => _query = value.trim().toLowerCase()),
+            ),
+          ),
+          Expanded(
+            child: AsyncView<List<Album>>(
+              skeleton: true,
+              refreshable: true,
+              load: repo.albums,
+              builder: (context, albums, _) {
+                final years =
+                    albums.map((a) => a.date?.year).nonNulls.toSet().toList()
+                      ..sort((a, b) => b.compareTo(a));
+                final year = years.contains(_year) ? _year : null;
+                final matches = albums
+                    .where(
+                      (a) =>
+                          (year == null || a.date?.year == year) &&
+                          (a.title.toLowerCase().contains(_query) ||
+                              (a.tournamentTitle?.toLowerCase().contains(
+                                    _query,
+                                  ) ??
+                                  false)),
+                    )
+                    .toList();
+                return CustomScrollView(
+                  physics: alwaysScrollablePhysics(context),
+                  slivers: [
+                    if (albums.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            spacing: 8,
+                            children: [
+                              for (final value in [null, ...years])
+                                FilterPill(
+                                  label: value == null
+                                      ? context.t('dates_all')
+                                      : context.t('gallery_year', {
+                                          'year': value,
+                                        }),
+                                  selected: year == value,
+                                  onTap: () => setState(() => _year = value),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (matches.isEmpty)
+                      SliverToBoxAdapter(
+                        child: MessageView(
+                          icon: Icons.photo_library_outlined,
+                          text: context.t(
+                            albums.isEmpty ? 'no_albums' : 'gallery_no_matches',
+                          ),
+                        ),
+                      ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+                      sliver: SliverList.separated(
+                        itemCount: matches.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final album = matches[index];
+                          void open() => context.push(
+                            '/galeri/${album.id}',
+                            extra: album.title,
+                          );
+                          return SurfaceCard(
+                            onTap: open,
+                            child: Row(
+                              spacing: 11,
+                              children: [
+                                SizedBox(
+                                  width: 92,
+                                  height: 126,
+                                  child: BbsaImage(album.coverUrl),
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      0,
+                                      10,
+                                      10,
+                                      10,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      spacing: 5,
+                                      children: [
+                                        Text(
+                                          album.title,
+                                          style: roboto(
+                                            size: 16,
+                                            weight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        Text(
+                                          [
+                                            context.t('gallery_photo_count', {
+                                              'n': album.count,
+                                            }),
+                                            if (album.date case final date?)
+                                              fmtDate(context.lang, date),
+                                          ].join(' · '),
+                                          style: roboto(
+                                            size: 13,
+                                            color: C.grey,
+                                          ),
+                                        ),
+                                        RedButton(
+                                          width: 126,
+                                          height: 38,
+                                          fontSize: 13,
+                                          label: context.t('view_album'),
+                                          onPressed: open,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
-                ),
-              ),
-            );
-                    },
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -740,38 +849,72 @@ class CommitteeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final repo = context.read<Session>().repo;
     return InnerScaffold(
-      title: context.t('ajk_title'),
+      title: context.t('about_us'),
       body: AsyncView<List<CommitteeMember>>(
         refreshable: true,
         load: repo.committee,
-        isEmpty: (l) => l.isEmpty,
+        skeleton: true,
         builder: (context, list, _) => ListView.separated(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
-          itemCount: list.length,
+          itemCount: list.length + 1,
           separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, i) => Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14)),
-            child: Row(children: [
-              ClipOval(
-                child: SizedBox(
-                  width: 56,
-                  height: 56,
-                  child: list[i].photoUrl == null
-                      ? Container(color: C.surface2, child: const Icon(Icons.person, color: C.grey, size: 30))
-                      : BbsaImage(list[i].photoUrl),
-                ),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Padding(
+                padding: const EdgeInsets.all(10),
+                child: Text(context.t('about_intro')),
+              );
+            }
+            final i = index - 1;
+            return Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: C.surface,
+                borderRadius: BorderRadius.circular(14),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(list[i].name, style: roboto(size: 16.5, weight: FontWeight.w700)),
-                  const SizedBox(height: 3),
-                  Text(context.t('position_${list[i].role}'), style: roboto(size: 14, color: C.red, weight: FontWeight.w600)),
-                ]),
+              child: Row(
+                children: [
+                  ClipOval(
+                    child: SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: list[i].photoUrl == null
+                          ? Container(
+                              color: C.surface2,
+                              child: const Icon(
+                                Icons.person,
+                                color: C.grey,
+                                size: 30,
+                              ),
+                            )
+                          : BbsaImage(list[i].photoUrl),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          list[i].name,
+                          style: roboto(size: 16.5, weight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          context.t('position_${list[i].role}'),
+                          style: roboto(
+                            size: 14,
+                            color: C.red,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ]),
-          ),
+            );
+          },
         ),
       ),
     );

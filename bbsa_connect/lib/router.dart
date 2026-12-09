@@ -16,6 +16,7 @@ import 'screens/public_registration.dart';
 import 'screens/calendar.dart';
 import 'screens/clubs.dart';
 import 'screens/shell.dart';
+import 'screens/profile.dart';
 import 'state/session.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -46,10 +47,15 @@ GoRouter buildRouter(Session session, AppSettings settings) {
         return '/home';
       }
       if ((loc == '/kad' || loc == '/yuran' || loc == '/tukar-kata-laluan') &&
+          !(session.isClub ||
+              (loc == '/tukar-kata-laluan' && session.hasAdminAccess))) {
+        return '/home';
+      }
+      if ((loc == '/kejohanan-anjuran' ||
+              loc.startsWith('/kejohanan-anjuran/')) &&
           !session.isClub) {
         return '/home';
       }
-      if ((loc == '/kejohanan-anjuran' || loc.startsWith('/kejohanan-anjuran/')) && !session.isClub) return '/home';
       if (loc == '/notifikasi' && !session.hasNotifications) return '/home';
       final permissions = switch (loc) {
         '/imbas' => ['card.scan'],
@@ -106,34 +112,70 @@ GoRouter buildRouter(Session session, AppSettings settings) {
             routes: [
               GoRoute(
                 path: '/kejohanan',
-                builder: (_, state) => EventsScreen(category: state.uri.queryParameters['category']),
+                builder: (_, state) => EventsScreen(
+                  category: state.uri.queryParameters['category'],
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/takwim',
+                builder: (_, _) => const CalendarScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/profil',
+                builder: (_, _) => const ProfileScreen(),
               ),
             ],
           ),
         ],
       ),
       // Full-screen pages opened from Home shortcuts and links.
-      GoRoute(path: '/takwim', builder: (_, _) => const CalendarScreen()),
       GoRoute(path: '/admin/kelab', builder: (_, _) => const ClubsScreen()),
       GoRoute(
         path: '/admin/kelab/baru',
         builder: (_, _) => const CreateClubScreen(),
       ),
       GoRoute(path: '/kad', builder: (_, _) => const CardScreen()),
-      GoRoute(path: '/kejohanan-anjuran', builder: (_, _) => const HostedTournamentsScreen()),
+      GoRoute(
+        path: '/kejohanan-anjuran',
+        builder: (_, _) => const HostedTournamentsScreen(),
+      ),
       GoRoute(
         path: '/kejohanan-anjuran/:id',
         builder: (_, s) => HostedTournamentScreen(id: s.pathParameters['id']!),
         routes: [
-          GoRoute(path: 'penyertaan', builder: (_, s) => TournamentEntriesScreen(id: s.pathParameters['id']!)),
-          GoRoute(path: 'keputusan', builder: (_, s) => ResultsEditorScreen(id: s.pathParameters['id']!, host: true)),
+          GoRoute(
+            path: 'penyertaan',
+            builder: (_, s) =>
+                TournamentEntriesScreen(id: s.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: 'keputusan',
+            builder: (_, s) =>
+                ResultsEditorScreen(id: s.pathParameters['id']!, host: true),
+          ),
         ],
       ),
       GoRoute(path: '/events', builder: (_, _) => const EventsScreen()),
       GoRoute(
         path: '/events/:id',
-        builder: (_, s) => EventDetailScreen(id: s.pathParameters['id']!, initial: s.extra is Tournament ? s.extra as Tournament : null),
+        builder: (_, s) => EventDetailScreen(
+          id: s.pathParameters['id']!,
+          initial: s.extra is Tournament ? s.extra as Tournament : null,
+        ),
         routes: [
+          GoRoute(
+            path: 'keputusan',
+            builder: (_, s) =>
+                TournamentResultsScreen(id: s.pathParameters['id']!),
+          ),
           GoRoute(
             path: 'daftar',
             builder: (_, s) => EventRegisterScreen(id: s.pathParameters['id']!),
@@ -151,8 +193,10 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       ),
       GoRoute(
         path: '/pengumuman/:id',
-        builder: (_, s) =>
-            AnnouncementDetailScreen(id: s.pathParameters['id']!, initial: s.extra is Announcement ? s.extra as Announcement : null),
+        builder: (_, s) => AnnouncementDetailScreen(
+          id: s.pathParameters['id']!,
+          initial: s.extra is Announcement ? s.extra as Announcement : null,
+        ),
       ),
       GoRoute(
         path: '/notifikasi',
@@ -171,10 +215,14 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       GoRoute(path: '/imbas', builder: (_, _) => const ScanScreen()),
       // Staff routes follow the permissions returned by my_access.
       GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
-      GoRoute(path: '/admin/pengumuman/baru', builder: (_, _) => const AnnouncementEditorScreen()),
+      GoRoute(
+        path: '/admin/pengumuman/baru',
+        builder: (_, _) => const AnnouncementEditorScreen(),
+      ),
       GoRoute(
         path: '/admin/pengumuman/:id',
-        builder: (_, s) => AnnouncementEditorScreen(id: s.pathParameters['id']!),
+        builder: (_, s) =>
+            AnnouncementEditorScreen(id: s.pathParameters['id']!),
       ),
       GoRoute(
         path: '/admin/kejohanan',
@@ -216,7 +264,10 @@ GoRouter buildRouter(Session session, AppSettings settings) {
         builder: (_, _) => const TreasuryScreen(),
       ),
       GoRoute(path: '/admin/log', builder: (_, _) => const AuditScreen()),
-      GoRoute(path: '/admin/hubungi', builder: (_, _) => const ContactEditorScreen()),
+      GoRoute(
+        path: '/admin/hubungi',
+        builder: (_, _) => const ContactEditorScreen(),
+      ),
       GoRoute(
         path: '/admin/ahli/baru',
         builder: (_, _) => const NewMemberScreen(),

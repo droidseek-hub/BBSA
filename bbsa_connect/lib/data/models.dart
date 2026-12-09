@@ -89,6 +89,7 @@ class Tournament {
     required this.completed,
     required this.resultsPublished,
     this.entries = 0,
+    this.entryFee,
     this.category,
     this.hostClubId,
     this.hostName,
@@ -110,6 +111,7 @@ class Tournament {
   final String format; // individu / beregu
   final int teamSize;
   final int? capacity;
+  final double? entryFee;
   final String gender; // L / W / any
   final bool activeMemberOnly;
   final DateTime? registrationOpens;
@@ -152,6 +154,7 @@ class Tournament {
         resultsPublished: resultsPublished,
         resultsRev: resultsRev,
         entries: n,
+        entryFee: entryFee,
         hostClubId: hostClubId,
         hostName: hostName,
         hostLogoPath: hostLogoPath,
@@ -180,6 +183,11 @@ class Tournament {
         format: j['format'] as String,
         teamSize: j['team_size'] as int,
         capacity: j['capacity'] as int?,
+        entryFee: switch (j['entry_fee']) {
+          final num value => value.toDouble(),
+          final String value => double.tryParse(value),
+          _ => null,
+        },
         gender: j['gender'] as String,
         activeMemberOnly: j['active_member_only'] as bool,
         resultsRev: (j['results_rev'] as int?) ?? 0,

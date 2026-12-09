@@ -39,4 +39,10 @@ String fmtRange(Lang lang, DateTime a, DateTime b, {bool long = false}) {
       '${b.day} ${_month(lang, b.month, long: long)} ${b.year}';
 }
 
+String? formatFee(double? fee, {Lang lang = Lang.ms}) => switch (fee) {
+  null => null,
+  0 => lang == Lang.ms ? 'Percuma' : 'Free',
+  _ => fmtMoney(fee),
+};
+
 String fmtMoney(num v) => 'RM${v.toStringAsFixed(2)}';

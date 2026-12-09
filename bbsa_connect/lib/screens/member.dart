@@ -12,25 +12,31 @@ import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
 import 'payment_form.dart';
+import 'profile.dart';
 
 class CardScreen extends StatelessWidget {
   const CardScreen({super.key});
 
   @override
   Widget build(BuildContext context) => InnerScaffold(
-    title: context.t('club_card'),
+    title: context.t('digital_card'),
     body: AsyncView<Club?>(
       load: context.read<Session>().repo.myClub,
+      skeleton: true,
       refreshable: true,
-      builder: (context, club, reload) => club == null
-          ? MessageView(
+      builder: (context, club, _) => ListView(
+        physics: alwaysScrollablePhysics(context),
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (club == null)
+            MessageView(
               icon: Icons.inbox_outlined,
               text: context.t('club_not_found'),
             )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [ClubCard(club: club, qr: true, onLogoChanged: reload)],
-            ),
+          else
+            ClubIdentityCard(club: club, digital: true),
+        ],
+      ),
     ),
   );
 }
@@ -51,6 +57,8 @@ class _FeesScreenState extends State<FeesScreen> {
       title: context.t('yuran_title'),
       body: AsyncView<(Club?, double, List<Payment>)>(
         key: ValueKey(_version),
+        skeleton: true,
+        refreshable: true,
         load: () async => (
           await session.repo.myClub(),
           await session.repo.annualFee(),
@@ -59,94 +67,104 @@ class _FeesScreenState extends State<FeesScreen> {
         builder: (context, data, reload) {
           final (member, fee, history) = data;
           if (member == null) {
-            return MessageView(
-              icon: Icons.inbox_outlined,
-              text: context.t('club_not_found'),
+            return ListView(
+              physics: alwaysScrollablePhysics(context),
+              children: [
+                MessageView(
+                  icon: Icons.inbox_outlined,
+                  text: context.t('club_not_found'),
+                ),
+              ],
             );
           }
           final pending = history.any(
             (payment) => payment.status == PaymentStatus.pending,
           );
-          return RefreshIndicator(
-            onRefresh: () async => reload(),
-            child: ListView(
-              physics: alwaysScrollablePhysics(context),
-              padding: const EdgeInsets.all(16),
+          final header = [
+            _Panel(
               children: [
-                _Panel(
-                  children: [
-                    Text(context.t('status_yuran')),
-                    Text(
-                      context.t('club_${member.state}'),
-                      style: roboto(
-                        size: 24,
-                        weight: FontWeight.w700,
-                        color: C.ink,
-                      ),
-                    ),
-                    if (member.expiresOn case final expiry?)
-                      Text(
-                        "${context.t('sah_sehingga')} ${fmtDate(context.lang, expiry)}",
-                      ),
-                    Text(
-                      context.t('annual_fee_instruction', {
-                        'amount': fmtMoney(fee),
-                      }),
-                    ),
-                    const SizedBox(height: 16),
-                    if (member.state == 'ditamatkan')
-                      Text(context.t('club_terminated'))
-                    else if (pending)
-                      Text(context.t('payment_waiting'))
-                    else
-                      RedButton(
-                        label: context.t('pembayaran'),
-                        onPressed: () async {
-                          final result =
-                              await showModalBottomSheet<PaymentStatus>(
-                                context: context,
-                                isScrollControlled: true,
-                                isDismissible: false,
-                                enableDrag: false,
-                                builder: (_) => PaymentForm(
+                Text(context.t('status_yuran')),
+                Text(
+                  context.t('club_${member.state}'),
+                  style: roboto(
+                    size: 24,
+                    weight: FontWeight.w700,
+                    color: C.ink,
+                  ),
+                ),
+                if (member.expiresOn case final expiry?)
+                  Text(
+                    "${context.t('sah_sehingga')} ${fmtDate(context.lang, expiry)}",
+                  ),
+                Text(
+                  context.t('annual_fee_instruction', {
+                    'amount': fmtMoney(fee),
+                  }),
+                ),
+                const SizedBox(height: 16),
+                if (member.state == 'ditamatkan')
+                  Text(context.t('club_terminated'))
+                else if (pending)
+                  Text(context.t('payment_waiting'))
+                else
+                  RedButton(
+                    label: context.t('pembayaran'),
+                    onPressed: () async {
+                      final result =
+                          await Navigator.of(
+                            context,
+                            rootNavigator: true,
+                          ).push<PaymentStatus>(
+                            MaterialPageRoute(
+                              builder: (_) => InnerScaffold(
+                                title: context.t('payment_screen_title'),
+                                body: PaymentForm(
                                   repo: session.repo,
                                   amount: fee,
                                   memberNo: member.number,
                                   expiresOn: member.expiresOn,
                                 ),
-                              );
-                          if (result != null && mounted) {
-                            setState(() => _version++);
-                            showSnack(
-                              this.context,
-                              this.context.t('receipt_submitted'),
-                            );
-                          }
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  context.t('rekod'),
-                  style: roboto(size: 20, weight: FontWeight.w700),
-                ),
-                if (history.isEmpty) ListTile(title: Text(context.t('empty'))),
-                for (final payment in history)
-                  ListTile(
-                    title: Text(fmtMoney(payment.amount)),
-                    subtitle: Text(
-                      [
-                        fmtDate(context.lang, payment.date),
-                        context.t('payment_${payment.status.name}'),
-                        if (payment.method case final method?)
-                          context.t('method_$method'),
-                        ?payment.reviewNote,
-                      ].join(' · '),
-                    ),
+                              ),
+                            ),
+                          );
+                      if (result != null && mounted) {
+                        setState(() => _version++);
+                        showSnack(
+                          this.context,
+                          this.context.tr('receipt_submitted'),
+                        );
+                      }
+                    },
                   ),
               ],
             ),
+            const SizedBox(height: 16),
+            Text(
+              context.t('rekod'),
+              style: roboto(size: 20, weight: FontWeight.w700),
+            ),
+            if (history.isEmpty) ListTile(title: Text(context.t('empty'))),
+          ];
+          return ListView.builder(
+            physics: alwaysScrollablePhysics(context),
+            padding: const EdgeInsets.all(16),
+            itemCount: header.length + history.length,
+            itemBuilder: (context, index) {
+              if (index < header.length) return header[index];
+              final payment = history[index - header.length];
+              return ListTile(
+                title: Text(fmtMoney(payment.amount)),
+                subtitle: Text(
+                  [
+                    fmtDate(context.lang, payment.date),
+                    context.t('payment_${payment.status.name}'),
+                    if (payment.method case final method?)
+                      context.t('method_$method'),
+                    ?payment.reviewNote,
+                  ].join(' · '),
+                ),
+              );
+            },
           );
         },
       ),

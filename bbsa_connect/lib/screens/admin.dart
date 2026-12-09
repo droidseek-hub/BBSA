@@ -733,11 +733,13 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
                 itemCount: list.length,
                 itemBuilder: (context, index) {
                   final t = list[index];
+                  final fee = formatFee(t.entryFee, lang: context.lang);
                   return
                     _Tile(
                       icon: Icons.emoji_events_outlined,
                       title: t.title,
                       subtitle: '${fmtRange(context.lang, t.startsOn, t.endsOn)} · '
+                          '${fee == null ? '' : '$fee · '}'
                           '${context.t('entries_count', {'n': t.entries})}'
                           '${t.completed && (!t.hasDraftResults || t.resultsPublished) ? ' · ${context.t(t.resultsPublished ? 'results_published' : 'results_draft')}' : ''}',
                       details: [
@@ -778,6 +780,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   final _venueShort = TextEditingController();
   final _desc = TextEditingController();
   final _capacity = TextEditingController();
+  final _entryFee = TextEditingController();
   DateTime? _start;
   DateTime? _end;
   DateTime? _closes;
@@ -832,6 +835,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _venueShort.text = t.venueShort;
       _desc.text = t.description;
       _capacity.text = t.capacity?.toString() ?? '';
+      _entryFee.text = t.entryFee?.toStringAsFixed(2) ?? '';
       _start = t.startsOn;
       _end = t.endsOn;
       _closes = t.registrationCloses?.toUtc().add(const Duration(hours: 8));
@@ -847,7 +851,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
 
   @override
   void dispose() {
-    for (final controller in [_title, _venue, _venueShort, _desc, _capacity]) {
+    for (final controller in [_title, _venue, _venueShort, _desc, _capacity, _entryFee]) {
       controller.dispose();
     }
     super.dispose();
@@ -949,6 +953,18 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       setState(() => _error = context.tr('required'));
       return;
     }
+    final feeText = _entryFee.text.trim();
+    final fee = double.tryParse(feeText);
+    if (feeText.isNotEmpty) {
+      if (fee != null && (!fee.isFinite || fee < 0 || fee > 10000)) {
+        setState(() => _error = context.tr('entry_fee_range'));
+        return;
+      }
+      if (!RegExp(r'^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$').hasMatch(feeText)) {
+        setState(() => _error = context.tr('entry_fee_precision'));
+        return;
+      }
+    }
     final cap = _capacity.text.trim().isEmpty ? null : int.tryParse(_capacity.text.trim());
     if (_capacity.text.trim().isNotEmpty && (cap == null || cap < 1)) {
       setState(() => _error = context.tr('capacity_invalid'));
@@ -968,6 +984,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
         'ends_on': _day(_end!),
         'category': _category,
         'capacity': cap,
+        'entry_fee': fee,
         'registration_closes': _closes == null ? null : '${_day(_closes!)}T23:59:59+08:00',
         if (!_cancelled) 'status': _completed ? 'completed' : 'upcoming',
         'host_club_id': _hostId,
@@ -978,7 +995,13 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
         context.pop();
       }
     } catch (e) {
-      if (mounted) setState(() => _error = _err(context, e));
+      if (mounted) {
+        setState(() {
+          _error = e is AppException && e.code == '23514'
+              ? context.tr('entry_fee_range')
+              : _err(context, e);
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1048,6 +1071,17 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                     ),
                   ),
                   _Field(_capacity, context.t('f_capacity'), keyboard: TextInputType.number, hint: context.t('capacity_hint')),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: TextFormField(
+                      controller: _entryFee,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: filledFieldDecoration(label: context.t('entry_fee_field')).copyWith(
+                        helperText: context.t('entry_fee_help'),
+                        helperMaxLines: 3,
+                      ),
+                    ),
+                  ),
                   _DateTile(
                     label: context.t('f_reg_closes'),
                     value: _closes,

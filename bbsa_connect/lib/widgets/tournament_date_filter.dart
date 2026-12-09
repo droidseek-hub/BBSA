@@ -17,9 +17,11 @@ class TournamentDateFilter extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    this.compact = false,
   });
 
   final TournamentDates value;
+  final bool compact;
   final ValueChanged<TournamentDates> onChanged;
 
   Future<void> _pick(BuildContext context, TournamentDatePreset preset) async {
@@ -50,6 +52,21 @@ class TournamentDateFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (compact) {
+      return PopupMenuButton<TournamentDatePreset>(
+        tooltip: context.t('f_date'),
+        icon: const Icon(Icons.date_range),
+        initialValue: value.preset,
+        onSelected: (preset) => _pick(context, preset),
+        itemBuilder: (context) => [
+          for (final preset in TournamentDatePreset.values)
+            PopupMenuItem(
+              value: preset,
+              child: Text(context.tr('dates_${preset.name}')),
+            ),
+        ],
+      );
+    }
     final range = value.range;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

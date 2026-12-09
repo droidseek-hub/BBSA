@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bbsa_connect/core/contact_channels.dart';
 import 'package:bbsa_connect/core/l10n.dart';
+import 'package:bbsa_connect/core/format.dart';
 import 'package:bbsa_connect/screens/info.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:bbsa_connect/main.dart';
@@ -18,10 +19,13 @@ import 'package:bbsa_connect/router.dart';
 import 'package:bbsa_connect/screens/admin.dart';
 import 'package:bbsa_connect/screens/auth.dart';
 import 'package:bbsa_connect/screens/calendar.dart';
+import 'package:bbsa_connect/screens/clubs.dart';
 import 'package:bbsa_connect/screens/events.dart';
 import 'package:bbsa_connect/screens/home.dart';
 import 'package:bbsa_connect/screens/hosted_tournaments.dart';
 import 'package:bbsa_connect/screens/member.dart';
+import 'package:bbsa_connect/screens/profile.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:bbsa_connect/state/session.dart';
 import 'package:bbsa_connect/widgets/common.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +44,7 @@ Future<void> _open(
   bool signedIn = false,
   _LayoutRepository? repo,
   bool routed = false,
+  double textScale = 1,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -56,6 +61,11 @@ Future<void> _open(
   if (router != null) addTearDown(router.dispose);
   addTearDown(session.dispose);
   if (signedIn) await session.signIn('officer', 'test');
+  Widget scale(BuildContext context, Widget? child) => MediaQuery(
+    data: MediaQuery.of(context)
+        .copyWith(textScaler: TextScaler.linear(textScale)),
+    child: child!,
+  );
   await tester.pumpWidget(
     MultiProvider(
       providers: [
@@ -63,8 +73,12 @@ Future<void> _open(
         ChangeNotifierProvider.value(value: session),
       ],
       child: router == null
-          ? MaterialApp(theme: buildTheme(), home: screen)
-          : MaterialApp.router(theme: buildTheme(), routerConfig: router),
+          ? MaterialApp(theme: buildTheme(), home: screen, builder: scale)
+          : MaterialApp.router(
+              theme: buildTheme(),
+              routerConfig: router,
+              builder: scale,
+            ),
     ),
   );
   await tester.pumpAndSettle();
@@ -84,6 +98,134 @@ Future<Session> _openPendingHome(
 }
 
 void main() {
+  _mockupTests();
+  test('Tournament parses numeric fees and preserves them with entry counts', () async {
+    final repo = _LayoutRepository();
+    for (final (raw, expected) in <(Object?, double?)>[
+      (30, 30),
+      (30.5, 30.5),
+      ('30.00', 30),
+      (null, null),
+    ]) {
+      repo.entryFee = raw;
+      final tournament = await repo.tournament('event');
+      expect(tournament.entryFee, expected);
+      expect(tournament.withEntries(1).entryFee, expected);
+    }
+  });
+
+  test('Tournament fee output distinguishes missing, free and paid fees', () {
+    expect(formatFee(null), isNull);
+    expect(formatFee(0), 'Percuma');
+    expect(formatFee(0, lang: Lang.en), 'Free');
+    expect(formatFee(30), 'RM30.00');
+    expect(formatFee(30.5), 'RM30.50');
+  });
+
+  for (final (input, expected, errorCode, message) in <
+    (String, double?, String?, String?)
+  >[
+    ('', null, null, null),
+    ('25.5', 25.5, null, null),
+    ('10001', null, null, 'Fee must be between RM0 and RM10,000.'),
+    ('-1', null, null, 'Fee must be between RM0 and RM10,000.'),
+    ('25.555', null, null, 'Enter an amount with at most 2 decimal places.'),
+    ('25.5', 25.5, '23514', 'Fee must be between RM0 and RM10,000.'),
+  ]) {
+    testWidgets('Tournament editor fee "$input" with server error $errorCode', (
+      tester,
+    ) async {
+      final repo = _LayoutRepository()
+        ..entryFee = 30
+        ..tournamentSaveError = errorCode;
+      await _open(
+        tester,
+        const Size(360, 690),
+        const HomeScreen(),
+        repo: repo,
+        lang: 'en',
+        signedIn: true,
+        routed: true,
+      );
+      GoRouter.of(tester.element(find.byType(HomeScreen)))
+          .push('/admin/kejohanan/event');
+      await tester.pumpAndSettle();
+      final field = find.widgetWithText(TextField, 'Registration fee (RM)');
+      await tester.scrollUntilVisible(
+        field,
+        150,
+        scrollable: find.descendant(
+          of: find.byType(TournamentEditorScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      expect(tester.widget<TextField>(field).controller!.text, '30.00');
+      await tester.enterText(field, input);
+      await tester.tap(find.widgetWithText(RedButton, 'Save'));
+      await tester.pumpAndSettle();
+      if (message != null) expect(find.text(message), findsOneWidget);
+      if (message == null || errorCode != null) {
+        expect(repo.savedTournament, containsPair('entry_fee', expected));
+      } else {
+        expect(repo.savedTournament, isNull);
+      }
+    });
+  }
+
+  for (final fee in <double?>[30, 0, null]) {
+    testWidgets('Public registration displays the appropriate fee for $fee', (
+      tester,
+    ) async {
+      final repo = _LayoutRepository()
+        ..entryFee = fee
+        ..startsOn = '2099-12-19';
+      await _open(
+        tester,
+        const Size(360, 690),
+        const EventRegisterScreen(id: 'event'),
+        repo: repo,
+      );
+      expect(find.byType(RegistrationForm), findsOneWidget);
+      expect(find.text('Yuran Pendaftaran'), fee == null ? findsNothing : findsOneWidget);
+      expect(find.text('RM30.00'), fee == 30 ? findsOneWidget : findsNothing);
+      expect(find.text('Percuma'), fee == 0 ? findsOneWidget : findsNothing);
+      expect(
+        find.text('Bayaran kepada penganjur. Lihat butiran kejohanan untuk cara bayaran.'),
+        fee == 30 ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
+  for (final size in [const Size(343, 740), const Size(360, 690)]) {
+    for (final fee in <double?>[30, null]) {
+      testWidgets('Kejohanan card with fee $fee fits at $size and 1.3x text', (
+        tester,
+      ) async {
+        final repo = _LayoutRepository()
+          ..entryFee = fee
+          ..tournamentHost = 'Kelab Bintulu'
+          ..startsOn = '2099-12-19';
+        await _open(
+          tester,
+          size,
+          const EventsScreen(),
+          repo: repo,
+          textScale: 1.3,
+        );
+        final card = find.byType(EventCard);
+        expect(card, findsOneWidget);
+        final feeIcon = find.descendant(
+          of: card,
+          matching: find.byIcon(Icons.payments_outlined),
+        );
+        expect(feeIcon, fee == null ? findsNothing : findsOneWidget);
+        expect(find.text('RM30.00'), fee == null ? findsNothing : findsOneWidget);
+        expect(tester.getRect(card).right, lessThanOrEqualTo(size.width));
+        expect(tester.getRect(card).bottom, lessThanOrEqualTo(size.height));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
   testWidgets('Android short-list refresh returns to its original position', (
     tester,
   ) async {
@@ -273,7 +415,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
     expect(repo.accessCalls, 1);
     expect(session.accessPending, isFalse);
-    expect(find.byIcon(Icons.login), findsOneWidget);
+    expect(find.byIcon(Icons.notifications), findsOneWidget);
   });
 
   testWidgets('A new access check restarts retries and dispose cancels them', (
@@ -308,7 +450,7 @@ void main() {
     expect(repo.accessCalls, 2);
     expect(session.signedIn, isFalse);
     expect(session.accessPending, isFalse);
-    expect(find.byIcon(Icons.login), findsOneWidget);
+    expect(find.byIcon(Icons.notifications), findsOneWidget);
   });
 
   testWidgets('Pushed login returns Home before access times out', (
@@ -322,7 +464,7 @@ void main() {
       repo: repo,
       routed: true,
     );
-    await tester.tap(find.byIcon(Icons.login));
+    GoRouter.of(tester.element(find.byType(HomeScreen))).push('/login');
     await tester.pumpAndSettle();
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), 'officer');
@@ -609,10 +751,12 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Registration closes (optional)'),
       250,
-      scrollable: find.descendant(
-        of: find.byType(TournamentEditorScreen),
-        matching: find.byType(Scrollable),
-      ).first,
+      scrollable: find
+          .descendant(
+            of: find.byType(TournamentEditorScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     expect(find.text('18 Dec 2026'), findsOneWidget);
     final save = find.widgetWithText(RedButton, 'Save');
@@ -771,7 +915,7 @@ void main() {
 
   testWidgets('Pushed login returns to Home after sign-in', (tester) async {
     await _open(tester, const Size(360, 690), const HomeScreen(), routed: true);
-    await tester.tap(find.byIcon(Icons.login));
+    GoRouter.of(tester.element(find.byType(HomeScreen))).push('/login');
     await tester.pumpAndSettle();
     expect(find.byType(LoginScreen), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'officer');
@@ -808,14 +952,26 @@ void main() {
     });
   }
 
-  testWidgets('Signed-out Home shows no bell or badge', (tester) async {
+  testWidgets('Signed-out Home shows a disabled bell without an unread badge', (
+    tester,
+  ) async {
     await _open(
       tester,
       const Size(360, 690),
       const HomeScreen(),
       repo: _LayoutRepository(unread: 3),
     );
-    expect(find.byIcon(Icons.notifications), findsNothing);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.notifications),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
     expect(find.byType(Badge), findsNothing);
   });
 
@@ -845,7 +1001,7 @@ void main() {
     expect(find.widgetWithText(Badge, '5'), findsOneWidget);
 
     repo.unread = 6;
-    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 320));
+    await tester.drag(find.byType(ListView), const Offset(0, 320));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(Badge, '6'), findsOneWidget);
   });
@@ -876,29 +1032,18 @@ void main() {
     const Size(360, 690),
     const Size(800, 1280),
   ]) {
-    testWidgets('Three featured tournaments fit at $size', (tester) async {
+    testWidgets('Home shows only the next upcoming tournament at $size', (
+      tester,
+    ) async {
       await _open(
         tester,
         size,
         const HomeScreen(),
         repo: _LayoutRepository(featured: true),
       );
-      final cards = find.byType(FeaturedTournamentCard);
-      expect(cards, findsNWidgets(3));
-      final first = tester.getRect(cards.at(0));
-      final second = tester.getRect(cards.at(1));
-      final third = tester.getRect(cards.at(2));
-      if (size.width == 800) {
-        expect(second.top, first.top);
-        expect(second.left, greaterThan(first.left));
-        expect(third.top, greaterThan(first.top));
-        expect(third.left, first.left);
-      } else {
-        expect(second.top, greaterThan(first.top));
-        expect(second.left, first.left);
-      }
-      expect(find.text('Dibatalkan'), findsOneWidget);
-      expect(find.text('Daftar'), findsNWidgets(2));
+      expect(find.text('KEJOHANAN AKAN DATANG'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_forward), findsOneWidget);
+      expect(find.text('Dibatalkan'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -943,7 +1088,9 @@ void main() {
   }
 
   for (final language in ['ms', 'en']) {
-    testWidgets('v0.5.1 strings are present in $language', (tester) async {
+    testWidgets('Home and mockup strings are present in $language', (
+      tester,
+    ) async {
       await _open(
         tester,
         const Size(360, 690),
@@ -969,6 +1116,54 @@ void main() {
         'dashboard_manage',
         'dashboard_trend',
         'dashboard_no_entries',
+        'home_upcoming_label',
+        'brand_tagline',
+        'membership',
+        'join_club_info',
+        'about_us',
+        'about_intro',
+        'register_tournament',
+        'either_or',
+        'reset_footnote',
+        'back_to_login',
+        'digital_card',
+        'affiliated_club',
+        'active_club',
+        'card_word_one',
+        'card_word_two',
+        'card_terminated',
+        'card_valid_until',
+        'representative',
+        'representative_two',
+        'administration',
+        'gallery_search',
+        'gallery_title',
+        'gallery_no_matches',
+        'gallery_year',
+        'gallery_photo_count',
+        'view_album',
+        'winners_congrats',
+        'full_results',
+        'result_place_1',
+        'result_place_2',
+        'result_place_3',
+        'result_place_4',
+        'result_place_n',
+        'back_to_events',
+        'register_now',
+        'registration_not_yet',
+        'registration_full',
+        'registration_closed_short',
+        'entry_id_retention',
+        'entry_id_consent',
+        'payment_screen_title',
+        'pay_annual_heading',
+        'pay_receipt_notice',
+        'pay_cash_notice',
+        'upload_receipt',
+        'submit_receipt',
+        'scan_duitnow',
+        'bank_transfer_title',
       ]) {
         expect(context.tr(key).trim(), isNot(isIn(['', key])), reason: key);
       }
@@ -980,10 +1175,10 @@ void main() {
     await _open(tester, const Size(343, 740), const HomeScreen(), repo: repo);
     expect(find.text('Kejohanan Bintulu'), findsOneWidget);
     repo.showTournament = false;
-    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 320));
+    await tester.drag(find.byType(ListView), const Offset(0, 320));
     await tester.pumpAndSettle();
     expect(find.text('Kejohanan Bintulu'), findsNothing);
-    expect(find.text('Tiada kejohanan'), findsOneWidget);
+    expect(find.text('Tiada kejohanan akan datang'), findsOneWidget);
   });
 
   testWidgets('Home reloads after a root route, tab switch, and app resume', (
@@ -1004,7 +1199,7 @@ void main() {
     repo.showTournament = false;
     router.pop();
     await tester.pumpAndSettle();
-    expect(find.text('Tiada kejohanan'), findsOneWidget);
+    expect(find.text('Tiada kejohanan akan datang'), findsOneWidget);
 
     router.go('/kejohanan');
     await tester.pumpAndSettle();
@@ -1017,7 +1212,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(find.text('Tiada kejohanan'), findsOneWidget);
+    expect(find.text('Tiada kejohanan akan datang'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1087,71 +1282,57 @@ void main() {
       (
         'ms',
         [
-          'Takwim',
+          'Keahlian',
           'Kejohanan',
+          'Takwim',
+          'Yuran\nKeahlian',
           'Pengumuman',
           'Galeri',
-          'AJK BBSA',
-          'Hubungi Kami',
+          'Tentang Kami',
+          'Hubungi\nKami',
         ],
       ),
       (
         'en',
         [
-          'Calendar',
+          'Membership',
           'Tournaments',
+          'Calendar',
+          'Membership\nFees',
           'Announcements',
           'Gallery',
-          'Committee',
-          'Contact Us',
+          'About Us',
+          'Contact\nUs',
         ],
       ),
     ]) {
       testWidgets('Home fits at $viewport in $lang', (tester) async {
         await _open(tester, size, const HomeScreen(), lang: lang);
-        final menu = find.ancestor(
-          of: find.byTooltip('Open navigation menu'),
-          matching: find.byType(IconButton),
-        );
         expect(
-          tester
-              .getTopLeft(find.byWidget(tester.widget<IconButton>(menu).icon))
-              .dy,
+          tester.getTopLeft(find.byIcon(Icons.menu)).dy,
           greaterThanOrEqualTo(_statusBar),
         );
-        expect(
-          tester.getTopLeft(find.byIcon(Icons.login)).dy,
-          greaterThanOrEqualTo(_statusBar),
-        );
-
-        final grid = find.byType(GridView);
+        final grid = find.byKey(const ValueKey('home-shortcuts'));
         await tester.ensureVisible(grid);
         await tester.pumpAndSettle();
-        final tiles = find.descendant(of: grid, matching: find.byType(InkWell));
-        expect(tiles, findsNWidgets(6));
-        final bounds = [
-          for (final tile in tiles.evaluate())
-            tester.getRect(find.byWidget(tile.widget)),
-        ];
+        final tiles = find.descendant(
+          of: grid,
+          matching: find.byType(SurfaceCard),
+        );
+        expect(tiles, findsNWidgets(8));
         for (var i = 0; i < labels.length; i++) {
-          final finder = find.descendant(
-            of: grid,
-            matching: find.text(labels[i]),
+          final tile = tiles.at(i);
+          expect(
+            find.descendant(of: tile, matching: find.text(labels[i])),
+            findsOneWidget,
           );
-          expect(finder, findsOneWidget);
-          final label = tester.widget<Text>(finder);
-          final singleLine = TextPainter(
-            text: TextSpan(text: label.data, style: label.style),
-            textDirection: TextDirection.ltr,
-          )..layout();
-          expect(tester.getSize(finder).height, closeTo(singleLine.height, 1));
-          singleLine.dispose();
-          expect(bounds[i].width, closeTo(bounds.first.width, 0.01));
-          expect(bounds[i].height, closeTo(bounds.first.height, 0.01));
-          expect(bounds[i].top, bounds[i < 3 ? 0 : 3].top);
-          expect(bounds[i].left, closeTo(bounds[i % 3].left, 0.01));
+          final bounds = tester.getRect(tile);
+          expect(bounds.top, tester.getRect(tiles.at(i < 4 ? 0 : 4)).top);
+          expect(
+            bounds.left,
+            closeTo(tester.getRect(tiles.at(i % 4)).left, .01),
+          );
         }
-        expect(bounds[3].top, greaterThan(bounds[0].top));
         expect(tester.takeException(), isNull);
       });
     }
@@ -1180,6 +1361,7 @@ void main() {
             )
             .first,
       );
+      await Scrollable.ensureVisible(tester.element(quota), alignment: .8);
       await tester.pumpAndSettle();
       final categoryDecoration = tester
           .widget<InputDecorator>(category)
@@ -1230,9 +1412,9 @@ void main() {
         find.text('Anjuran: ${_LayoutRepository.longHost}'),
         findsOneWidget,
       );
-      expect(find.widgetWithText(Chip, 'Dibatalkan'), findsOneWidget);
+      expect(find.text('Dibatalkan'), findsOneWidget);
       expect(find.text('Hujan lebat'), findsOneWidget);
-      expect(find.text('Daftar Pasukan'), findsNothing);
+      expect(find.text('Daftar Sekarang'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -1256,8 +1438,7 @@ void main() {
         ((avatar.image as ResizeImage).imageProvider as NetworkImage).url,
         endsWith('/club-logos/club/logo.png'),
       );
-      expect(find.text('Tukar logo'), findsOneWidget);
-      expect(find.text('Buang logo'), findsOneWidget);
+      expect(find.byType(QrImageView), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -1294,7 +1475,6 @@ void main() {
 
     for (final (name, screen) in [
       ('Manage tournaments', const AdminTournamentsScreen()),
-      ('Public tournaments', const EventsScreen()),
     ]) {
       testWidgets('$name date chips align at $viewport', (tester) async {
         await _open(tester, size, screen);
@@ -1350,6 +1530,31 @@ class _LayoutRepository implements Repository {
   String noticeType = 'tournament';
   bool readFails = false;
   bool completed = false;
+  int capacity = 32;
+  bool published = false;
+  List<TournamentResult> publicResults = [];
+  List<Album>? galleryAlbums;
+  PaymentInfo details = const PaymentInfo();
+  double fee = 60;
+  Object? entryFee;
+  String tournamentHost = longHost;
+  String? tournamentSaveError;
+
+  @override
+  Future<double> annualFee() async => fee;
+
+  @override
+  Future<PaymentInfo> paymentInfo() async => details;
+
+  @override
+  Future<String> paymentQrUrl(String path) async => 'asset:logo';
+
+  @override
+  Future<List<Payment>> payments() async => [];
+
+  @override
+  Future<List<Club>> listClubs(String query) async => [];
+
   String startsOn = '2026-12-19';
   int resultLoads = 0;
   List<ResultRow> draftRows = [ResultRow(position: 1, label: 'Team A')];
@@ -1399,6 +1604,7 @@ class _LayoutRepository implements Repository {
     'club_no': 'BBSA-K001',
     'name': longHost,
     'contact1_name': 'Ali',
+    'expires_on': '2026-12-31',
     'state': clubState,
     'logo_path': 'club-logos/club/logo.png',
   });
@@ -1438,7 +1644,7 @@ class _LayoutRepository implements Repository {
   @override
   Future<List<TournamentResult>> results(String id) async {
     resultLoads++;
-    return [];
+    return publicResults;
   }
 
   @override
@@ -1507,6 +1713,7 @@ class _LayoutRepository implements Repository {
       perms: kind == 'officer'
           ? {
               'tournaments.manage',
+              'members.view',
               'payments.view',
               'results.enter',
               'results.publish',
@@ -1625,16 +1832,17 @@ class _LayoutRepository implements Repository {
     'id': id,
     'title': title,
     'starts_on': startsOn,
-    'ends_on': '2026-12-20',
+    'ends_on': startsOn == '2099-12-19' ? '2099-12-20' : '2026-12-20',
     'venue': 'Gelanggang Bintulu',
     'venue_short': 'Bintulu',
     'format': 'beregu',
     'category': 'beregu',
     'team_size': 2,
-    'capacity': 32,
+    'capacity': capacity,
+    'entry_fee': entryFee,
     'gender': 'any',
     'active_member_only': false,
-    'results_published': false,
+    'results_published': published,
     'host_club_id': 'club',
     'status': cancelled
         ? 'cancelled'
@@ -1644,7 +1852,7 @@ class _LayoutRepository implements Repository {
     'results_rev': revision,
     'registration_closes': deadline,
     if (cancelled) 'cancel_reason': 'Hujan lebat',
-  }, hostName: longHost);
+  }, hostName: tournamentHost);
 
   @override
   Future<List<EntryRow>> tournamentEntries(String tournamentId) async =>
@@ -1653,6 +1861,7 @@ class _LayoutRepository implements Repository {
   @override
   Future<String> saveTournament(String? id, Map<String, dynamic> fields) async {
     savedTournament = fields;
+    if (tournamentSaveError case final code?) throw AppException(code);
     return id ?? 'event';
   }
 
@@ -1664,18 +1873,19 @@ class _LayoutRepository implements Repository {
   @override
   Future<List<Album>> albums() async {
     albumLoads++;
-    return const [
-      Album(
-        id: 'album',
-        title: 'Album ujian',
-        date: null,
-        coverUrl: null,
-        coverPath: null,
-        tournamentId: null,
-        tournamentTitle: null,
-        count: 0,
-      ),
-    ];
+    return galleryAlbums ??
+        const [
+          Album(
+            id: 'album',
+            title: 'Album ujian',
+            date: null,
+            coverUrl: null,
+            coverPath: null,
+            tournamentId: null,
+            tournamentTitle: null,
+            count: 0,
+          ),
+        ];
   }
 
   @override
@@ -1698,4 +1908,293 @@ class _LayoutRepository implements Repository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void _mockupTests() {
+  const phone = Size(360, 690);
+
+  GoRouter router(WidgetTester tester) =>
+      GoRouter.of(tester.element(find.byType(HomeScreen)));
+
+  testWidgets(
+    'The shell has four ordered tabs and public profile reuses login',
+    (tester) async {
+      await _open(tester, phone, const HomeScreen(), routed: true);
+      final tabs = find.byKey(const ValueKey('main-tabs'));
+      expect(
+        tester
+            .widgetList<Text>(
+              find.descendant(of: tabs, matching: find.byType(Text)),
+            )
+            .map((text) => text.data),
+        ['Home', 'Kejohanan', 'Takwim', 'Profil'],
+      );
+      expect(find.text('Ranking'), findsNothing);
+      await tester.tap(
+        find.descendant(of: tabs, matching: find.text('Takwim')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarScreen), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: tabs, matching: find.text('Profil')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.text('Daftar Ahli Baharu'), findsNothing);
+      final register = find.text('Daftar Kejohanan');
+      await tester.ensureVisible(register);
+      await tester.tap(register);
+      await tester.pumpAndSettle();
+      expect(find.byType(EventsScreen), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.date_range));
+      await tester.pumpAndSettle();
+      expect(find.text('Pilih tarikh'), findsOneWidget);
+    },
+  );
+
+  for (final kind in ['public', 'club', 'officer']) {
+    testWidgets('Home membership opens the correct destination for $kind', (
+      tester,
+    ) async {
+      final repo = _LayoutRepository(kind: kind, showTournament: false);
+      await _open(
+        tester,
+        phone,
+        const HomeScreen(),
+        routed: true,
+        repo: repo,
+        signedIn: kind != 'public',
+      );
+      expect(find.text('Tiada kejohanan akan datang'), findsOneWidget);
+      final membership = find.ancestor(
+        of: find.text('Keahlian'),
+        matching: find.byType(SurfaceCard),
+      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, -260));
+      await tester.pumpAndSettle();
+      await tester.tap(membership);
+      await tester.pumpAndSettle();
+      if (kind == 'public') {
+        expect(find.textContaining('Yuran RM60 setahun'), findsOneWidget);
+      } else {
+        expect(
+          kind == 'club' ? find.byType(CardScreen) : find.byType(ClubsScreen),
+          findsOneWidget,
+        );
+      }
+    });
+  }
+
+  testWidgets('Officer profile provides the administration link', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      phone,
+      const HomeScreen(),
+      routed: true,
+      signedIn: true,
+    );
+    router(tester).go('/profil');
+    await tester.pumpAndSettle();
+    expect(find.text('Pentadbiran'), findsOneWidget);
+  });
+
+  testWidgets('A tournament with no remaining capacity shows Penuh', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository()
+      ..startsOn = '2099-12-19'
+      ..capacity = 1;
+    await _open(tester, phone, const EventsScreen(), repo: repo);
+    expect(find.text('Penuh'), findsOneWidget);
+    expect(find.text('Daftar Sekarang'), findsNothing);
+  });
+
+  testWidgets('Gallery searches tournament title and filters by album year', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository()
+      ..galleryAlbums = [
+        Album(
+          id: 'one',
+          title: 'Album Satu',
+          tournamentTitle: 'Piala Pusingan',
+          date: DateTime(2026),
+          coverUrl: null,
+          count: 8,
+        ),
+        Album(
+          id: 'two',
+          title: 'Album Dua',
+          date: DateTime(2025),
+          coverUrl: null,
+          count: 2,
+        ),
+      ];
+    await _open(tester, phone, const GalleryScreen(), repo: repo);
+    expect(find.textContaining('8 Foto'), findsOneWidget);
+    expect(find.textContaining('Pasukan'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'pusingan');
+    await tester.pumpAndSettle();
+    expect(find.text('Album Satu'), findsOneWidget);
+    expect(find.text('Album Dua'), findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Tahun 2025'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tahun 2025'));
+    await tester.pumpAndSettle();
+    expect(find.text('Album Satu'), findsNothing);
+    expect(find.text('Album Dua'), findsOneWidget);
+  });
+
+  for (final count in [5, 1, 0]) {
+    testWidgets('Results render $count published places', (tester) async {
+      final repo = _LayoutRepository()
+        ..published = count > 0
+        ..publicResults = [
+          for (var i = 1; i <= 5; i++) TournamentResult(i, 'Team $i'),
+        ].take(count == 0 ? 5 : count).toList();
+      await _open(
+        tester,
+        phone,
+        const TournamentResultsScreen(id: 'event'),
+        repo: repo,
+      );
+      final first = find.byKey(const ValueKey('podium-1'));
+      expect(first, count == 0 ? findsNothing : findsOneWidget);
+      if (count == 5) {
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('podium-2'))).dx,
+          lessThan(tester.getTopLeft(first).dx),
+        );
+        expect(
+          tester.getTopLeft(first).dx,
+          lessThan(
+            tester.getTopLeft(find.byKey(const ValueKey('podium-3'))).dx,
+          ),
+        );
+        final scrollable = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.text('5'),
+          130,
+          scrollable: scrollable,
+        );
+        expect(find.text('4'), findsOneWidget);
+        expect(find.text('5'), findsOneWidget);
+      } else {
+        expect(find.byKey(const ValueKey('podium-2')), findsNothing);
+        expect(find.byKey(const ValueKey('podium-3')), findsNothing);
+      }
+      if (count == 0) {
+        expect(find.text('Keputusan belum diumumkan'), findsOneWidget);
+        expect(repo.resultLoads, 0);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final size in [const Size(343, 740), phone]) {
+    testWidgets('Mockup routes fit at $size with 1.3x text', (tester) async {
+      final repo = _LayoutRepository(kind: 'club')
+        ..published = true
+        ..publicResults = const [
+          TournamentResult(1, 'Team A'),
+          TournamentResult(2, 'Team B'),
+          TournamentResult(3, 'Team C'),
+        ]
+        ..startsOn = '2099-12-19'
+        ..fee = 73.5
+        ..details = const PaymentInfo(
+          bankName: 'Test Bank',
+          accountNo: '1234567',
+          accountName: 'Test Account',
+          qrPath: 'test-qr',
+        );
+      await _open(
+        tester,
+        size,
+        const HomeScreen(),
+        routed: true,
+        signedIn: true,
+        repo: repo,
+        textScale: 1.3,
+      );
+      final go = router(tester);
+      expect(tester.takeException(), isNull);
+      for (final route in [
+        '/profil',
+        '/kad',
+        '/kejohanan',
+        '/events/event/keputusan',
+        '/events/event/daftar',
+        '/galeri',
+        '/yuran',
+      ]) {
+        go.go(route);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: route);
+        if (route == '/profil') {
+          expect(find.byType(ProfileScreen), findsOneWidget);
+          expect(find.text(_LayoutRepository.longHost), findsOneWidget);
+          expect(find.text('BBSA-K001'), findsWidgets);
+          final qr = find.byType(QrImageView);
+          await tester.scrollUntilVisible(qr, 130);
+          expect(qr, findsOneWidget);
+          expect(find.text('31 Dis 2026'), findsOneWidget);
+        }
+        if (route.endsWith('/daftar')) {
+          expect(find.byKey(const ValueKey('player-0')), findsOneWidget);
+          final registrationScroll = find
+              .descendant(
+                of: find.byType(RegistrationForm),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            find.byKey(const ValueKey('player-1')),
+            100,
+            scrollable: registrationScroll,
+          );
+          await tester.scrollUntilVisible(
+            find.text('Daftar Pasukan'),
+            150,
+            scrollable: registrationScroll,
+          );
+          expect(find.byKey(const ValueKey('player-2')), findsNothing);
+          expect(find.textContaining('Yuran Pendaftaran'), findsNothing);
+          expect(find.text('Daftar Pasukan'), findsOneWidget);
+        }
+      }
+      await tester.tap(find.text('Pembayaran'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pembayaran Yuran Tahunan (RM73.50)'), findsOneWidget);
+      expect(find.text('Test Bank'), findsOneWidget);
+      expect(find.text('1234567'), findsOneWidget);
+      expect(find.text('Test Account'), findsOneWidget);
+      final bank = find.text('Test Bank');
+      final qr = find.byKey(const ValueKey('test-qr'));
+      expect(qr, findsOneWidget);
+      if (size.width < 360) {
+        expect(
+          tester.getTopLeft(qr).dy,
+          greaterThan(tester.getBottomLeft(bank).dy),
+        );
+      } else {
+        expect(
+          tester.getTopLeft(qr).dx,
+          greaterThan(tester.getTopRight(bank).dx),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Login fits at $size with 1.3x text', (tester) async {
+      await _open(tester, size, const LoginScreen(), textScale: 1.3);
+      expect(find.byType(TextField), findsNWidgets(2));
+      expect(find.text('Daftar Kejohanan'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

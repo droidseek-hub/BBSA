@@ -4,13 +4,13 @@ import 'package:material_ui/material_ui.dart';
 abstract final class C {
   static const red = Color(0xFFE00F14);
   static const black = Color(0xFF000000);
-  static const bg = Color(0xFF0B0C0E);
-  static const surface = Color(0xFF181818);
-  static const surface2 = Color(0xFF1E1E1E);
-  static const border = Color(0xFF2A2A2A);
+  static const bg = Color(0xFF0E1116);
+  static const surface = Color(0xFF171B22);
+  static const surface2 = Color(0xFF1C2129);
+  static const border = Color(0xFF2A2F37);
   static const panel = Color(0xFFF7F7F7);
   static const white = Color(0xFFFFFFFF);
-  static const grey = Color(0xFF868686);
+  static const grey = Color(0xFFADB4BF);
   static const greyDark = Color(0xFF5A5A5A);
   static const ink = Color(0xFF111111);
   static const inkSoft = Color(0xFF6E6E6E);
@@ -29,57 +29,88 @@ TextStyle roboto({
   double? height,
   double? spacing,
   FontStyle? style,
-}) =>
-    TextStyle(
-      fontSize: size,
-      fontWeight: weight,
-      color: color,
-      height: height,
-      letterSpacing: spacing,
-      fontStyle: style,
-    );
+}) => TextStyle(
+  fontSize: size,
+  fontWeight: weight,
+  color: color,
+  height: height,
+  letterSpacing: spacing,
+  fontStyle: style,
+);
 
-InputDecoration filledFieldDecoration({String? label, String? hint, String? errorText}) =>
-    InputDecoration(
-      labelText: label,
-      errorText: errorText,
-      hintText: hint,
-      hintStyle: roboto(size: 14, color: C.greyDark),
-      labelStyle: roboto(size: 14, color: C.grey),
-      floatingLabelStyle: WidgetStateTextStyle.resolveWith(
-        (s) => roboto(size: 14, color: s.contains(WidgetState.focused) ? C.red : C.grey),
-      ),
-      filled: true,
-      fillColor: C.surface2,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: C.red, width: 1.2),
-      ),
-      errorStyle: roboto(size: 12.5, color: const Color(0xFFFF6B6B)),
-    );
+InputDecoration filledFieldDecoration({
+  String? label,
+  String? hint,
+  String? errorText,
+}) => InputDecoration(
+  labelText: label,
+  errorText: errorText,
+  hintText: hint,
+  hintStyle: roboto(size: 14, color: C.greyDark),
+  labelStyle: roboto(size: 14, color: C.grey),
+  floatingLabelStyle: WidgetStateTextStyle.resolveWith(
+    (s) => roboto(
+      size: 14,
+      color: s.contains(WidgetState.focused) ? C.red : C.grey,
+    ),
+  ),
+  filled: true,
+  fillColor: C.surface2,
+  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+  border: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: const BorderSide(color: C.border),
+  ),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(12),
+    borderSide: const BorderSide(color: C.red, width: 1.2),
+  ),
+  errorStyle: roboto(size: 12.5, color: const Color(0xFFFF6B6B)),
+);
 
 ThemeData buildTheme() {
+  final fields = filledFieldDecoration();
   final base = ThemeData(
     brightness: Brightness.dark,
     useMaterial3: true,
-    scaffoldBackgroundColor: C.black,
+    scaffoldBackgroundColor: C.bg,
     colorScheme: const ColorScheme.dark(
       primary: C.red,
       secondary: C.red,
       surface: C.surface,
       onPrimary: C.white,
       onSurface: C.white,
+      onSurfaceVariant: C.grey,
       error: C.red,
     ),
     splashFactory: InkRipple.splashFactory,
   );
   return base.copyWith(
-    textTheme: base.textTheme.apply(
-      bodyColor: C.white,
-      displayColor: C.white,
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+      },
     ),
+    appBarTheme: const AppBarTheme(
+      centerTitle: true,
+      backgroundColor: C.bg,
+      surfaceTintColor: Colors.transparent,
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      filled: true,
+      fillColor: fields.fillColor,
+      border: fields.border,
+      focusedBorder: fields.focusedBorder,
+      contentPadding: fields.contentPadding,
+      labelStyle: fields.labelStyle,
+      hintStyle: fields.hintStyle,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
+    textTheme: base.textTheme.apply(bodyColor: C.white, displayColor: C.white),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: C.surface2,
       contentTextStyle: roboto(size: 14),

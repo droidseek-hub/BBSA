@@ -32,15 +32,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('RM50.00'), findsOneWidget);
+    expect(find.text('Pembayaran Yuran Tahunan (RM50.00)'), findsOneWidget);
     expect(
-      find.text('Maklumat bayaran belum ditetapkan. Sila hubungi Bendahari.'),
+      find.text('Maklumat bayaran belum ditetapkan. Sila hubungi BBSA.'),
       findsOneWidget,
     );
     expect(find.text('DuitNow QR'), findsNothing);
     expect(find.text('Butiran bank'), findsNothing);
-    await tester.ensureVisible(find.text('Simpan'));
-    await tester.tap(find.text('Simpan'));
+    await tester.ensureVisible(find.text('Hantar Bukti Pembayaran'));
+    await tester.tap(find.text('Hantar Bukti Pembayaran'));
     await tester.pumpAndSettle();
     expect(find.text('Sila lampirkan resit yang sah.'), findsOneWidget);
   });

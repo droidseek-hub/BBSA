@@ -36,6 +36,9 @@ class BbsaImage extends StatelessWidget {
         final width = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
+        final height = constraints.hasBoundedHeight
+            ? imageCacheWidth(context, constraints.maxHeight)
+            : null;
         final pixels = imageCacheWidth(context, width);
         if (s.startsWith('asset:')) {
           final name = s.substring(6);
@@ -47,9 +50,23 @@ class BbsaImage extends StatelessWidget {
             filterQuality: FilterQuality.medium,
           );
         }
-        return Image.network(
-          s,
-          cacheWidth: pixels,
+        return Image(
+          image: ResizeImage(
+            NetworkImage(s),
+            width: pixels,
+            height: height,
+            policy: ResizeImagePolicy.fit,
+          ),
+          frameBuilder: (context, child, frame, sync) => sync
+              ? child
+              : ColoredBox(
+                  color: C.surface2,
+                  child: AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: const Duration(milliseconds: 180),
+                    child: child,
+                  ),
+                ),
           fit: fit,
           alignment: alignment,
           filterQuality: FilterQuality.medium,
@@ -63,33 +80,58 @@ class BbsaImage extends StatelessWidget {
 /// Back arrow + centred title, as on every inner screen of the mockup.
 /// [centerY] is the title's centre below the status bar.
 class BbsaHeader extends StatelessWidget {
-  const BbsaHeader({super.key, required this.title, this.onBack, this.centerY = 30, this.titleSize = 22.5});
+  const BbsaHeader({
+    super.key,
+    required this.title,
+    this.onBack,
+    this.centerY = 30,
+    this.titleSize = 22.5,
+    this.action,
+    this.showBack = true,
+  });
 
   final String title;
   final VoidCallback? onBack;
   final double centerY;
   final double titleSize;
+  final Widget? action;
+  final bool showBack;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: double.infinity,
-      height: centerY * 2,
+      height:
+          centerY * 2 +
+          (MediaQuery.textScalerOf(context).scale(titleSize) - titleSize).clamp(
+            0,
+            22,
+          ),
       child: Stack(
         alignment: Alignment.center,
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 50),
-            child: Text(title, textAlign: TextAlign.center, style: roboto(size: titleSize, weight: FontWeight.w700)),
-          ),
-          Positioned(
-            left: 1,
-            child: IconButton(
-              onPressed: onBack ?? () => _back(context),
-              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 21, color: C.white),
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              style: roboto(size: titleSize, weight: FontWeight.w700),
             ),
           ),
+          if (action != null) Positioned(right: 4, child: action!),
+          if (showBack)
+            Positioned(
+              left: 1,
+              child: IconButton(
+                onPressed: onBack ?? () => _back(context),
+                icon: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  size: 21,
+                  color: C.white,
+                ),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              ),
+            ),
         ],
       ),
     );
@@ -130,15 +172,31 @@ class RedButton extends StatelessWidget {
       height: height,
       width: width ?? double.infinity,
       child: Material(
-        color: onPressed == null ? C.red.withValues(alpha: 0.5) : C.red,
+        color: onPressed == null || loading
+            ? C.red.withValues(alpha: 0.5)
+            : C.red,
         borderRadius: BorderRadius.circular(radius),
         child: InkWell(
           borderRadius: BorderRadius.circular(radius),
           onTap: loading ? null : onPressed,
           child: Center(
             child: loading
-                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: C.white))
-                : Text(label, style: roboto(size: fontSize, weight: FontWeight.w700)),
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: C.white,
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: roboto(size: fontSize, weight: FontWeight.w700),
+                    ),
+                  ),
           ),
         ),
       ),
@@ -184,7 +242,15 @@ class PillTabs extends StatelessWidget {
                   child: SizedBox(
                     height: height,
                     child: Center(
-                      child: Text(labels[i], style: roboto(size: fontSize, weight: i == index ? FontWeight.w700 : FontWeight.w500)),
+                      child: Text(
+                        labels[i],
+                        style: roboto(
+                          size: fontSize,
+                          weight: i == index
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -208,6 +274,7 @@ class AsyncView<T> extends StatefulWidget {
     this.placeholderFrame,
     this.refreshable = false,
     this.beforeRefresh,
+    this.skeleton = false,
   });
 
   final Future<T> Function() load;
@@ -218,6 +285,7 @@ class AsyncView<T> extends StatefulWidget {
   final Widget Function(Widget body)? placeholderFrame;
   final bool refreshable;
   final Future<void> Function()? beforeRefresh;
+  final bool skeleton;
 
   @override
   State<AsyncView<T>> createState() => _AsyncViewState<T>();
@@ -241,7 +309,9 @@ class _AsyncViewState<T> extends State<AsyncView<T>>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final router = GoRouter.maybeOf(context);
+    final router = ModalRoute.of(context)?.settings is Page
+        ? GoRouter.maybeOf(context)
+        : null;
     if (_router != router) {
       _router?.routerDelegate.removeListener(_routeChanged);
       _router = router;
@@ -311,15 +381,22 @@ class _AsyncViewState<T> extends State<AsyncView<T>>
       builder: (context, snap) {
         Widget placeholder(Widget body) =>
             widget.placeholderFrame?.call(body) ??
-            (widget.refreshable ? ListView(children: [body]) : body);
+            (widget.refreshable
+                ? ListView(
+                    physics: alwaysScrollablePhysics(context),
+                    children: [body],
+                  )
+                : body);
         if (snap.connectionState != ConnectionState.done && !snap.hasData) {
           return placeholder(
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: CircularProgressIndicator(),
-              ),
-            ),
+            widget.skeleton || widget.refreshable
+                ? const SkeletonCards()
+                : const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: CircularProgressIndicator(),
+                    ),
+                  ),
           );
         }
         if (snap.hasError) {
@@ -361,7 +438,14 @@ class _AsyncViewState<T> extends State<AsyncView<T>>
 }
 
 class MessageView extends StatelessWidget {
-  const MessageView({super.key, required this.icon, required this.text, this.actionLabel, this.onAction, this.color = C.grey});
+  const MessageView({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.actionLabel,
+    this.onAction,
+    this.color = C.grey,
+  });
 
   final IconData icon;
   final String text;
@@ -379,10 +463,19 @@ class MessageView extends StatelessWidget {
           children: [
             Icon(icon, size: 44, color: color),
             const SizedBox(height: 12),
-            Text(text, textAlign: TextAlign.center, style: roboto(size: 15, color: C.white)),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: roboto(size: 15, color: C.white),
+            ),
             if (actionLabel != null) ...[
               const SizedBox(height: 20),
-              RedButton(label: actionLabel!, onPressed: onAction, width: 180, height: 46),
+              RedButton(
+                label: actionLabel!,
+                onPressed: onAction,
+                width: 180,
+                height: 46,
+              ),
             ],
           ],
         ),
@@ -450,13 +543,20 @@ class DarkField extends StatelessWidget {
         counterText: '',
         hintText: persistentLabel ? null : hint,
         labelText: persistentLabel ? hint : null,
-        floatingLabelBehavior: persistentLabel ? FloatingLabelBehavior.always : null,
-        floatingLabelStyle: persistentLabel ? roboto(size: 16, color: C.white) : null,
-        hintStyle: roboto(size: 18, weight: FontWeight.w500, color: C.white),
+        floatingLabelBehavior: persistentLabel
+            ? FloatingLabelBehavior.always
+            : null,
+        floatingLabelStyle: persistentLabel
+            ? roboto(size: 16, color: C.white)
+            : null,
+        hintStyle: roboto(size: 18, weight: FontWeight.w500, color: C.grey),
         filled: true,
         fillColor: C.surface2,
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(vertical: (height - 22) / 2, horizontal: 20),
+        contentPadding: EdgeInsets.symmetric(
+          vertical: (height - 22) / 2,
+          horizontal: 20,
+        ),
         prefixIcon: icon == null
             ? null
             : Padding(
@@ -465,7 +565,10 @@ class DarkField extends StatelessWidget {
               ),
         prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
         suffixIcon: suffix,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: C.border),
+        ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: C.red, width: 1.2),
@@ -477,14 +580,24 @@ class DarkField extends StatelessWidget {
   }
 }
 
-/// Plain scaffold for inner screens: black background, header, body.
+/// Common scaffold for pushed pages and shell branches.
 class InnerScaffold extends StatelessWidget {
-  const InnerScaffold({super.key, required this.title, required this.body, this.centerY = 30, this.background = C.black});
+  const InnerScaffold({
+    super.key,
+    required this.title,
+    required this.body,
+    this.centerY = 30,
+    this.background = C.bg,
+    this.action,
+    this.showBack = true,
+  });
 
   final String title;
   final Widget body;
   final double centerY;
   final Color background;
+  final Widget? action;
+  final bool showBack;
 
   @override
   Widget build(BuildContext context) {
@@ -493,7 +606,12 @@ class InnerScaffold extends StatelessWidget {
       body: Column(
         children: [
           SizedBox(height: topInset(context)),
-          BbsaHeader(title: title, centerY: centerY),
+          BbsaHeader(
+            title: title,
+            centerY: centerY,
+            action: action,
+            showBack: showBack,
+          ),
           Expanded(child: body),
         ],
       ),
@@ -506,7 +624,116 @@ void showSnack(BuildContext context, String text) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
 }
+
 ScrollPhysics alwaysScrollablePhysics(BuildContext context) =>
     AlwaysScrollableScrollPhysics(
       parent: ScrollConfiguration.of(context).getScrollPhysics(context),
     );
+
+class SurfaceCard extends StatelessWidget {
+  const SurfaceCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.color = C.surface,
+    this.border = C.border,
+  });
+  final Widget child;
+  final VoidCallback? onTap;
+  final Color color, border;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(15),
+      side: BorderSide(color: border),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: onTap == null ? child : InkWell(onTap: onTap, child: child),
+  );
+}
+
+class FilterPill extends StatelessWidget {
+  const FilterPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ChoiceChip(
+    label: Text(label),
+    selected: selected,
+    onSelected: (_) => onTap(),
+    showCheckmark: false,
+    selectedColor: C.red,
+    backgroundColor: C.bg,
+    side: BorderSide(color: selected ? C.red : C.border),
+    shape: const StadiumBorder(),
+  );
+}
+
+class SkeletonCards extends StatelessWidget {
+  const SkeletonCards({super.key, this.count = 3});
+  final int count;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      spacing: 10,
+      children: [
+        for (var i = 0; i < count; i++)
+          const SurfaceCard(
+            child: SizedBox(width: double.infinity, height: 92),
+          ),
+      ],
+    ),
+  );
+}
+
+const brandStreak = BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [
+      Color(0xFF3A1018),
+      Color(0xFF211118),
+      Color(0xFF351019),
+      C.bg,
+      C.bg,
+    ],
+    stops: [0, .32, .36, .39, 1],
+  ),
+);
+
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key, this.color = C.grey});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: roboto(size: 13, weight: FontWeight.w800, color: color),
+  );
+}
+
+class AccessBanner extends StatelessWidget {
+  const AccessBanner({super.key, required this.offline});
+  final bool offline;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+    child: Text(
+      context.t(offline ? 'access_offline' : 'access_connecting'),
+      textAlign: TextAlign.center,
+      style: roboto(color: C.grey),
+    ),
+  );
+}

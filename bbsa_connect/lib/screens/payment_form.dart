@@ -10,6 +10,7 @@ import '../core/theme.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_viewer.dart';
 
 class _PaymentDirections extends StatelessWidget {
   const _PaymentDirections({
@@ -26,61 +27,89 @@ class _PaymentDirections extends StatelessWidget {
 
   Future<void> _copy(BuildContext context, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
-    if (context.mounted) showSnack(context, context.t('payment_copied'));
+    if (context.mounted) showSnack(context, context.tr('payment_copied'));
   }
 
   @override
   Widget build(BuildContext context) {
     final malaysiaNow = DateTime.now().toUtc().add(const Duration(hours: 8));
     final year = renewalUntil(expiresOn, today: malaysiaNow).year;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (info.qrPath case final path?)
-          _PaymentQr(key: ValueKey(path), repo: repo, path: path),
-        if (info.hasAccount) ...[
-          const SizedBox(height: 12),
-          Text(
-            context.t('payment_bank_details'),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          if (info.bankName.isNotEmpty) Text(info.bankName),
-          if (info.accountName.isNotEmpty) Text(info.accountName),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(context.t('payment_account_no')),
-            subtitle: Text(info.accountNo),
-            trailing: IconButton(
-              tooltip: context.t('payment_copy_account'),
-              onPressed: () => _copy(context, info.accountNo),
-              icon: const Icon(Icons.copy),
+    final qrPath = info.qrPath?.trim() ?? '';
+    final directions = <Widget>[
+      if (info.hasAccount)
+        SurfaceCard(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 7,
+              children: [
+                Text(
+                  context.t('bank_transfer_title'),
+                  style: roboto(size: 16, weight: FontWeight.w700),
+                ),
+                if (info.bankName.isNotEmpty) Text(info.bankName),
+                Text(
+                  info.accountNo,
+                  style: roboto(size: 16, weight: FontWeight.w800),
+                ),
+                if (info.accountName.isNotEmpty)
+                  Text(info.accountName, style: roboto(color: C.grey)),
+                TextButton.icon(
+                  onPressed: () => _copy(context, info.accountNo),
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: Text(context.t('payment_copy_account')),
+                ),
+              ],
             ),
           ),
-          if (memberNo case final number?)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(context.t('payment_reference')),
-              subtitle: Text(
-                context.t('payment_reference_value', {
-                  'member': number,
+        ),
+      if (qrPath.isNotEmpty)
+        SurfaceCard(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: _PaymentQr(key: ValueKey(qrPath), repo: repo, path: qrPath),
+          ),
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        if (directions.isEmpty)
+          Text(context.t('payment_info_empty'))
+        else if (directions.length == 1 ||
+            MediaQuery.sizeOf(context).width < 360)
+          ...directions
+        else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [for (final card in directions) Expanded(child: card)],
+          ),
+        if (info.hasAccount && memberNo != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.t('payment_reference')),
+            subtitle: Text(
+              context.t('payment_reference_value', {
+                'member': memberNo!,
+                'year': year,
+              }),
+            ),
+            trailing: IconButton(
+              tooltip: context.t('payment_copy_reference'),
+              onPressed: () => _copy(
+                context,
+                context.tr('payment_reference_value', {
+                  'member': memberNo!,
                   'year': year,
                 }),
               ),
-              trailing: IconButton(
-                tooltip: context.t('payment_copy_reference'),
-                onPressed: () => _copy(
-                  context,
-                  context.t('payment_reference_value', {
-                    'member': number,
-                    'year': year,
-                  }),
-                ),
-                icon: const Icon(Icons.copy),
-              ),
+              icon: const Icon(Icons.copy),
             ),
-        ],
-        if (info.qrPath == null && !info.hasAccount)
-          Text(context.t('payment_info_empty')),
+          ),
+        Text(context.t('pay_cash_notice'), style: roboto(color: C.grey)),
         if (info.instructions.trim().isNotEmpty) Text(info.instructions),
       ],
     );
@@ -108,14 +137,14 @@ class _PaymentQrState extends State<_PaymentQr> {
           await Gal.requestPermission(toAlbum: true);
       if (!mounted) return;
       if (!allowed) {
-        showSnack(context, context.t('gallery_access_denied'));
+        showSnack(context, context.tr('gallery_access_denied'));
         return;
       }
       final bytes = await widget.repo.downloadPaymentQr(widget.path);
       await Gal.putImageBytes(bytes, album: 'BBSA', name: 'BBSA-DuitNow');
-      if (mounted) showSnack(context, context.t('payment_qr_saved'));
+      if (mounted) showSnack(context, context.tr('payment_qr_saved'));
     } catch (_) {
-      if (mounted) showSnack(context, context.t('photo_download_failed'));
+      if (mounted) showSnack(context, context.tr('photo_download_failed'));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -124,28 +153,33 @@ class _PaymentQrState extends State<_PaymentQr> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Text(
-        context.t('payment_qr'),
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-      const SizedBox(height: 8),
       AsyncView<String>(
         load: () => widget.repo.paymentQrUrl(widget.path),
-        builder: (context, url, reload) => Image.network(
-          url,
-          cacheWidth: imageCacheWidth(context, 260),
-          width: 260,
-          height: 260,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stack) =>
-              TextButton(onPressed: reload, child: Text(context.t('retry'))),
+        builder: (context, url, _) => Material(
+          color: C.white,
+          borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => showFullScreenPhoto(context, url),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: SizedBox.square(
+                dimension: 114,
+                child: BbsaImage(url, fit: BoxFit.contain),
+              ),
+            ),
+          ),
         ),
       ),
       OutlinedButton(
         onPressed: _saving ? null : _save,
         child: Text(context.t('payment_save_qr')),
       ),
-      Text(context.t('payment_qr_hint'), textAlign: TextAlign.center),
+      Text(
+        context.t('scan_duitnow'),
+        textAlign: TextAlign.center,
+        style: roboto(color: C.grey),
+      ),
     ],
   );
 }
@@ -228,6 +262,7 @@ class _PaymentFormState extends State<PaymentForm> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     final memberNo = _member.text.trim().toUpperCase();
     final note = _note.text.trim();
     if (widget.record && memberNo.isEmpty) {
@@ -295,7 +330,13 @@ class _PaymentFormState extends State<PaymentForm> {
             spacing: 12,
             children: [
               Text(
-                context.t(widget.record ? 'record_payment' : 'pay_transfer'),
+                widget.record
+                    ? context.t('record_payment')
+                    : widget.amount == null
+                    ? context.t('pay_transfer')
+                    : context.t('pay_annual_heading', {
+                        'fee': fmtMoney(widget.amount!),
+                      }),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               if (widget.record) ...[
@@ -322,11 +363,20 @@ class _PaymentFormState extends State<PaymentForm> {
                       : (value) => setState(() => _method = value!),
                 ),
               ] else ...[
-                if (widget.amount case final amount?)
-                  Text(
-                    fmtMoney(amount),
-                    style: Theme.of(context).textTheme.headlineSmall,
+                SurfaceCard(
+                  color: Color.alphaBlend(C.amber.withValues(alpha: .15), C.bg),
+                  border: C.amber,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      spacing: 10,
+                      children: [
+                        const Icon(Icons.info_outline, color: C.amber),
+                        Expanded(child: Text(context.t('pay_receipt_notice'))),
+                      ],
+                    ),
                   ),
+                ),
                 AsyncView<PaymentInfo>(
                   load: widget.repo.paymentInfo,
                   builder: (context, info, _) => _PaymentDirections(
@@ -337,6 +387,42 @@ class _PaymentFormState extends State<PaymentForm> {
                   ),
                 ),
               ],
+              if (!widget.record)
+                CustomPaint(
+                  foregroundPainter: const _DashedOutline(),
+                  child: Material(
+                    color: C.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: _busy ? null : () => _pick(null),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          spacing: 6,
+                          children: [
+                            const Icon(
+                              Icons.upload_file_outlined,
+                              color: C.grey,
+                              size: 33,
+                            ),
+                            Text(
+                              context.t('upload_receipt'),
+                              textAlign: TextAlign.center,
+                              style: roboto(weight: FontWeight.w700),
+                            ),
+                            if (_receipt case final receipt?)
+                              Text(
+                                receipt.name,
+                                textAlign: TextAlign.center,
+                                style: roboto(color: C.grey),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 12,
@@ -345,10 +431,11 @@ class _PaymentFormState extends State<PaymentForm> {
                     onPressed: _busy ? null : () => _pick(ImageSource.gallery),
                     child: Text(context.t('receipt_photo')),
                   ),
-                  OutlinedButton(
-                    onPressed: _busy ? null : () => _pick(null),
-                    child: Text(context.t('receipt_file')),
-                  ),
+                  if (widget.record)
+                    OutlinedButton(
+                      onPressed: _busy ? null : () => _pick(null),
+                      child: Text(context.t('receipt_file')),
+                    ),
                   if (!widget.record)
                     OutlinedButton(
                       onPressed: _busy ? null : () => _pick(ImageSource.camera),
@@ -359,7 +446,9 @@ class _PaymentFormState extends State<PaymentForm> {
               if (_receipt case final receipt?)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(receipt.name),
+                  title: widget.record
+                      ? Text(receipt.name)
+                      : Text(context.t('clear_receipt')),
                   trailing: IconButton(
                     tooltip: context.t('clear_receipt'),
                     onPressed: _busy
@@ -383,9 +472,11 @@ class _PaymentFormState extends State<PaymentForm> {
                   context.t(error),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
-              FilledButton(
+              RedButton(
                 onPressed: _busy ? null : _submit,
-                child: Text(context.t('save')),
+                loading: _busy,
+                label: context.t(widget.record ? 'save' : 'submit_receipt'),
+                fontSize: 15,
               ),
               TextButton(
                 onPressed: _busy ? null : () => Navigator.pop(context),
@@ -397,4 +488,28 @@ class _PaymentFormState extends State<PaymentForm> {
       ),
     );
   }
+}
+
+class _DashedOutline extends CustomPainter {
+  const _DashedOutline();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(14)),
+      );
+    final paint = Paint()
+      ..color = C.greyDark
+      ..strokeWidth = 1.5
+      ..style = PaintingStyle.stroke;
+    for (final metric in path.computeMetrics()) {
+      for (double offset = 0; offset < metric.length; offset += 11) {
+        canvas.drawPath(metric.extractPath(offset, offset + 6), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedOutline oldDelegate) => false;
 }

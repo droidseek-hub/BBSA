@@ -250,14 +250,19 @@ class _ClubDetailState extends State<_ClubDetail> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: TextFormField(
                     initialValue: field.value,
-                    keyboardType: field.key.endsWith('_phone') ? TextInputType.phone : null,
+                    keyboardType: field.key.endsWith('_phone')
+                        ? TextInputType.phone
+                        : null,
                     decoration: filledFieldDecoration(
-                      label: dialog.t(field.key == 'name' ? 'club_name' : field.key),
+                      label: dialog.t(
+                        field.key == 'name' ? 'club_name' : field.key,
+                      ),
                     ),
                     validator: (value) =>
-                        !field.key.startsWith('contact2') && value!.trim().isEmpty
-                            ? dialog.tr('required')
-                            : null,
+                        !field.key.startsWith('contact2') &&
+                            value!.trim().isEmpty
+                        ? dialog.tr('required')
+                        : null,
                     onChanged: (value) => fields[field.key] = value.trim(),
                   ),
                 ),
@@ -265,7 +270,10 @@ class _ClubDetailState extends State<_ClubDetail> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(dialog.t('cancel'))),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(dialog.t('cancel')),
+          ),
           FilledButton(
             onPressed: () {
               if (form.currentState!.validate()) {
@@ -292,8 +300,14 @@ class _ClubDetailState extends State<_ClubDetail> {
         title: Text(dialog.t('delete_club')),
         content: Text(widget.club.name),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(dialog.t('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(dialog.t('delete'))),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(dialog.t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(dialog.t('delete')),
+          ),
         ],
       ),
     );
@@ -309,9 +323,11 @@ class _ClubDetailState extends State<_ClubDetail> {
       setState(() => _error = 'reason_required');
       return;
     }
-    await _mutate(() => reinstating
-        ? repo.reinstateClub(widget.club.number)
-        : repo.terminateClub(widget.club.number, reason));
+    await _mutate(
+      () => reinstating
+          ? repo.reinstateClub(widget.club.number)
+          : repo.terminateClub(widget.club.number, reason),
+    );
   }
 
   Future<void> _mutate(Future<void> Function() action) async {
@@ -363,9 +379,15 @@ class _ClubDetailState extends State<_ClubDetail> {
           child: Text(context.t('close')),
         ),
         if (editable)
-          TextButton(onPressed: _busy ? null : _edit, child: Text(context.t('edit'))),
+          TextButton(
+            onPressed: _busy ? null : _edit,
+            child: Text(context.t('edit')),
+          ),
         if (deletable)
-          TextButton(onPressed: _busy ? null : _delete, child: Text(context.t('delete'))),
+          TextButton(
+            onPressed: _busy ? null : _delete,
+            child: Text(context.t('delete')),
+          ),
         if (editable)
           TextButton(
             onPressed: _busy ? null : () => _update(reinstating),
@@ -419,11 +441,12 @@ class ClubLogoActions extends StatefulWidget {
     required this.club,
     required this.onChanged,
     this.own = false,
+    this.compact = false,
   });
 
   final Club club;
   final VoidCallback onChanged;
-  final bool own;
+  final bool own, compact;
 
   @override
   State<ClubLogoActions> createState() => _ClubLogoActionsState();
@@ -466,6 +489,26 @@ class _ClubLogoActionsState extends State<ClubLogoActions> {
   Widget build(BuildContext context) {
     if (widget.own && widget.club.state == 'ditamatkan') {
       return const SizedBox.shrink();
+    }
+    if (widget.compact) {
+      return Material(
+        color: C.red,
+        shape: const CircleBorder(),
+        child: PopupMenuButton<bool>(
+          enabled: !_busy,
+          tooltip: context.t('change_logo'),
+          icon: const Icon(Icons.edit, size: 17, color: C.white),
+          onSelected: (remove) => _change(remove: remove),
+          itemBuilder: (context) => [
+            PopupMenuItem(value: false, child: Text(context.tr('change_logo'))),
+            if (widget.club.logoPath != null)
+              PopupMenuItem(
+                value: true,
+                child: Text(context.tr('remove_logo')),
+              ),
+          ],
+        ),
+      );
     }
     return Wrap(
       spacing: 8,

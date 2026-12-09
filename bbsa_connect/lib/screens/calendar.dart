@@ -26,6 +26,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final now = DateTime.now().year;
     return InnerScaffold(
       title: context.t('takwim'),
+      showBack: false,
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -54,6 +55,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               child: AsyncView<(List<CalendarTournament>, Map<String, String?>)>(
                 key: ValueKey(_year),
                 refreshable: true,
+                skeleton: true,
                 beforeRefresh: context.read<Session>().refreshCachedData,
                 load: () async {
                   final rows = await repo.takwim(_year);

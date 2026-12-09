@@ -4,15 +4,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../core/breakpoints.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
-import '../data/clubs_api.dart';
 import '../data/models.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
-import '../widgets/tournament_info.dart';
 import 'drawer.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -21,408 +18,264 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = context.read<Session>();
-    final (hasNotices, signedIn, accessPending, accessOffline) = context.select(
-      (Session s) =>
-          (s.hasNotifications, s.signedIn, s.accessPending, s.accessOffline),
+    final (notices, pending, offline) = context.select(
+      (Session s) => (s.hasNotifications, s.accessPending, s.accessOffline),
     );
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = width >= Breakpoints.lg
-        ? 3
-        : width >= Breakpoints.sm
-        ? 2
-        : 1;
+    return Scaffold(
+      drawer: const BbsaDrawer(),
+      body: SafeArea(
+        bottom: false,
+        child: AsyncView<List<Tournament>>(
+          key: ValueKey(notices),
+          load: () async {
+            unawaited(session.refreshNotices());
+            final tournaments = await session.repo.tournaments(
+              completed: false,
+            );
+            final now = DateTime.now().toUtc().add(const Duration(hours: 8));
+            final today = DateTime.utc(now.year, now.month, now.day);
+            return tournaments
+                .where(
+                  (t) =>
+                      !t.cancelled &&
+                      !t.completed &&
+                      !DateTime.utc(
+                        t.endsOn.year,
+                        t.endsOn.month,
+                        t.endsOn.day,
+                      ).isBefore(today),
+                )
+                .toList()
+              ..sort((a, b) => a.startsOn.compareTo(b.startsOn));
+          },
+          refreshable: true,
+          skeleton: true,
+          beforeRefresh: session.refreshCachedData,
+          placeholderFrame: (body) => _frame(
+            context,
+            body is SkeletonCards ? const SkeletonCards(count: 1) : body,
+            notices,
+            pending,
+            offline,
+          ),
+          builder: (context, list, _) => _frame(
+            context,
+            _Upcoming(tournament: list.firstOrNull),
+            notices,
+            pending,
+            offline,
+          ),
+        ),
+      ),
+    );
+  }
 
-    Widget frame(Widget featured) => SingleChildScrollView(
-      physics: alwaysScrollablePhysics(context),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: Breakpoints.lg),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 22),
+  Widget _frame(
+    BuildContext context,
+    Widget upcoming,
+    bool notices,
+    bool pending,
+    bool offline,
+  ) => ListView(
+    key: const PageStorageKey('home-scroll'),
+    physics: alwaysScrollablePhysics(context),
+    padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
+    children: [
+      DecoratedBox(
+        decoration: brandStreak,
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Builder(
+                  builder: (context) => IconButton(
+                    tooltip: MaterialLocalizations.of(context)
+                        .openAppDrawerTooltip,
+                    onPressed: () => Scaffold.of(context).openDrawer(),
+                    icon: const Icon(Icons.menu),
+                  ),
+                ),
+                if (pending)
+                  const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                else
+                  IconButton(
+                    tooltip: context.t('notif_title'),
+                    onPressed: notices
+                        ? () => context.push('/notifikasi')
+                        : null,
+                    icon: notices
+                        ? const NoticeBadge(child: Icon(Icons.notifications))
+                        : const Icon(Icons.notifications),
+                  ),
+              ],
+            ),
+            if (pending) AccessBanner(offline: offline),
+            const SizedBox.square(
+              dimension: 148,
+              child: BbsaImage('asset:logo', fit: BoxFit.contain),
+            ),
+            const SizedBox(height: 10),
+            const BrandTitle(size: 34),
+            const Text(
+              'BINTULU BOULES SPORT ASSOCIATION',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              context.t('brand_tagline'),
+              textAlign: TextAlign.center,
+              style: roboto(size: 17),
+            ),
+            const SizedBox(height: 22),
+          ],
+        ),
+      ),
+      upcoming,
+      const SizedBox(height: 12),
+      const _Shortcuts(),
+    ],
+  );
+}
+
+class BrandTitle extends StatelessWidget {
+  const BrandTitle({super.key, this.size = 42});
+  final double size;
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text.rich(
+      TextSpan(
+        style: roboto(size: size, weight: FontWeight.w900),
+        children: const [
+          TextSpan(text: 'BBSA '),
+          TextSpan(
+            text: 'CONNECT',
+            style: TextStyle(color: C.red),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Upcoming extends StatelessWidget {
+  const _Upcoming({required this.tournament});
+  final Tournament? tournament;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tournament;
+    void open() => context.push('/events/${t!.id}', extra: t);
+    return SurfaceCard(
+      child: Stack(
+        children: [
+          if (t != null)
+            Positioned.fill(
+              left: 50,
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) => const LinearGradient(
+                  colors: [Colors.transparent, Colors.black],
+                  stops: [.22, 1],
+                ).createShader(bounds),
+                child: BbsaImage(
+                  t.imageUrl?.isNotEmpty == true
+                      ? t.imageUrl
+                      : 'asset:featured',
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
-                    Builder(
-                      builder: (context) => IconButton(
-                        tooltip: MaterialLocalizations.of(context)
-                            .openAppDrawerTooltip,
-                        onPressed: () => Scaffold.of(context).openDrawer(),
-                        icon: const Icon(Icons.menu),
+                    const Icon(Icons.calendar_month, color: C.red, size: 19),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: SectionLabel(
+                        context.t('home_upcoming_label'),
+                        color: C.red,
                       ),
                     ),
-                    const Expanded(child: BrandTitle(size: 22)),
-                    if (accessPending)
-                      const SizedBox(
-                        width: 48,
-                        child: Center(
-                          child: SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-                      )
-                    else if (hasNotices)
-                      IconButton(
-                        tooltip: context.t('notif_title'),
-                        onPressed: () => context.push('/notifikasi'),
-                        icon: const NoticeBadge(
-                          child: Icon(Icons.notifications),
-                        ),
-                      )
-                    else if (!signedIn)
-                      IconButton(
-                        tooltip: context.t('login'),
-                        onPressed: () => context.push('/login'),
-                        icon: const Icon(Icons.login),
-                      )
-                    else
-                      const SizedBox(width: 48),
-                  ],
-                ),
-                if (accessPending)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Text(
-                      context.t(
-                        accessOffline ? 'access_offline' : 'access_connecting',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: roboto(size: 13, color: C.grey),
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                const _UpcomingBanner(),
-                const SizedBox(height: 20),
-                const _Categories(),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: _SectionTitle(context.t('home_featured'))),
                     TextButton(
                       onPressed: () => context.go('/kejohanan'),
-                      child: Text(context.t('see_all')),
+                      child: Text(
+                        '${context.t('see_all')} →',
+                        style: roboto(size: 12, color: C.grey),
+                      ),
                     ),
                   ],
                 ),
-                featured,
-                const SizedBox(height: 20),
-                const _Shortcuts(),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    return Scaffold(
-      backgroundColor: C.bg,
-      drawer: const BbsaDrawer(),
-      body: SafeArea(
-        bottom: false,
-        child: AsyncView<List<Tournament>>(
-          key: ValueKey(hasNotices),
-          load: () {
-            unawaited(session.refreshNotices());
-            return session.repo.tournaments(completed: false);
-          },
-          beforeRefresh: session.refreshCachedData,
-          isEmpty: (list) => list.isEmpty,
-          emptyKey: 'home_no_events',
-          refreshable: true,
-          placeholderFrame: frame,
-          builder: (context, list, _) => frame(
-            LayoutBuilder(
-              builder: (context, constraints) {
-                const spacing = 12.0;
-                final cardWidth =
-                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
-                return Wrap(
-                  spacing: spacing,
-                  runSpacing: spacing,
-                  children: [
-                    for (final tournament in list.take(3))
-                      SizedBox(
-                        width: cardWidth,
-                        child: FeaturedTournamentCard(tournament: tournament),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _UpcomingBanner extends StatelessWidget {
-  const _UpcomingBanner();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(
-      color: C.red,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionTitle(context.t('home_banner_title')),
-        const SizedBox(height: 6),
-        Text(context.t('home_banner_subtitle')),
-      ],
-    ),
-  );
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.label);
-  final String label;
-
-  @override
-  Widget build(BuildContext context) =>
-      Text(label, style: roboto(size: 20, weight: FontWeight.w700));
-}
-
-class _Categories extends StatelessWidget {
-  const _Categories();
-
-  static const _icons = [
-    Icons.people_outline,
-    Icons.groups_outlined,
-    Icons.diversity_3_outlined,
-    Icons.military_tech_outlined,
-    Icons.workspace_premium_outlined,
-    Icons.group_work_outlined,
-    Icons.female,
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final categories = categorySizes.keys.toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionTitle(context.t('category')),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 92,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: categories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final category = categories[index];
-              return SizedBox(
-                width: 90,
-                child: Material(
-                  color: C.red,
-                  borderRadius: BorderRadius.circular(12),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => context.go('/kejohanan?category=$category'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(_icons[index], color: C.white),
-                          const SizedBox(height: 6),
-                          Flexible(
-                            child: Text(
-                              context.t('category_$category'),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class FeaturedTournamentCard extends StatelessWidget {
-  const FeaturedTournamentCard({super.key, required this.tournament});
-  final Tournament tournament;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = tournament;
-    return Material(
-      color: C.surface,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => context.push('/events/${t.id}'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: 126,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  BbsaImage(
-                    t.imageUrl?.isNotEmpty == true
-                        ? t.imageUrl
-                        : 'asset:featured',
-                  ),
-                  Positioned(
-                    left: 10,
-                    bottom: 8,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: C.red,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        child: Text(
-                          context.t(
-                            t.cancelled
-                                ? 'cancelled'
-                                : t.category == null
-                                ? 'tile_kejohanan'
-                                : 'category_${t.category}',
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+                if (t == null) ...[
                   Text(
-                    t.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    context.t('home_no_events'),
                     style: roboto(size: 17, weight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 6),
-                  _IconLine(
-                    icon: Icons.calendar_month_outlined,
-                    color: C.white,
-                    text: fmtRange(context.lang, t.startsOn, t.endsOn),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => context.go('/takwim'),
+                      child: Text(context.t('takwim')),
+                    ),
                   ),
-                  const SizedBox(height: 5),
-                  _IconLine(
-                    icon: Icons.location_on,
-                    color: C.red,
-                    text: t.venueShort,
+                ] else ...[
+                  Text(
+                    t.title,
+                    style: roboto(size: 19, weight: FontWeight.w800),
                   ),
-                  const SizedBox(height: 4),
                   Row(
                     children: [
-                      Expanded(child: TournamentHost(tournament: t)),
-                      if (t.registrationOpen)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: C.red,
-                              foregroundColor: C.white,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _metadata(
+                              Icons.calendar_today,
+                              fmtRange(context.lang, t.startsOn, t.endsOn),
                             ),
-                            onPressed: () =>
-                                context.push('/events/${t.id}/daftar'),
-                            child: Text(context.t('register_short')),
-                          ),
+                            _metadata(Icons.location_on, t.venueShort),
+                          ],
                         ),
+                      ),
+                      IconButton.filled(
+                        onPressed: open,
+                        tooltip: context.t('event_detail'),
+                        icon: const Icon(Icons.arrow_forward),
+                      ),
                     ],
                   ),
                 ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// "BBSA CONNECT" wordmark: white heavy + red heavy italic.
-class BrandTitle extends StatelessWidget {
-  const BrandTitle({super.key, this.size = 46});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: 'BBSA ',
-            style: roboto(
-              size: size,
-              weight: FontWeight.w900,
-              height: 1.0,
-              spacing: 0.2,
-            ),
-          ),
-          TextSpan(
-            text: 'CONNECT',
-            style: roboto(
-              size: size,
-              weight: FontWeight.w900,
-              color: C.red,
-              style: FontStyle.italic,
-              height: 1.0,
+              ],
             ),
           ),
         ],
       ),
-      textAlign: TextAlign.center,
     );
   }
-}
 
-class _IconLine extends StatelessWidget {
-  const _IconLine({
-    required this.icon,
-    required this.color,
-    required this.text,
-  });
-  final IconData icon;
-  final Color color;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
+  Widget _metadata(IconData icon, String value) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
       children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 11),
+        Icon(icon, size: 16, color: C.red),
+        const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            text,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: roboto(size: 13.5, height: 1.1),
-          ),
+          child: Text(value, style: roboto(size: 13, color: C.grey)),
         ),
       ],
-    );
-  }
+    ),
+  );
 }
 
 class _Shortcuts extends StatelessWidget {
@@ -430,77 +283,122 @@ class _Shortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isClub = context.select((Session s) => s.isClub);
-    final items = <(IconData, String, String)>[
-      (Icons.calendar_month, 'takwim', '/takwim'),
-      if (isClub)
-        (
-          Icons.emoji_events_outlined,
-          'hosted_tournaments',
-          '/kejohanan-anjuran',
-        ),
+    final (club, officer) = context.select(
+      (Session s) => (s.isClub, s.hasAdminAccess),
+    );
+    final items = [
+      (
+        Icons.groups_outlined,
+        'membership',
+        club
+            ? '/kad'
+            : officer
+            ? '/admin/kelab'
+            : null,
+      ),
       (Icons.emoji_events, 'tile_kejohanan', '/kejohanan'),
+      (Icons.calendar_month, 'takwim', '/takwim'),
+      (
+        Icons.credit_card,
+        'tile_yuran',
+        club
+            ? '/yuran'
+            : officer
+            ? '/admin/kewangan'
+            : null,
+      ),
       (Icons.campaign, 'tile_pengumuman', '/pengumuman'),
       (Icons.photo, 'tile_galeri', '/galeri'),
-      (Icons.groups, 'tile_ajk', '/ajk'),
+      (Icons.info, 'about_us', '/ajk'),
       (Icons.call, 'tile_hubungi', '/hubungi'),
-      if (isClub) (Icons.credit_card, 'tile_yuran', '/yuran'),
     ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemCount: items.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 11,
-          crossAxisSpacing: 9,
-          mainAxisExtent: 98,
-        ),
-        itemBuilder: (context, i) {
-          final (icon, key, route) = items[i];
-          return Material(
-            color: C.surface,
-            borderRadius: BorderRadius.circular(11),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(11),
-              onTap: () => context.push(route),
-              child: Column(
-                children: [
-                  const SizedBox(height: 15),
-                  SizedBox(
-                    height: 38,
-                    child: Icon(icon, size: 38, color: C.red),
-                  ),
-                  Expanded(
-                    child: Center(
+    return Column(
+      key: const ValueKey('home-shortcuts'),
+      spacing: 9,
+      children: [
+        for (var row = 0; row < 2; row++)
+          Row(
+            spacing: 7,
+            children: [
+              for (final (icon, label, route) in items.skip(row * 4).take(4))
+                Expanded(
+                  child: SurfaceCard(
+                    onTap: () {
+                      if (route == null) {
+                        _join(context);
+                      } else if (route == '/kejohanan' || route == '/takwim') {
+                        context.go(route);
+                      } else {
+                        context.push(route);
+                      }
+                    },
+                    child: SizedBox(
+                      height: 88,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            context.t(key).replaceAll('\n', ' '),
-                            maxLines: 1,
-                            softWrap: false,
-                            textAlign: TextAlign.center,
-                            style: roboto(
-                              size: 12.8,
-                              weight: FontWeight.w500,
-                              height: 1.3,
+                        padding: const EdgeInsets.all(4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(icon, size: 28, color: C.red),
+                            const SizedBox(height: 5),
+                            Flexible(
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    context.t(label),
+                                    textAlign: TextAlign.center,
+                                    style: roboto(size: 12),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                ],
-              ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  void _join(BuildContext context) {
+    final repo = context.read<Session>().repo;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: AsyncView<double>(
+            load: repo.annualFee,
+            skeleton: true,
+            placeholderFrame: (body) =>
+                body is SkeletonCards ? const SkeletonCards(count: 1) : body,
+            builder: (context, fee, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 16,
+              children: [
+                Text(
+                  context.t('join_club_info', {
+                    'fee': fee.toStringAsFixed(
+                      fee == fee.roundToDouble() ? 0 : 2,
+                    ),
+                  }),
+                ),
+                RedButton(
+                  label: context.t('tile_hubungi'),
+                  onPressed: () {
+                    Navigator.pop(sheet);
+                    context.push('/hubungi');
+                  },
+                ),
+              ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }

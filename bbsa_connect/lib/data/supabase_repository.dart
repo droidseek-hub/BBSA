@@ -741,12 +741,17 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<String> saveTournament(String? id, Map<String, dynamic> fields) => _guard(() async {
-        if (id == null) {
-          final row = await _sb.from('tournaments').insert(fields).select('id').single();
-          return row['id'] as String;
+        try {
+          if (id == null) {
+            final row = await _sb.from('tournaments').insert(fields).select('id').single();
+            return row['id'] as String;
+          }
+          await _sb.from('tournaments').update(fields).eq('id', id);
+          return id;
+        } on PostgrestException catch (error) {
+          if (error.code == '23514') throw const AppException('entry_fee_range');
+          rethrow;
         }
-        await _sb.from('tournaments').update(fields).eq('id', id);
-        return id;
       });
 
   @override

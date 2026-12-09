@@ -71,7 +71,7 @@ class _NotConfiguredApp extends StatelessWidget {
               padding: const EdgeInsets.all(32),
               child: Text(
                 'BBSA Connect belum dikonfigurasi.\n'
-                'Bina semula dengan --dart-define=SUPABASE_KEY=<publishable key>.',
+                'BBSA Connect has not been configured.',
                 textAlign: TextAlign.center,
                 style: roboto(size: 16, color: C.white),
               ),
