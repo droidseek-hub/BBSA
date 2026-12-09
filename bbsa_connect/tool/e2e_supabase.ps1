@@ -827,5 +827,42 @@ Test-Check 'public cannot read dashboard' ($r.code -ge 400 -or $r.data.ok -eq $f
 $r = Invoke-Api POST '/functions/v1/login' @{ identifier = 'BBSA-K901'; password = 'ujian1234' }
 Test-Check 'login returns whole session' ($r.code -eq 200 -and $r.data.session.user.id -and $r.data.session.expires_at -and $r.data.refresh_token) ''
 
+# --- v0.5.1 bug scan fixes (B2, B3, C2, C5, C6) ---------------------------
+function Invoke-Sql($sql) { $sql | docker exec -i $db psql -v ON_ERROR_STOP=1 -q -t -A -U postgres -d postgres }
+Invoke-Api POST '/rest/v1/announcements' @{ title = 'Notis Lama'; body = 'x' } $bnd | Out-Null
+$old = @((Invoke-Api GET '/rest/v1/announcements?select=id&title=eq.Notis%20Lama' $null $bnd).data)[0].id
+Invoke-Sql "update public.clubs set created_at = now() where club_no = 'BBSA-K903';" | Out-Null
+Invoke-Api POST '/rest/v1/announcements' @{ title = 'Notis Baru'; body = 'x' } $bnd | Out-Null
+$new = @((Invoke-Api GET '/rest/v1/announcements?select=id&title=eq.Notis%20Baru' $null $bnd).data)[0].id
+Test-Check 'new club does not see notices from before it joined' ((Get-Bcast $club3 'announcement' $old).Count -eq 0 -and (Get-Bcast $club3 'announcement' $new).Count -eq 1) ''
+Test-Check 'older club still sees both notices' ((Get-Bcast $club 'announcement' $old).Count -eq 1 -and (Get-Bcast $club 'announcement' $new).Count -eq 1) ''
+
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Semakan Keputusan'; starts_on = '2027-12-01'; ends_on = '2027-12-01'; venue = 'V'; venue_short = 'V'; category = 'beregu' } $bnd | Out-Null
+$tr = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Semakan%20Keputusan' $null $null).data)[0].id
+$rr = @(@{ position = 1; entry_label = 'Pasukan A' })
+$r1 = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tr; p_rows = $rr } $bnd
+$r2 = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tr; p_rows = $rr; p_expected_rev = $r1.data.rev } $bnd
+$r3 = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tr; p_rows = @(@{ position = 1; entry_label = 'Lama' }); p_expected_rev = $r1.data.rev } $bnd
+$rv = @((Invoke-Api GET "/rest/v1/tournaments?select=results_rev&id=eq.$tr" $null $bnd).data)[0].results_rev
+$lb = @((Invoke-Api GET "/rest/v1/tournament_results?select=entry_label&tournament_id=eq.$tr" $null $bnd).data)[0].entry_label
+Test-Check 'results save returns a revision' ($r1.data.ok -eq $true -and $r1.data.rev -eq 1 -and $r2.data.ok -eq $true -and $r2.data.rev -eq 2) "$($r1.data | ConvertTo-Json -Compress) $($r2.data | ConvertTo-Json -Compress)"
+Test-Check 'stale results save refused' ($r3.data.code -eq 'stale_results' -and $r3.data.rev -eq 2 -and $rv -eq 2 -and $lb -eq 'Pasukan A') "$($r3.data | ConvertTo-Json -Compress) rev $rv label $lb"
+$r = Invoke-Api POST '/rest/v1/rpc/cancel_tournament' @{ p_id = $tr; p_reason = 'Ujian' } $bnd
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $tr; p_rows = $rr; p_publish = $true } $bnd
+$st = @((Invoke-Api GET "/rest/v1/tournaments?select=status&id=eq.$tr" $null $bnd).data)[0].status
+Test-Check 'cancelled tournament takes no results' ($r.data.code -eq 'cancelled' -and $st -eq 'cancelled') "$($r.data | ConvertTo-Json -Compress) $st"
+
+$lt = @((Invoke-Api GET "/rest/v1/notifications?select=link_type&title=eq.$([uri]::EscapeDataString('Keputusan Kelab Satu Hos sedia untuk diterbitkan'))" $null $bnd).data)
+Test-Check 'results-ready notice links to results' ($lt.Count -ge 1 -and @($lt | Where-Object { $_.link_type -ne 'results' }).Count -eq 0) ($lt | ConvertTo-Json -Compress)
+
+$tz = Invoke-Sql "select array_to_string(proconfig, ',') from pg_proc where proname = 'register_entry';"
+Test-Check 'registration dates use Malaysia time' ("$tz" -match 'TimeZone=Asia/Kuching') "$tz"
+
+for ($i = 0; $i -lt 5; $i++) { Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'BBSA-K904'; phone_last4 = '1111' } | Out-Null }
+$r = Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'BBSA-K904'; phone_last4 = '7010' }
+Test-Check 'reset blocked after 5 wrong tries' ($r.data.code -eq 'too_many') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'bbsa-k904 '; phone_last4 = '7010' }
+Test-Check 'reset limit ignores case and spaces' ($r.data.code -eq 'too_many') ($r.data | ConvertTo-Json -Compress)
+
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }

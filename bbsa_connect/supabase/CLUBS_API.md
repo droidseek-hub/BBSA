@@ -513,7 +513,7 @@ Migration `20261210000002`.
 
 ## 10. Notices, officer dashboard and faster login (v0.5.1)
 
-Migration `20261211000000`. Nothing here breaks v0.5.0.
+Migrations `20261211000000` and `20261211000001`. Nothing here breaks v0.5.0.
 
 ### 10.1 Broadcast notices
 
@@ -532,6 +532,8 @@ Migration `20261211000000`. Nothing here breaks v0.5.0.
   state.
 - **Only signed-in clubs and officers see notices.** The public (no login) gets an empty list:
   hide the bell for them.
+- **A reader sees only broadcasts sent after their account was created.** A new club login
+  does not start with a pile of old unread notices.
 
 ### 10.2 `officer_dashboard()`
 
@@ -564,3 +566,35 @@ The `login` function now also returns `session`: the full Supabase session (`acc
 - **The app should call `auth.recoverSession(jsonEncode(session))`** instead of
   `setSession(refresh_token)`. That skips one network round trip, because `setSession`
   refreshes the token first.
+
+### 10.4 Results: revision check, and no results for a cancelled tournament
+
+- **`tournaments.results_rev int`** starts at 0 and goes up by 1 on every `save_results`.
+- **`save_results`** takes an optional `p_expected_rev int`:
+  - send the `results_rev` the editor loaded;
+  - if someone saved since then, it returns
+    `{ok: false, code: "stale_results", rev: <current>}` and writes nothing;
+  - show "Keputusan telah dikemas kini oleh orang lain. Muat semula dan cuba lagi." (EN
+    "Results were changed by someone else. Reload and try again."), then reload;
+  - a successful save returns `rev`, the new revision;
+  - apps before v0.5.1 send no revision and skip the check.
+- **A cancelled tournament takes no results:** `{ok: false, code: "cancelled"}`. Show
+  "Kejohanan ini telah dibatalkan." (EN "This tournament was cancelled.").
+
+### 10.5 Officers' "results ready" notice
+
+- The notice "Keputusan <title> sedia untuk diterbitkan" now has `link_type` `results`, and
+  `link_id` is the tournament.
+- For an officer with `results.publish`, open `/admin/kejohanan/<id>/keputusan`.
+
+### 10.6 Registration dates in Malaysia time
+
+`register_entry` now runs in Malaysia time (Asia/Kuching). Registration closes when the start
+day begins in Bintulu, and the 45+ year rule uses the Malaysian year. Nothing changes in the app.
+
+### 10.7 Password reset: limited tries
+
+- `reset-password` allows 5 requests per identifier per hour. The identifier is compared
+  without case or spaces.
+- The 6th request returns HTTP 429 `{ok: false, code: "too_many"}`. Show "Terlalu banyak
+  cubaan. Cuba lagi selepas 1 jam." (EN "Too many tries. Try again in 1 hour.").

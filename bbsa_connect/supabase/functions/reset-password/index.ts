@@ -1,7 +1,8 @@
 // Identity check for "Lupa kata laluan?": the member or club gives their
 // member, club or phone number plus the last 4 digits of their phone (for a
 // club, either contact's phone); a reset link is then
-// sent to the email on their account.
+// sent to the email on their account. Limited to 5 requests per identifier
+// per hour (code too_many).
 import { admin, anon, authEmail, cors, findMember, json, maskEmail } from "../_shared/common.ts";
 
 Deno.serve(async (req) => {
@@ -12,6 +13,17 @@ Deno.serve(async (req) => {
   }
 
   const db = admin();
+
+  // At most 5 requests per identifier per hour, so the 4 phone digits cannot
+  // be guessed by trying all 10,000 and nobody can flood a mailbox.
+  const key = String(identifier).trim().toLowerCase().replace(/\s+/g, "");
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { count } = await db.from("reset_attempts").select("key", { count: "exact", head: true })
+    .eq("key", key).gte("at", since);
+  if ((count ?? 0) >= 5) return json({ ok: false, code: "too_many" }, 429);
+  await db.from("reset_attempts").insert({ key });
+  await db.from("reset_attempts").delete().lt("at", new Date(Date.now() - 86400000).toISOString());
+
   const member = await findMember(db, String(identifier));
   if (!member) return json({ ok: false, code: "not_verified" }, 400);
 
