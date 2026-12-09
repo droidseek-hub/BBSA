@@ -21,8 +21,9 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = context.read<Session>();
-    final (hasNotices, signedIn) = context.select(
-      (Session s) => (s.hasNotifications, s.signedIn),
+    final (hasNotices, signedIn, accessPending, accessOffline) = context.select(
+      (Session s) =>
+          (s.hasNotifications, s.signedIn, s.accessPending, s.accessOffline),
     );
     final width = MediaQuery.sizeOf(context).width;
     final columns = width >= Breakpoints.lg
@@ -52,7 +53,17 @@ class HomeScreen extends StatelessWidget {
                       ),
                     ),
                     const Expanded(child: BrandTitle(size: 22)),
-                    if (hasNotices)
+                    if (accessPending)
+                      const SizedBox(
+                        width: 48,
+                        child: Center(
+                          child: SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      )
+                    else if (hasNotices)
                       IconButton(
                         tooltip: context.t('notif_title'),
                         onPressed: () => context.push('/notifikasi'),
@@ -70,6 +81,17 @@ class HomeScreen extends StatelessWidget {
                       const SizedBox(width: 48),
                   ],
                 ),
+                if (accessPending)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      context.t(
+                        accessOffline ? 'access_offline' : 'access_connecting',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: roboto(size: 13, color: C.grey),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 const _UpcomingBanner(),
                 const SizedBox(height: 20),

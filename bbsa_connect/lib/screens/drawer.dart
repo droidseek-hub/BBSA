@@ -23,6 +23,7 @@ class BbsaDrawer extends StatelessWidget {
       scan,
       admin,
       signedIn,
+      accessPending,
     ) = context.select(
       (Session s) => (
         s.clubNo,
@@ -32,6 +33,7 @@ class BbsaDrawer extends StatelessWidget {
         s.allows('card.scan'),
         s.hasAdminAccess,
         s.signedIn,
+        s.accessPending,
       ),
     );
     final settings = context.watch<AppSettings>();
@@ -148,7 +150,15 @@ class BbsaDrawer extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            if (!signedIn)
+            if (accessPending)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                child: Text(context.t('access_connecting')),
+              )
+            else if (!signedIn)
               _item(Icons.login, context.t('login'), () => go('/login')),
             if (signedIn)
               _item(Icons.logout_rounded, context.t('logout'), () async {

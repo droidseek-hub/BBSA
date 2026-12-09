@@ -264,6 +264,14 @@ const Map<String, List<String>> _strings = {
   // login
   'password': ['Kata Laluan', 'Password'],
   'login': ['Log Masuk', 'Log In'],
+  'access_connecting': [
+    'Menyambung ke akaun anda…',
+    'Connecting to your account…',
+  ],
+  'access_offline': [
+    'Tiada sambungan. Tarik ke bawah untuk cuba lagi.',
+    'No connection. Pull down to try again.',
+  ],
   'forgot': ['Lupa kata laluan?', 'Forgot password?'],
   'or': ['atau', 'or'],
   'register_new': ['Daftar Ahli Baharu', 'Register New Member'],

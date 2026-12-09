@@ -14,6 +14,14 @@ class Session extends ChangeNotifier {
   bool _signedIn = false;
   MemberAccess _access = const MemberAccess();
   int _accessRequest = 0;
+  static const _retryDelays = [
+    Duration(seconds: 3),
+    Duration(seconds: 6),
+    Duration(seconds: 12),
+    Duration(seconds: 24),
+  ];
+  Timer? _accessRetry;
+  bool _accessRetriesExhausted = false;
   StreamSubscription<void>? _recoverySubscription;
   StreamSubscription<void>? _signedOutSubscription;
 
@@ -51,6 +59,7 @@ class Session extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _accessRetry?.cancel();
     accessError.dispose();
     _noticeRequest++;
     _accessRequest++;
@@ -62,15 +71,29 @@ class Session extends ChangeNotifier {
 
   Future<void> refreshAccess() async {
     if (!_signedIn || _disposed) return;
+    _accessRetry?.cancel();
     final request = ++_accessRequest;
+    if (_accessRetriesExhausted) {
+      _accessRetriesExhausted = false;
+      notifyListeners();
+    }
+    await _loadAccess(request, 0);
+  }
+
+  Future<void> _loadAccess(int request, int attempt) async {
+    if (request != _accessRequest) return;
     MemberAccess? access;
     try {
       access = await repo.myAccess().timeout(const Duration(seconds: 6));
     } on TimeoutException {
+      _retryAccess(request, attempt);
       return;
     } on AppException catch (error) {
-      if (request == _accessRequest && error.code == 'access_expired') {
+      if (request != _accessRequest) return;
+      if (error.code == 'access_expired') {
         await _endInvalidSession();
+      } else if (error.code == 'error_network') {
+        _retryAccess(request, attempt);
       }
       return;
     }
@@ -91,6 +114,18 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _retryAccess(int request, int attempt) {
+    if (request != _accessRequest) return;
+    if (attempt == _retryDelays.length) {
+      _accessRetriesExhausted = true;
+      notifyListeners();
+      return;
+    }
+    _accessRetry = Timer(_retryDelays[attempt], () {
+      unawaited(_loadAccess(request, attempt + 1));
+    });
+  }
+
   int _contactsVersion = 0;
   int get contactsVersion => _contactsVersion;
 
@@ -108,6 +143,8 @@ class Session extends ChangeNotifier {
   int _signOutVersion = 0;
   int get signOutVersion => _signOutVersion;
   bool get signedIn => _signedIn && _accessLoaded;
+  bool get accessPending => _signedIn && !_accessLoaded;
+  bool get accessOffline => accessPending && _accessRetriesExhausted;
   bool get ready => _ready;
 
   /// True after the user opened a password-reset link.
@@ -123,6 +160,7 @@ class Session extends ChangeNotifier {
     final restored = await repo.restoreSession();
     if (request == _accessRequest) {
       _signedIn = restored;
+      if (accessPending) notifyListeners();
       await refreshAccess();
     }
     if (!_disposed) {
@@ -131,11 +169,21 @@ class Session extends ChangeNotifier {
     }
   }
 
-  Future<void> signIn(String identifier, String password) async {
+  Future<void> signIn(
+    String identifier,
+    String password, {
+    bool waitForAccess = true,
+  }) async {
     await repo.signIn(identifier, password);
     if (_disposed) return;
     _signedIn = true;
-    await refreshAccess();
+    if (accessPending) notifyListeners();
+    final accessCheck = refreshAccess();
+    if (waitForAccess) {
+      await accessCheck;
+    } else {
+      unawaited(accessCheck);
+    }
   }
 
   Future<void> signOut() async {
@@ -156,6 +204,8 @@ class Session extends ChangeNotifier {
     if (_signedIn || _recovering) _signOutVersion++;
     _signedIn = false;
     _accessLoaded = false;
+    _accessRetry?.cancel();
+    _accessRetriesExhausted = false;
     _recovering = false;
     _accessRequest++;
     _noticeRequest++;

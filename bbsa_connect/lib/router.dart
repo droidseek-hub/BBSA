@@ -40,7 +40,9 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       if (session.recovering) {
         return loc == '/kata-laluan-baharu' ? null : '/kata-laluan-baharu';
       }
-      if (loc == '/language' || (session.signedIn && _public.contains(loc))) {
+      if (loc == '/language' ||
+          ((session.signedIn || session.accessPending) &&
+              _public.contains(loc))) {
         return '/home';
       }
       if ((loc == '/kad' || loc == '/yuran' || loc == '/tukar-kata-laluan') &&

@@ -70,6 +70,19 @@ Future<void> _open(
   await tester.pumpAndSettle();
 }
 
+Future<Session> _openPendingHome(
+  WidgetTester tester,
+  _LayoutRepository repo, {
+  Size size = const Size(360, 690),
+}) async {
+  await _open(tester, size, const HomeScreen(), repo: repo);
+  final session = tester.element(find.byType(HomeScreen)).read<Session>();
+  unawaited(session.init());
+  await tester.pump();
+  await tester.pump();
+  return session;
+}
+
 void main() {
   testWidgets('Android short-list refresh returns to its original position', (
     tester,
@@ -176,7 +189,8 @@ void main() {
     await tester.pumpWidget(BbsaApp(settings: settings, session: session));
     await tester.pump();
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.byIcon(Icons.login), findsOneWidget);
+    expect(find.byIcon(Icons.login), findsNothing);
+    expect(find.text('Connecting to your account…'), findsOneWidget);
     expect(session.ready, isFalse);
     await tester.pump(const Duration(seconds: 6));
     await init;
@@ -184,6 +198,152 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     session.dispose();
     settings.dispose();
+  });
+
+  for (final size in [const Size(343, 740), const Size(360, 690)]) {
+    testWidgets('Home shows pending access and recovers at $size', (
+      tester,
+    ) async {
+      final repo = _LayoutRepository()..accessTimeouts = 2;
+      final session = await _openPendingHome(tester, repo, size: size);
+      const connecting = 'Menyambung ke akaun anda…';
+      expect(session.accessPending, isTrue);
+      expect(find.byIcon(Icons.login), findsNothing);
+      expect(find.text(connecting), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(connecting), findsNWidgets(2));
+      expect(find.text('Log Masuk'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 3));
+      expect(repo.accessCalls, 2);
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.byIcon(Icons.login), findsNothing);
+      expect(find.text(connecting), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(repo.accessCalls, 3);
+      expect(session.accessPending, isFalse);
+      expect(session.signedIn, isTrue);
+      expect(find.text(connecting), findsNothing);
+      expect(find.byIcon(Icons.login), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Four retries exhaust access and pull-to-refresh recovers', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository()..accessTimeouts = 5;
+    final session = await _openPendingHome(tester, repo);
+    const offline = 'Tiada sambungan. Tarik ke bawah untuk cuba lagi.';
+    await tester.pump(const Duration(seconds: 6));
+    for (final (index, delay) in [3, 6, 12, 24].indexed) {
+      await tester.pump(Duration(seconds: delay - 1));
+      expect(repo.accessCalls, index + 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(repo.accessCalls, index + 2);
+      await tester.pump(const Duration(seconds: 6));
+    }
+    await tester.pump(const Duration(seconds: 30));
+    expect(repo.accessCalls, 5);
+    expect(session.accessPending, isTrue);
+    expect(find.text(offline), findsOneWidget);
+    expect(find.byIcon(Icons.login), findsNothing);
+
+    await tester.drag(find.text(offline), const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(repo.accessCalls, 6);
+    expect(session.signedIn, isTrue);
+    expect(find.text(offline), findsNothing);
+  });
+
+  testWidgets('Sign-out cancels a scheduled network retry', (tester) async {
+    final repo = _LayoutRepository()..accessFailures = ['error_network'];
+    final session = await _openPendingHome(tester, repo);
+    expect(repo.accessCalls, 1);
+    await session.signOut();
+    await tester.pump(const Duration(seconds: 30));
+    expect(repo.accessCalls, 1);
+    expect(session.accessPending, isFalse);
+    expect(find.byIcon(Icons.login), findsOneWidget);
+  });
+
+  testWidgets('A new access check restarts retries and dispose cancels them', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository()
+      ..accessFailures = List.filled(4, 'error_network');
+    final session = Session(repo);
+    await session.init();
+    await tester.pump(const Duration(seconds: 3));
+    expect(repo.accessCalls, 2);
+    await tester.pump(const Duration(seconds: 1));
+    await session.refreshAccess();
+    expect(repo.accessCalls, 3);
+    await tester.pump(const Duration(seconds: 3));
+    expect(repo.accessCalls, 4);
+    await tester.pump(const Duration(seconds: 2));
+    expect(repo.accessCalls, 4);
+    session.dispose();
+    await tester.pump(const Duration(seconds: 30));
+    expect(repo.accessCalls, 4);
+  });
+
+  testWidgets('Expired access ends the session on a network retry', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository()
+      ..accessFailures = ['error_network', 'access_expired'];
+    final session = await _openPendingHome(tester, repo);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 30));
+    expect(repo.accessCalls, 2);
+    expect(session.signedIn, isFalse);
+    expect(session.accessPending, isFalse);
+    expect(find.byIcon(Icons.login), findsOneWidget);
+  });
+
+  testWidgets('Pushed login returns Home before access times out', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository()..accessTimeouts = 1;
+    await _open(
+      tester,
+      const Size(360, 690),
+      const HomeScreen(),
+      repo: repo,
+      routed: true,
+    );
+    await tester.tap(find.byIcon(Icons.login));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'officer');
+    await tester.enterText(fields.at(1), 'test');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump();
+    expect(repo.accessCalls, 1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.text('Menyambung ke akaun anda…'), findsOneWidget);
+    expect(find.byIcon(Icons.login), findsNothing);
+    final context = tester.element(find.byType(HomeScreen));
+    GoRouter.of(context).go('/login');
+    await tester.pump();
+    expect(find.byType(LoginScreen), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(repo.accessCalls, 2);
   });
 
   test('Null access and a signed-out event clear the session', () async {
@@ -1335,22 +1495,31 @@ class _LayoutRepository implements Repository {
   Future<void> signIn(String identifier, String password) async {}
 
   @override
-  Future<MemberAccess?> myAccess() async => access == null
-      ? MemberAccess(
-          kind: kind,
-          perms: kind == 'officer'
-              ? {
-                  'tournaments.manage',
-                  'payments.view',
-                  'results.enter',
-                  'results.publish',
-                  'gallery.upload',
-                  'gallery.delete',
-                }
-              : {},
-        )
-      : await access;
+  Future<MemberAccess?> myAccess() async {
+    accessCalls++;
+    if (accessCalls <= accessFailures.length) {
+      throw AppException(accessFailures[accessCalls - 1]);
+    }
+    if (accessCalls <= accessTimeouts) return Completer<MemberAccess?>().future;
+    if (access != null) return access;
+    return MemberAccess(
+      kind: kind,
+      perms: kind == 'officer'
+          ? {
+              'tournaments.manage',
+              'payments.view',
+              'results.enter',
+              'results.publish',
+              'gallery.upload',
+              'gallery.delete',
+            }
+          : {},
+    );
+  }
 
+  int accessCalls = 0;
+  int accessTimeouts = 0;
+  List<String> accessFailures = [];
   Future<MemberAccess?>? access;
   final signOutEvents = StreamController<void>.broadcast();
 

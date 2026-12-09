@@ -144,8 +144,12 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await context.read<Session>().signIn(_id.text, _pw.text);
-      if (mounted && context.read<Session>().signedIn) context.go('/home');
+      await context.read<Session>().signIn(
+        _id.text,
+        _pw.text,
+        waitForAccess: false,
+      );
+      if (mounted) context.go('/home');
     } on AppException catch (e) {
       if (mounted) setState(() => _error = context.tr(e.code));
     } finally {
