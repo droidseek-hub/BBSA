@@ -510,3 +510,57 @@ Migration `20261210000002`.
   announcement. Officers still see it: mark it **Tamat** in their list, so they can
   extend or delete it.
 - **In the editor:** add an optional **Tarikh tamat** date field, with a clear button.
+
+## 10. Notices, officer dashboard and faster login (v0.5.1)
+
+Migration `20261211000000`. Nothing here breaks v0.5.0.
+
+### 10.1 Broadcast notices
+
+- **When an officer adds an announcement**, the database adds one notice for every club and
+  officer:
+  - `title` "Pengumuman baharu";
+  - `body` the announcement title;
+  - `link_type` `announcement`, `link_id` the announcement id.
+- **When an officer adds a tournament with status `upcoming`**, the notice has:
+  - `title` "Kejohanan baharu: <tournament title>";
+  - `body` "DD/MM/YYYY, <venue_short>";
+  - `link_type` `tournament`, `link_id` the tournament id.
+- Edits add no notice. Deleting the announcement or tournament deletes its notice.
+- A broadcast has `member_id` and `club_id` both null. It is read the same way as other
+  notices (`notifications`, `mark_notifications_read`), and each reader has their own read
+  state.
+- **Only signed-in clubs and officers see notices.** The public (no login) gets an empty list:
+  hide the bell for them.
+
+### 10.2 `officer_dashboard()`
+
+POST `/rest/v1/rpc/officer_dashboard` with `{}`. It needs `tournaments.manage`, which the 4
+officers and the admin hold. Anyone else gets `{ok: false, code: "not_authorized"}`.
+
+```json
+{
+  "ok": true,
+  "total_entries": 12,
+  "active_tournaments": 2,
+  "tournaments": [
+    {"id": "…", "title": "…", "category": "beregu", "starts_on": "2027-03-01", "ends_on": "2027-03-01", "entries": 8}
+  ],
+  "trend": [{"month": "2026-07", "entries": 0}, "… 6 months, oldest first, empty months included"]
+}
+```
+
+- `total_entries`: confirmed teams in upcoming tournaments.
+- `active_tournaments`: tournaments with status `upcoming`.
+- `tournaments`: the upcoming ones by start date, each with its confirmed team count.
+- `trend`: confirmed entries per month for the last 6 months, Malaysia time.
+
+### 10.3 Login returns the whole session
+
+The `login` function now also returns `session`: the full Supabase session (`access_token`,
+`refresh_token`, `expires_at`, `expires_in`, `token_type`, `user`). `access_token` and
+`refresh_token` stay at the top level for older apps.
+
+- **The app should call `auth.recoverSession(jsonEncode(session))`** instead of
+  `setSession(refresh_token)`. That skips one network round trip, because `setSession`
+  refreshes the token first.

@@ -792,5 +792,40 @@ $n = @((Invoke-Api GET '/rest/v1/clubs?select=id&club_no=eq.BBSA-K901' $null $bn
 $pn = @((Invoke-Api GET '/rest/v1/payments?select=id&club_id=not.is.null' $null $bnd).data).Count
 Test-Check 'club with payments cannot be deleted' ($n -eq 1 -and $pn -ge 1) "club $n payments $pn code $($r.code)"
 
+# --- v0.5.1: broadcast notifications, officer dashboard, login session ---
+function Get-Bcast($token, $type, $id) { ,@((Invoke-Api GET "/rest/v1/notifications?select=id,title,member_id,club_id&link_type=eq.$type&link_id=eq.$id" $null $token).data) }
+$r = Invoke-Api POST '/rest/v1/announcements' @{ title = 'Notis Siaran'; body = 'Untuk semua' } $bnd
+$an = @((Invoke-Api GET '/rest/v1/announcements?select=id&title=eq.Notis%20Siaran' $null $bnd).data)[0].id
+$bc = Get-Bcast $club 'announcement' $an
+Test-Check 'new announcement notifies clubs' ($an -and $bc.Count -eq 1 -and $bc[0].title -eq 'Pengumuman baharu' -and $null -eq $bc[0].member_id -and $null -eq $bc[0].club_id) ($bc | ConvertTo-Json -Compress)
+Test-Check 'new announcement notifies officers' ((Get-Bcast $adm 'announcement' $an).Count -eq 1) ''
+Invoke-Api PATCH "/rest/v1/announcements?id=eq.$an" @{ body = 'Dikemas kini' } $bnd | Out-Null
+Test-Check 'editing an announcement adds no notice' ((Get-Bcast $club 'announcement' $an).Count -eq 1) ''
+Invoke-Api DELETE "/rest/v1/announcements?id=eq.$an" $null $bnd | Out-Null
+Test-Check 'deleting announcement removes its notice' ((Get-Bcast $bnd 'announcement' $an).Count -eq 0) ''
+
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Siaran Kejohanan'; starts_on = '2027-11-01'; ends_on = '2027-11-01'; venue = 'V'; venue_short = 'V'; category = 'beregu' } $bnd | Out-Null
+$ts = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Siaran%20Kejohanan' $null $null).data)[0].id
+$bc = Get-Bcast $club3 'tournament' $ts
+Test-Check 'new tournament notifies clubs' ($ts -and $bc.Count -eq 1 -and $bc[0].title -eq 'Kejohanan baharu: Siaran Kejohanan') ($bc | ConvertTo-Json -Compress)
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Sejarah Lama'; starts_on = '2020-01-01'; ends_on = '2020-01-01'; venue = 'V'; venue_short = 'V'; category = 'beregu'; status = 'completed' } $bnd | Out-Null
+$tl = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Sejarah%20Lama' $null $null).data)[0].id
+Test-Check 'completed tournament entry adds no notice' ($tl -and (Get-Bcast $club 'tournament' $tl).Count -eq 0) ''
+Invoke-Api DELETE "/rest/v1/tournaments?id=eq.$ts" $null $bnd | Out-Null
+Test-Check 'deleting tournament removes its broadcast' ((Get-Bcast $bnd 'tournament' $ts).Count -eq 0) ''
+$n = (Invoke-Api GET '/rest/v1/notifications?select=id&member_id=is.null&club_id=is.null' $null $null).data
+Test-Check 'public cannot read notices' (@($n).Count -eq 0) (@($n).Count)
+
+$r = Invoke-Api POST '/rest/v1/rpc/officer_dashboard' @{} $bnd
+$dsh = $r.data
+Test-Check 'officer dashboard stats' ($r.code -eq 200 -and $dsh.total_entries -ge 1 -and $dsh.active_tournaments -ge 1 -and @($dsh.tournaments).Count -ge 1 -and $null -ne $dsh.tournaments[0].entries -and @($dsh.trend).Count -eq 6) ($dsh | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/officer_dashboard' @{} $club
+Test-Check 'club cannot read dashboard' ($r.code -ge 400 -or $r.data.ok -eq $false) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/officer_dashboard' @{} $null
+Test-Check 'public cannot read dashboard' ($r.code -ge 400 -or $r.data.ok -eq $false) $r.code
+
+$r = Invoke-Api POST '/functions/v1/login' @{ identifier = 'BBSA-K901'; password = 'ujian1234' }
+Test-Check 'login returns whole session' ($r.code -eq 200 -and $r.data.session.user.id -and $r.data.session.expires_at -and $r.data.refresh_token) ''
+
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }

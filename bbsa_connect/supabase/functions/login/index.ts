@@ -19,5 +19,6 @@ Deno.serve(async (req) => {
     ok: true,
     access_token: data.session.access_token,
     refresh_token: data.session.refresh_token,
+    session: data.session,
   });
 });
