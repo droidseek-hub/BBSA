@@ -598,3 +598,31 @@ day begins in Bintulu, and the 45+ year rule uses the Malaysian year. Nothing ch
   without case or spaces.
 - The 6th request returns HTTP 429 `{ok: false, code: "too_many"}`. Show "Terlalu banyak
   cubaan. Cuba lagi selepas 1 jam." (EN "Too many tries. Try again in 1 hour.").
+
+## 11. Registration fee per tournament (v0.6)
+
+Migration `20261212000000_tournament_entry_fee.sql`.
+
+The organiser sets each tournament's registration fee: BBSA itself, or the host club for a
+club-hosted tournament (§9). An officer enters the fee with the rest of the tournament,
+through the same insert and update on `tournaments` as before. Permission:
+`tournaments.manage`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `tournaments.entry_fee` | `numeric(8,2)`, nullable | RM per team. `null` = not stated, `0` = free. Allowed range 0 to 10000; anything else is refused with `23514` (check violation). |
+
+- Anyone can read the column, including the public (the existing "read tournaments" policy).
+- Clubs and the public cannot change it.
+- **Payment.** Teams pay the organiser outside the app. The organiser's payment instructions
+  go in the tournament `description`. Registration (`register_entry`) does not change:
+  there is no in-app payment step and no fee snapshot on the entry.
+
+**App use**
+- The tournament editor has an optional "Yuran Pendaftaran (RM)" field: empty means
+  `null`, `0` means free.
+- **Fee row on cards, details and the registration form:**
+  - "Yuran Pendaftaran RM30.00" when the fee is above 0;
+  - "Percuma" (EN "Free") when it is 0;
+  - no row when it is `null`.
+- Older apps ignore the column, so they keep working.

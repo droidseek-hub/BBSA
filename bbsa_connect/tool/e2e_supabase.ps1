@@ -864,5 +864,24 @@ Test-Check 'reset blocked after 5 wrong tries' ($r.data.code -eq 'too_many') ($r
 $r = Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'bbsa-k904 '; phone_last4 = '7010' }
 Test-Check 'reset limit ignores case and spaces' ($r.data.code -eq 'too_many') ($r.data | ConvertTo-Json -Compress)
 
+# --- v0.6: registration fee per tournament, set by the organiser ----------
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Yuran Penganjur'; starts_on = '2027-11-01'; ends_on = '2027-11-01'; venue = 'V'; venue_short = 'V'; category = 'beregu'; entry_fee = 30 } $bnd | Out-Null
+$tf = @((Invoke-Api GET '/rest/v1/tournaments?select=id,entry_fee&title=eq.Yuran%20Penganjur' $null $null).data)[0]
+Test-Check 'officer sets a fee; public reads it' ($tf.id -and [double]$tf.entry_fee -eq 30) ($tf | ConvertTo-Json -Compress)
+$r = Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$($tf.id)" @{ entry_fee = 45.5 } $bnd
+$fe = @((Invoke-Api GET "/rest/v1/tournaments?select=entry_fee&id=eq.$($tf.id)" $null $null).data)[0].entry_fee
+Test-Check 'officer changes the fee' ($r.code -lt 300 -and [double]$fe -eq 45.5) "$($r.code) $fe"
+$r = Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$($tf.id)" @{ entry_fee = -1 } $bnd
+Test-Check 'negative fee refused' ($r.code -ge 400) $r.code
+$r = Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$($tf.id)" @{ entry_fee = 10001 } $bnd
+Test-Check 'fee over RM10,000 refused' ($r.code -ge 400) $r.code
+Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$($tf.id)" @{ entry_fee = 0 } $club | Out-Null
+Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$($tf.id)" @{ entry_fee = 0 } $null | Out-Null
+$fe = @((Invoke-Api GET "/rest/v1/tournaments?select=entry_fee&id=eq.$($tf.id)" $null $null).data)[0].entry_fee
+Test-Check 'club and public cannot change the fee' ([double]$fe -eq 45.5) "$fe"
+$r = Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$($tf.id)" @{ entry_fee = $null } $bnd
+$fe = @((Invoke-Api GET "/rest/v1/tournaments?select=entry_fee&id=eq.$($tf.id)" $null $null).data)[0].entry_fee
+Test-Check 'fee can be cleared (not stated)' ($r.code -lt 300 -and $null -eq $fe) "$($r.code) $fe"
+
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }
