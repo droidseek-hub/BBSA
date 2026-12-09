@@ -66,6 +66,9 @@ class _PlayerPickerState extends State<PlayerPicker> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(context.t('search_players')),
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    titlePadding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 24),
     content: SizedBox(
       width: 360,
       height: 300,

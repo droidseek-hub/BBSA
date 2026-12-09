@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n.dart';
+import 'data/models.dart';
 import 'screens/admin.dart';
 import 'screens/administration.dart';
 import 'screens/auth.dart';
@@ -22,6 +23,7 @@ final _rootKey = GlobalKey<NavigatorState>();
 const _public = {'/language', '/login', '/lupa', '/kata-laluan-baharu'};
 
 GoRouter buildRouter(Session session, AppSettings settings) {
+  var signOutVersion = session.signOutVersion;
   return GoRouter(
     navigatorKey: _rootKey,
     initialLocation: '/home',
@@ -30,6 +32,10 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       final loc = state.matchedLocation;
       if (!settings.languageChosen) {
         return loc == '/language' ? null : '/language';
+      }
+      if (signOutVersion != session.signOutVersion) {
+        signOutVersion = session.signOutVersion;
+        if (loc != '/home') return '/home';
       }
       if (session.recovering) {
         return loc == '/kata-laluan-baharu' ? null : '/kata-laluan-baharu';
@@ -98,7 +104,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
             routes: [
               GoRoute(
                 path: '/kejohanan',
-                builder: (_, _) => const EventsScreen(),
+                builder: (_, state) => EventsScreen(category: state.uri.queryParameters['category']),
               ),
             ],
           ),
@@ -124,7 +130,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       GoRoute(path: '/events', builder: (_, _) => const EventsScreen()),
       GoRoute(
         path: '/events/:id',
-        builder: (_, s) => EventDetailScreen(id: s.pathParameters['id']!),
+        builder: (_, s) => EventDetailScreen(id: s.pathParameters['id']!, initial: s.extra is Tournament ? s.extra as Tournament : null),
         routes: [
           GoRoute(
             path: 'daftar',
@@ -144,7 +150,7 @@ GoRouter buildRouter(Session session, AppSettings settings) {
       GoRoute(
         path: '/pengumuman/:id',
         builder: (_, s) =>
-            AnnouncementDetailScreen(id: s.pathParameters['id']!),
+            AnnouncementDetailScreen(id: s.pathParameters['id']!, initial: s.extra is Announcement ? s.extra as Announcement : null),
       ),
       GoRoute(
         path: '/notifikasi',

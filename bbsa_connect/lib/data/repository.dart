@@ -31,6 +31,9 @@ abstract class Repository {
 
   Future<String> createClub(Map<String, String> fields);
 
+  Future<void> updateClub(String number, Map<String, String?> fields);
+  Future<void> deleteClub(String number);
+
   Future<void> terminateClub(String number, String reason);
 
   Future<void> reinstateClub(String number);
@@ -44,13 +47,16 @@ abstract class Repository {
   Future<void> cancelEntry(String id);
 
   // account
-  Future<MemberAccess> myAccess();
+  Future<MemberAccess?> myAccess();
   Future<bool> restoreSession();
   Future<void> signIn(String identifier, String password);
   Future<void> signOut();
   Future<String> requestPasswordReset(String identifier, String phoneLast4); // masked email
   Future<void> updatePassword(String newPassword);
   Stream<void> get passwordRecovery;
+  Stream<void> get signedOut;
+
+  Future<OfficerDashboard> officerDashboard();
 
   // tournaments
   Future<List<Tournament>> tournaments({required bool completed, DateTime? from, DateTime? to});
@@ -103,8 +109,7 @@ abstract class Repository {
 
   Future<List<ResultRow>> adminResults(String tournamentId);
   /// Replaces results. A null publish value leaves publication unchanged.
-  Future<void> saveResults(String tournamentId, List<ResultRow> rows, {required bool? publish});
-  Future<void> setResultsPublished(String tournamentId, bool publish);
+  Future<int> saveResults(String tournamentId, List<ResultRow> rows, {required bool? publish, required int expectedRev});
   /// Uploads to the public gallery bucket under [folder]; returns the URL.
   Future<String> uploadImage(Uint8List bytes, String extension, String folder);
   Future<String> saveAlbum(String? id, {required String title, DateTime? date, String? coverUrl, String? tournamentId});

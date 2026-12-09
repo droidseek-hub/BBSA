@@ -96,6 +96,7 @@ class Tournament {
     this.cancelReason,
     this.cancelled = false,
     this.hasDraftResults = false,
+    this.resultsRev = 0,
   });
 
   final String id;
@@ -118,10 +119,14 @@ class Tournament {
   final int entries;
   final String? category, hostClubId, hostName, hostLogoPath, cancelReason;
   final bool cancelled, hasDraftResults;
+  final int resultsRev;
 
   bool get registrationOpen {
     final now = DateTime.now();
-    if (completed || cancelled || category == null) return false;
+    final malaysia = now.toUtc().add(const Duration(hours: 8));
+    final today = DateTime.utc(malaysia.year, malaysia.month, malaysia.day);
+    final start = DateTime.utc(startsOn.year, startsOn.month, startsOn.day);
+    if (completed || cancelled || category == null || today.isAfter(start)) return false;
     if (registrationOpens != null && now.isBefore(registrationOpens!)) return false;
     if (registrationCloses != null && now.isAfter(registrationCloses!)) return false;
     return true;
@@ -145,6 +150,7 @@ class Tournament {
         registrationCloses: registrationCloses,
         completed: completed,
         resultsPublished: resultsPublished,
+        resultsRev: resultsRev,
         entries: n,
         hostClubId: hostClubId,
         hostName: hostName,
@@ -176,6 +182,7 @@ class Tournament {
         capacity: j['capacity'] as int?,
         gender: j['gender'] as String,
         activeMemberOnly: j['active_member_only'] as bool,
+        resultsRev: (j['results_rev'] as int?) ?? 0,
         registrationOpens: _date(j['registration_opens']),
         registrationCloses: _date(j['registration_closes']),
         completed: j['status'] == 'completed',
@@ -365,4 +372,51 @@ class ContactChannel {
   final String label;
   final String value;
   final int sort;
+}
+
+class OfficerDashboard {
+  const OfficerDashboard({
+    required this.totalEntries,
+    required this.activeTournaments,
+    required this.tournaments,
+    required this.trend,
+  });
+
+  factory OfficerDashboard.fromJson(Map<String, dynamic> row) =>
+      OfficerDashboard(
+        totalEntries: row['total_entries'] as int,
+        activeTournaments: row['active_tournaments'] as int,
+        tournaments: (row['tournaments'] as List)
+            .cast<Map<String, dynamic>>()
+            .map(DashboardTournament.fromJson)
+            .toList(growable: false),
+        trend: (row['trend'] as List)
+            .cast<Map<String, dynamic>>()
+            .map(
+              (month) => (
+                month: DateTime.parse("${month['month']}-01"),
+                entries: month['entries'] as int,
+              ),
+            )
+            .toList(growable: false),
+      );
+
+  final int totalEntries, activeTournaments;
+  final List<DashboardTournament> tournaments;
+  final List<({DateTime month, int entries})> trend;
+}
+
+class DashboardTournament {
+  DashboardTournament.fromJson(Map<String, dynamic> row)
+    : id = row['id'] as String,
+      title = row['title'] as String,
+      category = row['category'] as String?,
+      startsOn = DateTime.parse(row['starts_on'] as String),
+      endsOn = DateTime.parse(row['ends_on'] as String),
+      entries = row['entries'] as int;
+
+  final String id, title;
+  final String? category;
+  final DateTime startsOn, endsOn;
+  final int entries;
 }

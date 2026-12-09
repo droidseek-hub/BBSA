@@ -145,6 +145,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await context.read<Session>().signIn(_id.text, _pw.text);
+      if (mounted && context.read<Session>().signedIn) context.go('/home');
     } on AppException catch (e) {
       if (mounted) setState(() => _error = context.tr(e.code));
     } finally {
@@ -277,9 +278,10 @@ class _ForgotScreenState extends State<ForgotScreen> {
     });
     try {
       final email = await context.read<Session>().repo.requestPasswordReset(_id.text, _last4.text);
+      if (!mounted) return;
       setState(() => _sentTo = email);
     } on AppException catch (e) {
-      setState(() => _error = context.tr(e.code));
+      if (mounted) setState(() => _error = context.tr(e.code));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -352,7 +354,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
       showSnack(context, context.tr('password_updated'));
       if (widget.recovery) {
         await session.recoveryDone();
-        if (mounted) context.go('/home');
+        if (mounted && context.read<Session>().signedIn) context.go('/home');
       } else {
         context.pop();
       }

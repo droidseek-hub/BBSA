@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/breakpoints.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
@@ -90,12 +91,13 @@ class _Field extends StatelessWidget {
 }
 
 class _DateTile extends StatelessWidget {
-  const _DateTile({required this.label, required this.value, required this.onChanged, this.optional = false});
+  const _DateTile({required this.label, required this.value, required this.onChanged, this.optional = false, this.initialDate});
 
   final String label;
   final DateTime? value;
   final ValueChanged<DateTime?> onChanged;
   final bool optional;
+  final DateTime? initialDate;
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +111,7 @@ class _DateTile extends StatelessWidget {
           onTap: () async {
             final d = await showDatePicker(
               context: context,
-              initialDate: value ?? DateTime.now(),
+              initialDate: value ?? initialDate ?? DateTime.now(),
               firstDate: DateTime(2020),
               lastDate: DateTime(2100),
             );
@@ -250,29 +252,434 @@ class AdminHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
+    final session = context.read<Session>();
+    final (perms, position) = context.select(
+      (Session s) => (s.perms, s.position),
+    );
     const areas = [
       ('clubs', '/admin/kelab', Icons.people_outline, ['members.view']),
-      ('positions', '/admin/jawatan', Icons.badge_outlined, ['positions.assign']),
-      ('treasury', '/admin/kewangan', Icons.payments_outlined, ['payments.view']),
-      ('admin_tournaments', '/admin/kejohanan', Icons.emoji_events_outlined, ['tournaments.manage', 'results.enter', 'results.publish']),
-      ('tile_pengumuman', '/pengumuman', Icons.campaign_outlined, ['announcements.manage']),
-      ('admin_gallery', '/admin/galeri', Icons.photo_library_outlined, ['gallery.upload', 'gallery.delete']),
+      (
+        'positions',
+        '/admin/jawatan',
+        Icons.badge_outlined,
+        ['positions.assign'],
+      ),
+      (
+        'treasury',
+        '/admin/kewangan',
+        Icons.payments_outlined,
+        ['payments.view'],
+      ),
+      (
+        'admin_tournaments',
+        '/admin/kejohanan',
+        Icons.emoji_events_outlined,
+        ['tournaments.manage', 'results.enter', 'results.publish'],
+      ),
+      (
+        'tile_pengumuman',
+        '/pengumuman',
+        Icons.campaign_outlined,
+        ['announcements.manage'],
+      ),
+      (
+        'admin_gallery',
+        '/admin/galeri',
+        Icons.photo_library_outlined,
+        ['gallery.upload', 'gallery.delete'],
+      ),
       ('audit_log', '/admin/log', Icons.history, ['audit.read']),
-      ('contact_manage', '/admin/hubungi', Icons.contact_phone_outlined, ['association.manage']),
+      (
+        'contact_manage',
+        '/admin/hubungi',
+        Icons.contact_phone_outlined,
+        ['association.manage'],
+      ),
     ];
-    return InnerScaffold(
-      title: context.t('admin_title'),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-        children: [
-          for (final (label, route, icon, permissions) in areas)
-            if (permissions.any(session.allows))
-              ListTile(leading: Icon(icon), title: Text(context.t(label)), onTap: () => context.push(route)),
-        ],
+    Widget page(OfficerDashboard? dashboard, int? pending) => Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: Breakpoints.lg),
+        child: CustomScrollView(
+          slivers: [
+            if (dashboard != null) ...[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: _DashboardOverview(
+                    dashboard: dashboard,
+                    pending: pending,
+                    position: position,
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.builder(
+                  itemCount: dashboard.tournaments.length,
+                  itemBuilder: (context, i) {
+                    final t = dashboard.tournaments[i];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.emoji_events_outlined,
+                        color: C.red,
+                      ),
+                      title: Text(
+                        t.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(fmtDateShort(context.lang, t.startsOn)),
+                      trailing: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            context.t('dashboard_team_count', {
+                              'count': t.entries,
+                            }),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () =>
+                                context.push('/admin/kejohanan/${t.id}'),
+                            child: Text(context.t('dashboard_manage')),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                sliver: SliverToBoxAdapter(
+                  child: _RegistrationTrend(dashboard: dashboard),
+                ),
+              ),
+            ],
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              sliver: SliverList.list(
+                children: [
+                  for (final (label, route, icon, permissions) in areas)
+                    if (permissions.any(perms.contains))
+                      ListTile(
+                        leading: Icon(icon),
+                        title: Text(context.t(label)),
+                        onTap: () => context.push(route),
+                      ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
 
+    Future<int?> pendingPayments() async {
+      if (!session.allows('payments.view')) return null;
+      try {
+        return (await session.repo.paymentQueue('pending')).length;
+      } catch (_) {
+        // The dashboard remains available if the payment queue fails.
+        return null;
+      }
+    }
+
+    return InnerScaffold(
+      title: context.t('admin_title'),
+      background: C.bg,
+      body: !perms.contains('tournaments.manage')
+          ? page(null, null)
+          : AsyncView<(OfficerDashboard, int?)>(
+              refreshable: true,
+              beforeRefresh: session.refreshCachedData,
+              load: () async =>
+                  (session.repo.officerDashboard(), pendingPayments()).wait,
+              placeholderFrame: (_) => page(null, null),
+              builder: (context, result, _) => page(result.$1, result.$2),
+            ),
+    );
+  }
+}
+
+class _DashboardOverview extends StatelessWidget {
+  const _DashboardOverview({
+    required this.dashboard,
+    required this.pending,
+    required this.position,
+  });
+  final OfficerDashboard dashboard;
+  final int? pending;
+  final String? position;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= Breakpoints.md;
+    final initials = switch (position) {
+      'pengerusi' => 'P',
+      'timbalan_pengerusi' => 'TP',
+      'setiausaha' => 'SU',
+      'bendahari' => 'B',
+      _ => 'BBSA',
+    };
+    final stats = [
+      _DashboardTile(
+        label: context.t('dashboard_teams'),
+        value: '${dashboard.totalEntries}',
+        icon: Icons.groups_outlined,
+      ),
+      _DashboardTile(
+        label: context.t('dashboard_active'),
+        value: '${dashboard.activeTournaments}',
+        icon: Icons.emoji_events_outlined,
+      ),
+    ];
+    final actions = [
+      _DashboardTile(
+        label: context.t('dashboard_new'),
+        icon: Icons.add_circle_outline,
+        onTap: () => context.push('/admin/kejohanan/baru'),
+      ),
+      _DashboardTile(
+        label: context.t('dashboard_payment'),
+        icon: Icons.payments_outlined,
+        value: pending?.toString(),
+        onTap: () => context.push('/admin/kewangan'),
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.t('dashboard'),
+                    style: roboto(size: 24, weight: FontWeight.w700),
+                  ),
+                  Text(
+                    context.t('dashboard_subtitle'),
+                    style: const TextStyle(color: C.grey),
+                  ),
+                ],
+              ),
+            ),
+            CircleAvatar(
+              backgroundColor: C.red,
+              foregroundColor: C.white,
+              child: Text(
+                initials,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        if (wide)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _DashboardPair(
+                  tiles: stats,
+                  heading: const SizedBox(height: 28),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _DashboardPair(
+                  tiles: actions,
+                  heading: _actionsHeading(context),
+                ),
+              ),
+            ],
+          )
+        else ...[
+          _DashboardPair(tiles: stats),
+          const SizedBox(height: 14),
+          _DashboardPair(tiles: actions, heading: _actionsHeading(context)),
+        ],
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.t('dashboard_active'),
+                style: roboto(size: 18, weight: FontWeight.w700),
+              ),
+            ),
+            TextButton(
+              onPressed: () => context.push('/admin/kejohanan'),
+              child: Text(context.t('see_all')),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _actionsHeading(BuildContext context) => SizedBox(
+    height: 28,
+    child: Text(
+      context.t('dashboard_actions'),
+      style: roboto(size: 18, weight: FontWeight.w700),
+    ),
+  );
+}
+
+class _DashboardPair extends StatelessWidget {
+  const _DashboardPair({required this.tiles, this.heading});
+  final List<_DashboardTile> tiles;
+  final Widget? heading;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ?heading,
+      Row(
+        children: [
+          Expanded(child: tiles.first),
+          const SizedBox(width: 10),
+          Expanded(child: tiles.last),
+        ],
+      ),
+    ],
+  );
+}
+
+class _DashboardTile extends StatelessWidget {
+  const _DashboardTile({
+    required this.label,
+    required this.icon,
+    this.value,
+    this.onTap,
+  });
+  final String label;
+  final IconData icon;
+  final String? value;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: C.surface,
+    borderRadius: BorderRadius.circular(12),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 112,
+        child: Padding(
+          padding: const EdgeInsets.all(9),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, color: C.red, size: 22),
+                  if (value case final count?) ...[
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        count,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: roboto(size: 20, weight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _RegistrationTrend extends StatelessWidget {
+  const _RegistrationTrend({required this.dashboard});
+  final OfficerDashboard dashboard;
+
+  @override
+  Widget build(BuildContext context) {
+    final peak = dashboard.trend.fold(
+      0,
+      (max, item) => item.entries > max ? item.entries : max,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          context.t('dashboard_trend'),
+          style: roboto(size: 18, weight: FontWeight.w700),
+        ),
+        const SizedBox(height: 10),
+        if (peak == 0)
+          Text(
+            context.t('dashboard_no_entries'),
+            style: const TextStyle(color: C.grey),
+          )
+        else
+          Row(
+            children: [
+              for (final item in dashboard.trend)
+                Expanded(
+                  child: Semantics(
+                    label:
+                        '${fmtMonthShort(context.lang, item.month)}: ${item.entries}',
+                    excludeSemantics: true,
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          height: 84,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: FractionallySizedBox(
+                              widthFactor: .56,
+                              child: Container(
+                                height: 84 * item.entries / peak,
+                                decoration: const BoxDecoration(
+                                  color: C.red,
+                                  borderRadius: BorderRadius.vertical(
+                                    top: Radius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(fmtMonthShort(context.lang, item.month)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
   }
 }
 
@@ -289,7 +696,7 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = _repo(context);
-    final manageTournaments = context.watch<Session>().allows('tournaments.manage');
+    final manageTournaments = context.select((Session s) => s.allows('tournaments.manage'));
     final tab = _tab;
     final dates = _filters[tab];
     return InnerScaffold(
@@ -314,16 +721,19 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
             child: AsyncView<List<Tournament>>(
               key: ValueKey((tab, dates)),
               refreshable: true,
+              beforeRefresh: context.read<Session>().refreshCachedData,
               load: () async {
                 final list = await repo.adminTournaments(completed: tab == 1, from: dates.range?.start, to: dates.range?.end);
                 return list.where((t) => t.cancelled == (tab == 2)).toList();
               },
               isEmpty: (l) => l.isEmpty,
               emptyKey: 'no_events',
-              builder: (context, list, _) => ListView(
+              builder: (context, list, _) => ListView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                children: [
-                  for (final t in list)
+                itemCount: list.length,
+                itemBuilder: (context, index) {
+                  final t = list[index];
+                  return
                     _Tile(
                       icon: Icons.emoji_events_outlined,
                       title: t.title,
@@ -336,8 +746,8 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
                         if (t.cancelled) CancelledStatus(reason: t.cancelReason),
                       ],
                       onTap: () => context.push('/admin/kejohanan/${t.id}${manageTournaments ? '' : '/keputusan'}'),
-                    ),
-                ],
+                    );
+                },
               ),
             ),
           ),
@@ -424,7 +834,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _capacity.text = t.capacity?.toString() ?? '';
       _start = t.startsOn;
       _end = t.endsOn;
-      _closes = t.registrationCloses?.toLocal();
+      _closes = t.registrationCloses?.toUtc().add(const Duration(hours: 8));
       _completed = t.completed;
       _category = t.category;
       _imageUrl = t.imageUrl;
@@ -498,7 +908,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _canSave = false;
       _error = null;
     });
-    await _load();
+    if (mounted) await _load();
   }
 
   Future<void> _pickImage() async {
@@ -548,7 +958,6 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _busy = true;
       _error = null;
     });
-    final closes = _closes == null ? null : DateTime(_closes!.year, _closes!.month, _closes!.day, 23, 59, 59);
     try {
       await _repo(context).saveTournament(widget.id, {
         'title': _title.text.trim(),
@@ -559,7 +968,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
         'ends_on': _day(_end!),
         'category': _category,
         'capacity': cap,
-        'registration_closes': closes?.toUtc().toIso8601String(),
+        'registration_closes': _closes == null ? null : '${_day(_closes!)}T23:59:59+08:00',
         if (!_cancelled) 'status': _completed ? 'completed' : 'upcoming',
         'host_club_id': _hostId,
         'image_url': _imageUrl,
@@ -642,6 +1051,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                   _DateTile(
                     label: context.t('f_reg_closes'),
                     value: _closes,
+                    initialDate: DateTime.now().toUtc().add(const Duration(hours: 8)),
                     optional: true,
                     onChanged: (d) => setState(() => _closes = d),
                   ),
@@ -661,7 +1071,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                       subtitle: context.t('entries_count', {'n': _entries}),
                       onTap: () => _openAndReload('/admin/kejohanan/${widget.id}/penyertaan'),
                     ),
-                    if (context.watch<Session>().allows('results.enter') || context.watch<Session>().allows('results.publish'))
+                    if (context.select((Session s) => s.allows('results.enter')) || context.select((Session s) => s.allows('results.publish')))
                     _Tile(
                       icon: Icons.leaderboard_rounded,
                       title: context.t('results_title'),
@@ -823,7 +1233,7 @@ if (e.status == 'confirmed') TextButton(
   },
   child: Text(context.t('cancel_entry')),
 ),
-                        if (e.status != 'confirmed') Text(e.status, style: roboto(size: 13, color: C.amber)),
+                        if (e.status != 'confirmed') Text(e.status == 'cancelled' ? context.t('cancelled') : e.status, style: roboto(size: 13, color: C.amber)),
                       ],
                     ),
                   ),
@@ -863,6 +1273,7 @@ class _RowCtl {
   final TextEditingController pos;
   final TextEditingController label;
   final TextEditingController members;
+  String? entryId;
 }
 
 class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
@@ -875,7 +1286,8 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
   bool _busy = false;
   String? _error;
   String _title = '';
-  List<String> _teams = [];
+  List<EntryRow> _teams = [];
+  int _revision = 0;
 
   @override
   void initState() {
@@ -896,11 +1308,16 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
       final repo = _repo(context);
       final t = await repo.tournament(widget.id);
       final rows = await repo.adminResults(widget.id);
-      final entries = await repo.publicEntries(widget.id);
+      final entries = await repo.tournamentEntries(widget.id);
       if (!mounted) return;
       _title = t.title;
       _cancelled = t.cancelled;
-      _teams = entries.map((entry) => entry.name).toSet().toList();
+      _teams = entries.where((entry) => entry.status == 'confirmed').toList();
+      _revision = t.resultsRev;
+      for (final row in _rows) {
+        row.dispose();
+      }
+      _rows.clear();
       _publish = _wasPublished = t.resultsPublished;
       _loaded = true;
       _rows.addAll(rows.map(_RowCtl.new));
@@ -913,6 +1330,38 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
       if (mounted) _error = context.tr(e.code);
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  Widget _teamPicker(_RowCtl row) {
+    final matching = _teams.where((entry) => entry.teamName == row.label.text);
+    final savedLabel = row.label.text;
+    final initial = row.entryId ??
+        (matching.length == 1 ? matching.single.id : savedLabel.isEmpty ? null : '');
+    return DropdownButtonFormField<String>(
+      initialValue: initial,
+      isExpanded: true,
+      decoration: filledFieldDecoration(label: context.t('f_result_label')),
+      items: [
+        for (final team in _teams)
+          DropdownMenuItem(
+            value: team.id,
+            child: Text(
+              _teams.where((other) => other.teamName == team.teamName).length > 1
+                  ? '${team.teamName} (${team.players.map((player) => player.name).join(', ')})'
+                  : team.teamName,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        if (initial == '') DropdownMenuItem(value: '', child: Text(savedLabel)),
+      ],
+      onChanged: _busy ? null : (id) {
+        if (id == null || id.isEmpty) return;
+        setState(() {
+          row.entryId = id;
+          row.label.text = _teams.firstWhere((team) => team.id == id).teamName;
+        });
+      },
+    );
   }
 
   Future<void> _pickPlayer(_RowCtl row) async {
@@ -953,17 +1402,25 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
     try {
       final session = context.read<Session>();
       final publish = !widget.host && _publish != _wasPublished && session.allows('results.publish') ? _publish : null;
-      if (widget.host || session.allows('results.enter')) {
-        await session.repo.saveResults(widget.id, rows, publish: publish);
-      } else if (publish != null) {
-        await session.repo.setResultsPublished(widget.id, publish);
-      }
+      _revision = await session.repo.saveResults(
+        widget.id, rows, publish: publish, expectedRev: _revision,
+      );
       if (mounted) {
         showSnack(context, context.tr(widget.host ? 'draft_sent' : _publish ? 'results_saved_published' : 'saved'));
         context.pop();
       }
     } catch (e) {
-      if (mounted) setState(() => _error = _err(context, e));
+      if (!mounted) return;
+      if (e is AppException && e.code == 'stale_results') {
+        setState(() {
+          _loading = true;
+          _loaded = false;
+          _error = context.tr(e.code);
+        });
+        await _load();
+      } else {
+        setState(() => _error = _err(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -971,9 +1428,11 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
-    final publish = !widget.host && !_cancelled && session.allows('results.publish');
-    final edit = widget.host ? !_wasPublished : session.allows('results.enter') && (!_wasPublished || publish);
+    final (canPublish, canEnter) = context.select(
+      (Session s) => (s.allows('results.publish'), s.allows('results.enter')),
+    );
+    final publish = !widget.host && !_cancelled && canPublish && canEnter;
+    final edit = !_cancelled && (widget.host ? !_wasPublished : canEnter && (!_wasPublished || publish));
     return InnerScaffold(
       title: context.t('results_title'),
       body: _loading
@@ -983,6 +1442,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
               action: RedButton(label: context.t('save'), onPressed: _loaded && (edit || (publish && _publish != _wasPublished)) ? _save : null, loading: _busy),
               children: [
                 Text(_title, style: roboto(size: 17, weight: FontWeight.w700)),
+                if (_cancelled) Text(context.t('results_cancelled')),
                 const SizedBox(height: 6),
                 if (edit && !widget.host) Text(context.t('results_help'), style: roboto(size: 13.5, color: C.grey, height: 1.4)),
                 const SizedBox(height: 14),
@@ -992,6 +1452,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                       ListTile(leading: Text(row.pos.text), title: Text(row.label.text)),
                 if (edit) for (var i = 0; i < _rows.length; i++)
                   Container(
+                    key: ObjectKey(_rows[i]),
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.fromLTRB(12, 12, 4, 0),
                     decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14)),
@@ -1003,14 +1464,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                         Expanded(
                           child: Column(
                             children: [
-                              DropdownButtonFormField<String>(
-  initialValue: _rows[i].label.text.isEmpty ? null : _rows[i].label.text,
-  isExpanded: true,
-  decoration: filledFieldDecoration(label: context.t('f_result_label')),
-  items: [for (final name in {..._teams, if (_rows[i].label.text.isNotEmpty) _rows[i].label.text})
-    DropdownMenuItem(value: name, child: Text(name, overflow: TextOverflow.ellipsis))],
-  onChanged: _busy ? null : (name) => _rows[i].label.text = name ?? '',
-),
+                              _teamPicker(_rows[i]),
                               if (!widget.host) _Field(_rows[i].members, context.t('f_result_members'), hint: 'BBSA-0001, BBSA-0002'),
                               if (!widget.host) TextButton.icon(
                                 icon: const Icon(Icons.search),
@@ -1179,16 +1633,15 @@ class _AnnouncementEditorScreenState extends State<AnnouncementEditorScreen> {
 
 // ----------------------------------------------------------------- gallery
 
-Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String title = '', DateTime? date, String? tournamentId}) async {
-  final ctl = TextEditingController(text: title);
+Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String title = '', DateTime? date, String? tournamentId}) {
+  var albumTitle = title;
   var picked = date;
   var missingDate = false;
   final repo = _repo(context);
   final tournaments = Future.wait([repo.adminTournaments(completed: true), repo.adminTournaments(completed: false)]);
   String? linked = tournamentId;
-  try {
-    return await showDialog<(String, DateTime?, String?)>(
-      context: context,
+  return showDialog<(String, DateTime?, String?)>(
+    context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, setLocal) => AlertDialog(
         backgroundColor: C.surface,
@@ -1196,7 +1649,11 @@ Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String
         content: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _Field(ctl, c.t('f_album_title')),
+            TextFormField(
+              initialValue: title,
+              decoration: filledFieldDecoration(label: c.t('f_album_title')),
+              onChanged: (value) => albumTitle = value.trim(),
+            ),
             _DateTile(label: c.t('f_album_date'), value: picked, onChanged: (d) => setLocal(() {
               picked = d;
               missingDate = false;
@@ -1234,12 +1691,12 @@ Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String
           TextButton(onPressed: () => Navigator.pop(c), child: Text(c.t('cancel'), style: roboto(size: 15, color: C.grey))),
           TextButton(
             onPressed: () {
-              if (ctl.text.trim().isEmpty) return;
+              if (albumTitle.isEmpty) return;
               if (picked == null) {
                 setLocal(() => missingDate = true);
                 return;
               }
-              Navigator.pop(c, (ctl.text.trim(), picked, linked));
+              Navigator.pop(c, (albumTitle, picked, linked));
             },
             child: Text(c.t('save'), style: roboto(size: 15, color: C.red, weight: FontWeight.w700)),
           ),
@@ -1247,9 +1704,6 @@ Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String
       ),
     ),
   );
-  } finally {
-    WidgetsBinding.instance.addPostFrameCallback((_) => ctl.dispose());
-  }
 }
 
 class AdminGalleryScreen extends StatefulWidget {
@@ -1260,24 +1714,33 @@ class AdminGalleryScreen extends StatefulWidget {
 
 class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
   int _version = 0;
+  bool _adding = false;
 
   Future<void> _add() async {
-    final r = await _albumDialog(context);
-    if (r == null || !mounted) return;
+    if (_adding) return;
+    setState(() => _adding = true);
     try {
+      final r = await _albumDialog(context);
+      if (r == null || !mounted) return;
       final id = await _repo(context).saveAlbum(null, title: r.$1, date: r.$2, tournamentId: r.$3);
       if (!mounted) return;
       await context.push('/admin/galeri/$id');
     } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _adding = false;
+          _version++;
+        });
+      }
     }
-    if (mounted) setState(() => _version++);
   }
 
   @override
   Widget build(BuildContext context) {
     final repo = _repo(context);
-    final upload = context.watch<Session>().allows('gallery.upload');
+    final upload = context.select((Session s) => s.allows('gallery.upload'));
     return InnerScaffold(
       title: context.t('admin_gallery'),
       body: Column(
@@ -1289,10 +1752,12 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
               load: repo.albums,
               isEmpty: (l) => l.isEmpty,
               emptyKey: 'no_albums',
-              builder: (context, list, _) => ListView(
+              builder: (context, list, _) => ListView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                children: [
-                  for (final a in list)
+                itemCount: list.length,
+                itemBuilder: (context, index) {
+                  final a = list[index];
+                  return
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Material(
@@ -1326,8 +1791,8 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
                           ),
                         ),
                       ),
-                    ),
-                ],
+                    );
+                },
               ),
             ),
           ),
@@ -1335,7 +1800,7 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: RedButton(label: context.t('add_album'), onPressed: _add),
+              child: RedButton(label: context.t('add_album'), onPressed: _adding ? null : _add),
             ),
           ),
         ],
@@ -1368,16 +1833,32 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
     try {
       final repo = _repo(context);
       final albums = await repo.albums();
+      final photos = await repo.adminPhotos(widget.id);
+      if (!mounted) return;
       _album = albums.where((a) => a.id == widget.id).firstOrNull;
-      _photos = await repo.adminPhotos(widget.id);
-      if (mounted) _error = _album == null ? context.tr('empty') : null;
+      _photos = photos;
+      _error = _album == null ? context.tr('empty') : null;
     } on AppException catch (e) {
       if (mounted) _error = context.tr(e.code);
     }
     if (mounted) setState(() => _loading = false);
   }
 
+  bool _addingPhotos = false;
+
   Future<void> _addPhotos() async {
+    if (_addingPhotos) return;
+    setState(() => _addingPhotos = true);
+    try {
+      await _pickAndUploadPhotos();
+    } catch (error) {
+      if (mounted) showSnack(context, _err(context, error));
+    } finally {
+      if (mounted) setState(() => _addingPhotos = false);
+    }
+  }
+
+  Future<void> _pickAndUploadPhotos() async {
     final picked = await _pickImages(multiple: true);
     if (picked.isEmpty || !mounted) return;
     final repo = _repo(context);
@@ -1445,7 +1926,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
     } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
     }
-    await _load();
+    if (mounted) await _load();
   }
 
   Future<void> _edit() async {
@@ -1458,7 +1939,7 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
     } catch (e) {
       if (mounted) showSnack(context, _err(context, e));
     }
-    await _load();
+    if (mounted) await _load();
   }
 
   Future<void> _delete() async {
@@ -1478,7 +1959,9 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
   @override
   Widget build(BuildContext context) {
     final a = _album;
-    final session = context.watch<Session>();
+    final (upload, delete) = context.select(
+      (Session s) => (s.allows('gallery.upload'), s.allows('gallery.delete')),
+    );
     return InnerScaffold(
       title: a?.title ?? context.t('admin_gallery'),
       body: _loading
@@ -1497,8 +1980,8 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                               style: roboto(size: 14, color: C.grey),
                             ),
                           ),
-                          if (session.allows('gallery.upload')) IconButton(onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: C.white)),
-                          if (session.allows('gallery.delete')) IconButton(onPressed: _delete, icon: const Icon(Icons.delete_outline, color: C.red)),
+                          if (upload) IconButton(onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: C.white)),
+                          if (delete) IconButton(onPressed: _delete, icon: const Icon(Icons.delete_outline, color: C.red)),
                         ],
                       ),
                     ),
@@ -1540,14 +2023,14 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                               },
                             ),
                     ),
-                    if (session.allows('gallery.upload')) SafeArea(
+                    if (upload) SafeArea(
                       top: false,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                         child: RedButton(
                           label: _progress == null ? context.t('add_photos') : context.t('uploading', {'p': _progress!}),
                           loading: false,
-                          onPressed: _progress == null ? _addPhotos : null,
+                          onPressed: _addingPhotos ? null : _addPhotos,
                         ),
                       ),
                     ),
@@ -1670,8 +2153,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
-    final canAssign = session.allows('positions.assign');
+    final canAssign = context.select((Session s) => s.allows('positions.assign'));
     return InnerScaffold(
       title: context.t('create_officer'),
       body: Form(

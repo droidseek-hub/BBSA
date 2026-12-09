@@ -9,7 +9,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   late SupabaseRepository repo;
-  late Object response;
+  late Object? response;
+  late List<String> requests;
+  late Map<String, (int, Object)> responses;
   late int statusCode;
   late Uri requestUri;
   late String method;
@@ -17,6 +19,8 @@ void main() {
 
   setUp(() async {
     statusCode = 200;
+    requests = [];
+    responses = {};
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final client = SupabaseClient(
       'http://127.0.0.1:${server.port}',
@@ -30,14 +34,18 @@ void main() {
     server.listen((request) async {
       requestUri = request.uri;
       method = request.method;
+      final key = '$method ${requestUri.path}';
+      requests.add(key);
+      final (requestStatus, requestBody) =
+          responses[key] ?? (statusCode, response);
       final payload = await utf8.decoder.bind(request).join();
       body = payload.isEmpty
           ? {}
           : (jsonDecode(payload) as Map<String, dynamic>?) ?? {};
       request.response
-        ..statusCode = statusCode
+        ..statusCode = requestStatus
         ..headers.contentType = ContentType.json
-        ..write(jsonEncode(response));
+        ..write(jsonEncode(requestBody));
       await request.response.close();
     });
   });
@@ -49,12 +57,133 @@ void main() {
       'kind': 'officer',
       'perms': ['payments.confirm', 'card.scan'],
     };
-    final access = await repo.myAccess();
+    final access = (await repo.myAccess())!;
     expect(requestUri.path, '/rest/v1/rpc/my_access');
     expect(access.perms, {'payments.confirm', 'card.scan'});
     expect(access.position, 'bendahari');
     expect(access.kind, 'officer');
   });
+
+  test('Access handles null and expired JWTs', () async {
+    response = null;
+    expect(await repo.myAccess(), isNull);
+    statusCode = 401;
+    response = {'code': 'PGRST301', 'message': 'JWT expired'};
+    await expectLater(
+      repo.myAccess(),
+      throwsA(
+        isA<AppException>().having(
+          (error) => error.code,
+          'code',
+          'access_expired',
+        ),
+      ),
+    );
+  });
+
+  test('Reset-password passes through the hourly rate-limit code', () async {
+    statusCode = 429;
+    response = {'ok': false, 'code': 'too_many'};
+    await expectLater(
+      repo.requestPasswordReset('BBSA-K001', '1234'),
+      throwsA(
+        isA<AppException>().having((error) => error.code, 'code', 'too_many'),
+      ),
+    );
+  });
+
+  test(
+    'Officer edits club contacts and gets a specific payment deletion error',
+    () async {
+      final fields = {
+        'name': 'New Club Name',
+        'contact1_name': 'Ali',
+        'contact1_phone': '0123456789',
+        'contact2_name': null,
+        'contact2_phone': null,
+      };
+      response = {'club_no': 'BBSA-K001'};
+      await repo.updateClub('BBSA-K001', fields);
+      expect(method, 'PATCH');
+      expect(requestUri.path, '/rest/v1/clubs');
+      expect(requestUri.queryParameters['club_no'], 'eq.BBSA-K001');
+      expect(body, fields);
+
+      statusCode = 409;
+      response = {
+        'code': '23503',
+        'message': 'update or delete violates a foreign key constraint',
+        'details': 'Constraint: payments_club_id_fkey',
+      };
+      await expectLater(
+        repo.deleteClub('BBSA-K001'),
+        throwsA(
+          isA<AppException>().having(
+            (error) => error.code,
+            'code',
+            'club_has_payments',
+          ),
+        ),
+      );
+      expect(method, 'DELETE');
+
+      response = {
+        'code': '23503',
+        'message': 'violates foreign key constraint "tournaments_host_club_id_fkey"',
+        'details': 'Key (id) is still referenced from table "tournaments".',
+      };
+      await expectLater(
+        repo.deleteClub('BBSA-K001'),
+        throwsA(
+          isA<AppException>().having(
+            (error) => error.code,
+            'code',
+            'club_hosts_tournaments',
+          ),
+        ),
+      );
+    },
+  );
+
+  for (final album in [true, false]) {
+    test(
+      'Gallery storage failure preserves database rows, album=$album',
+      () async {
+        const storage = 'DELETE /storage/v1/object/albums';
+        responses.addAll({
+          'GET /rest/v1/gallery_photos': (
+            200,
+            [
+              {'path': 'album/photo.jpg'},
+            ],
+          ),
+          'GET /rest/v1/gallery_albums': (
+            200,
+            {'cover_path': 'album/photo.jpg'},
+          ),
+          storage: (403, {'message': 'Denied'}),
+        });
+        response = [];
+        const photo = AdminPhoto(id: 'photo', url: '', path: 'album/photo.jpg');
+        Future<void> remove() =>
+            album ? repo.deleteAlbum('album') : repo.deletePhoto(photo);
+        await expectLater(remove(), throwsA(isA<AppException>()));
+        expect(requests, [
+          if (album) ...[
+            'GET /rest/v1/gallery_photos',
+            'GET /rest/v1/gallery_albums',
+          ],
+          storage,
+        ]);
+
+        requests.clear();
+        responses[storage] = (200, []);
+        await remove();
+        final row = 'DELETE /rest/v1/gallery_${album ? 'albums' : 'photos'}';
+        expect(requests.indexOf(storage), lessThan(requests.indexOf(row)));
+      },
+    );
+  }
 
   NewMemberInput newMember(String? position) => NewMemberInput(
     fullName: 'Test Member',
@@ -246,6 +375,8 @@ void main() {
       ),
     );
     statusCode = 200;
+    requests = [];
+    responses = {};
     response = {'ok': false, 'code': 'not_latest'};
     await expectLater(
       repo.voidPayment('payment', 'Correction'),
@@ -274,15 +405,21 @@ void main() {
   test(
     'result save uses one RPC with typed numbers and existing links',
     () async {
-      response = {'ok': true, 'saved': 1, 'published': true};
-      await repo.saveResults('event', [
-        ResultRow(
-          position: 2,
-          label: 'Pair',
-          memberNos: ['bbsa-0002'],
-          unresolvedMemberIds: ['existing'],
-        ),
-      ], publish: true);
+      response = {'ok': true, 'saved': 1, 'published': true, 'rev': 8};
+      final rev = await repo.saveResults(
+        'event',
+        [
+          ResultRow(
+            position: 2,
+            label: 'Pair',
+            memberNos: ['bbsa-0002'],
+            unresolvedMemberIds: ['existing'],
+          ),
+        ],
+        publish: true,
+        expectedRev: 7,
+      );
+      expect(rev, 8);
       expect(requestUri.path, '/rest/v1/rpc/save_results');
       expect(body, {
         'p_tournament_id': 'event',
@@ -295,6 +432,7 @@ void main() {
           },
         ],
         'p_publish': true,
+        'p_expected_rev': 7,
       });
     },
   );
@@ -306,7 +444,7 @@ void main() {
       'member_no': 'BBSA-0000',
     };
     await expectLater(
-      repo.saveResults('event', [], publish: null),
+      repo.saveResults('event', [], publish: null, expectedRev: 0),
       throwsA(
         isA<AppException>()
             .having((e) => e.code, 'code', 'member_not_found')

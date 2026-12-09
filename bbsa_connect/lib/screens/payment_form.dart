@@ -133,6 +133,7 @@ class _PaymentQrState extends State<_PaymentQr> {
         load: () => widget.repo.paymentQrUrl(widget.path),
         builder: (context, url, reload) => Image.network(
           url,
+          cacheWidth: imageCacheWidth(context, 260),
           width: 260,
           height: 260,
           fit: BoxFit.contain,

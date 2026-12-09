@@ -133,7 +133,8 @@ class _ClubsScreenState extends State<ClubsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
+    final session = context.read<Session>();
+    final canCreate = context.select((Session s) => s.allows('members.create'));
     return InnerScaffold(
       title: context.t('clubs'),
       body: Padding(
@@ -141,7 +142,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (session.allows('members.create')) ...[
+            if (canCreate) ...[
               RedButton(
                 label: context.t('create_club'),
                 onPressed: () async {
@@ -166,33 +167,35 @@ class _ClubsScreenState extends State<ClubsScreen> {
                 load: () => session.repo.listClubs(_query),
                 isEmpty: (clubs) => clubs.isEmpty,
                 refreshable: true,
-                builder: (context, clubs, reload) => ListView(
-                  children: [
-                    for (final club in clubs)
-                      Card(
-                        child: ListTile(
-                          leading: ClubLogo(
-                            name: club.name,
-                            path: club.logoPath,
-                            size: 40,
-                          ),
-                          title: Text(club.name),
-                          subtitle: Text(
-                            '${club.number} · ${context.t('club_${club.state}')}',
-                          ),
-                          onTap: () async {
-                            if (await showDialog<bool>(
-                                      context: context,
-                                      builder: (_) => _ClubDetail(club: club),
-                                    ) ==
-                                    true &&
-                                context.mounted) {
-                              reload();
-                            }
-                          },
+                beforeRefresh: session.refreshCachedData,
+                builder: (context, clubs, reload) => ListView.builder(
+                  itemCount: clubs.length,
+                  itemBuilder: (context, index) {
+                    final club = clubs[index];
+                    return Card(
+                      child: ListTile(
+                        leading: ClubLogo(
+                          name: club.name,
+                          path: club.logoPath,
+                          size: 40,
                         ),
+                        title: Text(club.name),
+                        subtitle: Text(
+                          '${club.number} · ${context.t('club_${club.state}')}',
+                        ),
+                        onTap: () async {
+                          if (await showDialog<bool>(
+                                    context: context,
+                                    builder: (_) => _ClubDetail(club: club),
+                                  ) ==
+                                  true &&
+                              context.mounted) {
+                            reload();
+                          }
+                        },
                       ),
-                  ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -222,6 +225,83 @@ class _ClubDetailState extends State<_ClubDetail> {
     super.dispose();
   }
 
+  Future<void> _edit() async {
+    final club = widget.club;
+    final fields = {
+      'name': club.name,
+      'contact1_name': club.contact1,
+      'contact1_phone': club.phone1 ?? '',
+      'contact2_name': club.contact2 ?? '',
+      'contact2_phone': club.phone2 ?? '',
+    };
+    final form = GlobalKey<FormState>();
+    final changes = await showDialog<Map<String, String?>>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(dialog.t('edit')),
+        scrollable: true,
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final field in fields.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextFormField(
+                    initialValue: field.value,
+                    keyboardType: field.key.endsWith('_phone') ? TextInputType.phone : null,
+                    decoration: filledFieldDecoration(
+                      label: dialog.t(field.key == 'name' ? 'club_name' : field.key),
+                    ),
+                    validator: (value) =>
+                        !field.key.startsWith('contact2') && value!.trim().isEmpty
+                            ? dialog.tr('required')
+                            : null,
+                    onChanged: (value) => fields[field.key] = value.trim(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(dialog.t('cancel'))),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) {
+                Navigator.pop(dialog, {
+                  for (final field in fields.entries)
+                    field.key: field.value.isEmpty ? null : field.value,
+                });
+              }
+            },
+            child: Text(dialog.t('save')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || changes == null) return;
+    final repo = context.read<Session>().repo;
+    await _mutate(() => repo.updateClub(club.number, changes));
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(dialog.t('delete_club')),
+        content: Text(widget.club.name),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: Text(dialog.t('cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(dialog.t('delete'))),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final repo = context.read<Session>().repo;
+    await _mutate(() => repo.deleteClub(widget.club.number));
+  }
+
   Future<void> _update(bool reinstating) async {
     final repo = context.read<Session>().repo;
     final reason = _reason.text.trim();
@@ -229,16 +309,18 @@ class _ClubDetailState extends State<_ClubDetail> {
       setState(() => _error = 'reason_required');
       return;
     }
+    await _mutate(() => reinstating
+        ? repo.reinstateClub(widget.club.number)
+        : repo.terminateClub(widget.club.number, reason));
+  }
+
+  Future<void> _mutate(Future<void> Function() action) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      if (reinstating) {
-        await repo.reinstateClub(widget.club.number);
-      } else {
-        await repo.terminateClub(widget.club.number, reason);
-      }
+      await action();
       if (mounted) Navigator.of(context).pop(true);
     } on AppException catch (error) {
       if (mounted) setState(() => _error = error.code);
@@ -250,7 +332,8 @@ class _ClubDetailState extends State<_ClubDetail> {
   @override
   Widget build(BuildContext context) {
     final reinstating = widget.club.state == 'ditamatkan';
-    final editable = context.watch<Session>().allows('members.edit');
+    final deletable = context.select((Session s) => s.allows('members.delete'));
+    final editable = context.select((Session s) => s.allows('members.edit'));
     return AlertDialog(
       content: SingleChildScrollView(
         child: Column(
@@ -279,6 +362,10 @@ class _ClubDetailState extends State<_ClubDetail> {
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
           child: Text(context.t('close')),
         ),
+        if (editable)
+          TextButton(onPressed: _busy ? null : _edit, child: Text(context.t('edit'))),
+        if (deletable)
+          TextButton(onPressed: _busy ? null : _delete, child: Text(context.t('delete'))),
         if (editable)
           TextButton(
             onPressed: _busy ? null : () => _update(reinstating),

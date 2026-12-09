@@ -54,6 +54,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               child: AsyncView<(List<CalendarTournament>, Map<String, String?>)>(
                 key: ValueKey(_year),
                 refreshable: true,
+                beforeRefresh: context.read<Session>().refreshCachedData,
                 load: () async {
                   final rows = await repo.takwim(_year);
                   final clubs = rows.any((row) => row.hostName != 'BBSA')
@@ -85,43 +86,44 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       ],
                     );
                   }
-                  return ListView(
-                    children: [
-                      for (final row in filtered)
-                        Card(
-                          child: ListTile(
-                            title: Text(row.title),
-                            onTap: () => context.push('/events/${row.id}'),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  [
-                                    fmtRange(context.lang, row.start, row.end),
-                                    row.venue,
-                                    if (row.category case final category?)
-                                      context.t('category_$category'),
-                                    for (final winner in row.winners)
-                                      "${context.t('calendar_place', {'n': winner.position})} · ${winner.label}",
-                                  ].join('\n'),
+                  return ListView.builder(
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final row = filtered[index];
+                      return Card(
+                        child: ListTile(
+                          title: Text(row.title),
+                          onTap: () => context.push('/events/${row.id}'),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                [
+                                  fmtRange(context.lang, row.start, row.end),
+                                  row.venue,
+                                  if (row.category case final category?)
+                                    context.t('category_$category'),
+                                  for (final winner in row.winners)
+                                    "${context.t('calendar_place', {'n': winner.position})} · ${winner.label}",
+                                ].join('\n'),
+                              ),
+                              HostLabel(
+                                name: row.hostName,
+                                logoPath: logos[row.hostName],
+                                bbsa: row.hostName == 'BBSA',
+                              ),
+                              if (row.cancelled)
+                                CancelledStatus(reason: row.note),
+                              if (row.completed && row.albumId != null)
+                                TournamentPhotosButton(
+                                  albumId: row.albumId!,
+                                  title: row.title,
                                 ),
-                                HostLabel(
-                                  name: row.hostName,
-                                  logoPath: logos[row.hostName],
-                                  bbsa: row.hostName == 'BBSA',
-                                ),
-                                if (row.cancelled)
-                                  CancelledStatus(reason: row.note),
-                                if (row.completed && row.albumId != null)
-                                  TournamentPhotosButton(
-                                    albumId: row.albumId!,
-                                    title: row.title,
-                                  ),
-                              ],
-                            ),
+                            ],
                           ),
                         ),
-                    ],
+                      );
+                    },
                   );
                 },
               ),

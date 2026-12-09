@@ -18,6 +18,9 @@ String _month(Lang lang, int m, {bool long = false}) => switch ((lang, long)) {
       (Lang.en, true) => _enLong[m - 1],
     };
 
+String fmtMonthShort(Lang lang, DateTime date) =>
+    lang == Lang.ms && date.month == 8 ? 'Ogos' : _month(lang, date.month);
+
 String _dd(int d) => d.toString().padLeft(2, '0');
 
 /// 31 Dis 2026

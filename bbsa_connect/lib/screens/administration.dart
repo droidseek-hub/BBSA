@@ -86,11 +86,14 @@ class _EditDialogState extends State<_EditDialog> {
         error?.detail == input.key ? context.t(error!.code) : null;
     return AlertDialog(
       scrollable: true,
+      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      buttonPadding: EdgeInsets.zero,
       title: Text(context.t(widget.title)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final input in widget.inputs)
+          for (final input in widget.inputs) ...[
+            if (input != widget.inputs.first) const SizedBox(height: 12),
             if (input.options case final options?)
               DropdownButtonFormField<String>(
                 isExpanded: true,
@@ -115,12 +118,13 @@ class _EditDialogState extends State<_EditDialog> {
                 initialValue: input.value,
                 enabled: !_busy,
                 keyboardType: input.keyboard,
-                decoration: InputDecoration(
-                  labelText: context.t(input.label),
+                decoration: filledFieldDecoration(
+                  label: context.t(input.label),
                   errorText: fieldError(input),
                 ),
                 onChanged: (value) => _values[input.key] = value,
               ),
+          ],
           if (error != null &&
               !widget.inputs.any((input) => input.key == error.detail))
             Text(
@@ -171,7 +175,7 @@ class _PositionsScreenState extends State<PositionsScreen> {
         _Input('member_no', 'f_member_no', value: no),
         _Input(
           'position',
-          'positions',
+          'position_label',
           value: position,
           options: const {'': 'remove_position', ...positionLabels},
         ),
@@ -195,7 +199,7 @@ class _PositionsScreenState extends State<PositionsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
+    final session = context.read<Session>();
     return InnerScaffold(
       title: context.t('positions'),
       body: Column(
@@ -272,6 +276,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
             child: InteractiveViewer(
               child: Image.network(
                 url,
+                cacheWidth: imageCacheWidth(context, MediaQuery.sizeOf(context).width - 80),
                 errorBuilder: (_, _, _) => Text(context.t('error_generic')),
               ),
             ),
@@ -370,8 +375,9 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
+    final session = context.read<Session>();
     final repo = session.repo;
+    final perms = context.select((Session s) => s.perms);
     return InnerScaffold(
       title: context.t('treasury'),
       body: Column(
@@ -379,17 +385,17 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           Wrap(
             spacing: 8,
             children: [
-              if (session.allows('payments.record'))
+              if (perms.contains('payments.record'))
                 TextButton(
                   onPressed: () => _record(repo),
                   child: Text(context.t('record_payment')),
                 ),
-              if (session.allows('fees.settings'))
+              if (perms.contains('fees.settings'))
                 TextButton(
                   onPressed: () => _fee(repo),
                   child: Text(context.t('annual_fee')),
                 ),
-              if (session.allows('fees.settings'))
+              if (perms.contains('fees.settings'))
                 TextButton(
                   onPressed: () async {
                     final cleanedUp = await showModalBottomSheet<bool>(
@@ -399,7 +405,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
                       enableDrag: false,
                       builder: (_) => PaymentInfoEditor(
                         repo: repo,
-                        canViewMembers: session.allows('members.view'),
+                        canViewMembers: perms.contains('members.view'),
                       ),
                     );
                     if (cleanedUp != null && context.mounted) {
@@ -466,7 +472,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
                               child: Text(context.t('view_receipt')),
                             ),
                           if (payment.status == PaymentStatus.pending &&
-                              session.allows('payments.confirm'))
+                              perms.contains('payments.confirm'))
                             for (final action in [
                               'approve_payment',
                               'reject_payment',
@@ -476,7 +482,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
                                 child: Text(context.t(action)),
                               ),
                           if (payment.status == PaymentStatus.success &&
-                              session.allows('payments.void'))
+                              perms.contains('payments.void'))
                             TextButton(
                               onPressed: () =>
                                   _change(repo, payment, 'void_payment'),

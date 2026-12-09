@@ -56,11 +56,16 @@ String? contactValueError(String kind, String input) {
   };
 }
 
+String _whatsappNumber(String value) {
+  final digits = value.replaceAll(_nonDigit, '');
+  return digits.startsWith('01') ? '60${digits.substring(1)}' : digits;
+}
+
 Uri contactUri(ContactChannel channel) {
   final value = channel.value;
   return switch (channel.kind) {
     'phone' => Uri(scheme: 'tel', path: value.replaceAll(' ', '')),
-    'whatsapp' => Uri.parse('https://wa.me/${value.replaceAll(_nonDigit, '')}'),
+    'whatsapp' => Uri.https('wa.me', _whatsappNumber(value)),
     'email' => Uri(scheme: 'mailto', path: value),
     'facebook' =>
       _httpsLink(value) || Uri.tryParse(value)?.scheme == 'http'

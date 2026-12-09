@@ -8,29 +8,54 @@ import '../data/repository.dart';
 /// Status bar height used when laying out against the reference (iPhone, 47).
 double topInset(BuildContext context) => MediaQuery.paddingOf(context).top;
 
+int imageCacheWidth(BuildContext context, double width) =>
+    (width * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(1, 8192);
+
 /// Image source: `asset:name` or a network URL.
 class BbsaImage extends StatelessWidget {
-  const BbsaImage(this.src, {super.key, this.fit = BoxFit.cover, this.alignment = Alignment.center});
+  const BbsaImage(
+    this.src, {
+    super.key,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+  });
 
   final String? src;
   final BoxFit fit;
   final Alignment alignment;
 
   static String assetPath(String name) =>
-      'assets/images/$name.${name == 'logo' ? 'png' : 'jpg'}';
+      'assets/images/$name.${name.startsWith('logo') ? 'png' : 'jpg'}';
 
   @override
   Widget build(BuildContext context) {
     final s = src;
     if (s == null || s.isEmpty) return Container(color: C.surface2);
-    if (s.startsWith('asset:')) {
-      return Image.asset(assetPath(s.substring(6)), fit: fit, alignment: alignment, filterQuality: FilterQuality.high);
-    }
-    return Image.network(
-      s,
-      fit: fit,
-      alignment: alignment,
-      errorBuilder: (_, _, _) => Container(color: C.surface2),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final pixels = imageCacheWidth(context, width);
+        if (s.startsWith('asset:')) {
+          final name = s.substring(6);
+          return Image.asset(
+            assetPath(name == 'logo' && width <= 200 ? 'logo_small' : name),
+            cacheWidth: pixels,
+            fit: fit,
+            alignment: alignment,
+            filterQuality: FilterQuality.medium,
+          );
+        }
+        return Image.network(
+          s,
+          cacheWidth: pixels,
+          fit: fit,
+          alignment: alignment,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => Container(color: C.surface2),
+        );
+      },
     );
   }
 }
@@ -172,22 +197,34 @@ class PillTabs extends StatelessWidget {
   }
 }
 
-/// Loads [future] and shows loading, error-with-retry and empty states.
+/// Loads data and shows loading, error-with-retry and empty states.
 class AsyncView<T> extends StatefulWidget {
-  const AsyncView({super.key, required this.load, required this.builder, this.isEmpty, this.emptyKey = 'empty', this.placeholderFrame, this.refreshable = false});
+  const AsyncView({
+    super.key,
+    required this.load,
+    required this.builder,
+    this.isEmpty,
+    this.emptyKey = 'empty',
+    this.placeholderFrame,
+    this.refreshable = false,
+    this.beforeRefresh,
+  });
 
   final Future<T> Function() load;
-  final Widget Function(BuildContext context, T data, VoidCallback reload) builder;
+  final Widget Function(BuildContext context, T data, VoidCallback reload)
+  builder;
   final bool Function(T data)? isEmpty;
   final String emptyKey;
   final Widget Function(Widget body)? placeholderFrame;
   final bool refreshable;
+  final Future<void> Function()? beforeRefresh;
 
   @override
   State<AsyncView<T>> createState() => _AsyncViewState<T>();
 }
 
-class _AsyncViewState<T> extends State<AsyncView<T>> with WidgetsBindingObserver {
+class _AsyncViewState<T> extends State<AsyncView<T>>
+    with WidgetsBindingObserver {
   late Future<T> _future = widget.load();
   GoRouter? _router;
   String? _location;
@@ -208,7 +245,9 @@ class _AsyncViewState<T> extends State<AsyncView<T>> with WidgetsBindingObserver
     if (_router != router) {
       _router?.routerDelegate.removeListener(_routeChanged);
       _router = router;
-      _location = router == null ? null : GoRouterState.of(context).matchedLocation;
+      _location = router == null
+          ? null
+          : GoRouterState.of(context).matchedLocation;
       _visible = router == null || router.state.matchedLocation == _location;
       router?.routerDelegate.addListener(_routeChanged);
     }
@@ -255,8 +294,10 @@ class _AsyncViewState<T> extends State<AsyncView<T>> with WidgetsBindingObserver
   }
 
   Future<void> _refresh() async {
-    _reload();
     try {
+      await widget.beforeRefresh?.call();
+      if (!mounted) return;
+      _reload();
       await _future;
     } catch (_) {
       // FutureBuilder shows the error and retry action.
@@ -268,19 +309,41 @@ class _AsyncViewState<T> extends State<AsyncView<T>> with WidgetsBindingObserver
     final view = FutureBuilder<T>(
       future: _future,
       builder: (context, snap) {
-        Widget placeholder(Widget body) => widget.placeholderFrame?.call(body) ??
+        Widget placeholder(Widget body) =>
+            widget.placeholderFrame?.call(body) ??
             (widget.refreshable ? ListView(children: [body]) : body);
         if (snap.connectionState != ConnectionState.done && !snap.hasData) {
-          return placeholder(const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator())));
+          return placeholder(
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(32),
+                child: CircularProgressIndicator(),
+              ),
+            ),
+          );
         }
         if (snap.hasError) {
-          final code = snap.error is AppException ? (snap.error as AppException).code : 'error_generic';
+          final code = snap.error is AppException
+              ? (snap.error as AppException).code
+              : 'error_generic';
           final key = code == 'not_authorized' ? 'admin_only' : code;
-          return placeholder(MessageView(icon: Icons.wifi_off_rounded, text: context.t(key), actionLabel: context.t('retry'), onAction: _reload));
+          return placeholder(
+            MessageView(
+              icon: Icons.wifi_off_rounded,
+              text: context.t(key),
+              actionLabel: context.t('retry'),
+              onAction: _reload,
+            ),
+          );
         }
         final data = snap.data as T;
         if (widget.isEmpty?.call(data) ?? false) {
-          return placeholder(MessageView(icon: Icons.inbox_outlined, text: context.t(widget.emptyKey)));
+          return placeholder(
+            MessageView(
+              icon: Icons.inbox_outlined,
+              text: context.t(widget.emptyKey),
+            ),
+          );
         }
         return widget.builder(context, data, _reload);
       },
@@ -289,9 +352,8 @@ class _AsyncViewState<T> extends State<AsyncView<T>> with WidgetsBindingObserver
     return RefreshIndicator(
       onRefresh: _refresh,
       child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(
-          physics: const AlwaysScrollableScrollPhysics(),
-        ),
+        behavior: ScrollConfiguration.of(context)
+            .copyWith(physics: alwaysScrollablePhysics(context)),
         child: view,
       ),
     );
@@ -444,3 +506,7 @@ void showSnack(BuildContext context, String text) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
 }
+ScrollPhysics alwaysScrollablePhysics(BuildContext context) =>
+    AlwaysScrollableScrollPhysics(
+      parent: ScrollConfiguration.of(context).getScrollPhysics(context),
+    );

@@ -46,7 +46,7 @@ class _FeesScreenState extends State<FeesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
+    final session = context.read<Session>();
     return InnerScaffold(
       title: context.t('yuran_title'),
       body: AsyncView<(Club?, double, List<Payment>)>(
@@ -70,7 +70,7 @@ class _FeesScreenState extends State<FeesScreen> {
           return RefreshIndicator(
             onRefresh: () async => reload(),
             child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
+              physics: alwaysScrollablePhysics(context),
               padding: const EdgeInsets.all(16),
               children: [
                 _Panel(

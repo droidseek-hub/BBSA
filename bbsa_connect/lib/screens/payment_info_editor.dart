@@ -246,6 +246,7 @@ class _PaymentInfoFormState extends State<_PaymentInfoForm> {
                   load: () => widget.repo.paymentQrUrl(path),
                   builder: (context, url, _) => Image.network(
                     url,
+                    cacheWidth: imageCacheWidth(context, 140),
                     height: 140,
                     errorBuilder: (_, _, _) =>
                         Text(context.t('photo_download_failed')),

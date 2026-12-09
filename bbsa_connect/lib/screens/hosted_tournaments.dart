@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../core/format.dart';
 import '../core/l10n.dart';
+import '../data/clubs_api.dart';
 import '../data/models.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
@@ -22,43 +23,45 @@ class HostedTournamentsScreen extends StatelessWidget {
         refreshable: true,
         isEmpty: (rows) => rows.isEmpty,
         emptyKey: 'hosted_empty',
-        builder: (context, rows, _) => ListView(
+        beforeRefresh: context.read<Session>().refreshCachedData,
+        builder: (context, rows, _) => ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: [
-            for (final tournament in rows)
-              Card(
-                child: ListTile(
-                  title: Text(tournament.title),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        fmtRange(
-                          context.lang,
-                          tournament.startsOn,
-                          tournament.endsOn,
-                        ),
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final tournament = rows[index];
+            return Card(
+              child: ListTile(
+                title: Text(tournament.title),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      fmtRange(
+                        context.lang,
+                        tournament.startsOn,
+                        tournament.endsOn,
                       ),
-                      if (tournament.cancelled)
-                        CancelledStatus(reason: tournament.cancelReason)
-                      else
-                        Chip(
-                          label: Text(
-                            context.t(
-                              tournament.completed
-                                  ? 'calendar_completed'
-                                  : 'calendar_upcoming',
-                            ),
+                    ),
+                    if (tournament.cancelled)
+                      CancelledStatus(reason: tournament.cancelReason)
+                    else
+                      Chip(
+                        label: Text(
+                          context.t(
+                            tournament.completed
+                                ? 'calendar_completed'
+                                : 'calendar_upcoming',
                           ),
                         ),
-                    ],
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      context.push('/kejohanan-anjuran/${tournament.id}'),
+                      ),
+                  ],
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () =>
+                    context.push('/kejohanan-anjuran/${tournament.id}'),
               ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -75,31 +78,43 @@ class HostedTournamentScreen extends StatelessWidget {
     final repo = context.read<Session>().repo;
     return InnerScaffold(
       title: context.t('hosted_tournaments'),
-      body: AsyncView<Tournament>(
-        load: () => repo.tournament(id),
-        builder: (context, tournament, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: [
-            ListTile(
-              title: Text(tournament.title),
-              subtitle: Text(
-                fmtRange(context.lang, tournament.startsOn, tournament.endsOn),
+      body: AsyncView<(Tournament, Club?)>(
+        load: () async => (await repo.tournament(id), await repo.myClub()),
+        builder: (context, data, _) {
+          final (tournament, club) = data;
+          final active = club?.state == 'aktif' || club?.state == 'tamat';
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            children: [
+              ListTile(
+                title: Text(tournament.title),
+                subtitle: Text(
+                  fmtRange(
+                    context.lang,
+                    tournament.startsOn,
+                    tournament.endsOn,
+                  ),
+                ),
               ),
-            ),
-            if (tournament.cancelled)
-              CancelledStatus(reason: tournament.cancelReason),
-            ListTile(
-              leading: const Icon(Icons.groups_outlined),
-              title: Text(context.t('entries_title')),
-              onTap: () => context.push('/kejohanan-anjuran/$id/penyertaan'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.leaderboard_outlined),
-              title: Text(context.t('results_title')),
-              onTap: () => context.push('/kejohanan-anjuran/$id/keputusan'),
-            ),
-          ],
-        ),
+              if (tournament.cancelled)
+                CancelledStatus(reason: tournament.cancelReason),
+              if (!active) ListTile(title: Text(context.t('host_inactive'))),
+              if (active)
+                ListTile(
+                  leading: const Icon(Icons.groups_outlined),
+                  title: Text(context.t('entries_title')),
+                  onTap: () =>
+                      context.push('/kejohanan-anjuran/$id/penyertaan'),
+                ),
+              if (active)
+                ListTile(
+                  leading: const Icon(Icons.leaderboard_outlined),
+                  title: Text(context.t('results_title')),
+                  onTap: () => context.push('/kejohanan-anjuran/$id/keputusan'),
+                ),
+            ],
+          );
+        },
       ),
     );
   }

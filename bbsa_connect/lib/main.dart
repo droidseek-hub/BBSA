@@ -1,6 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,7 +37,6 @@ Widget _withPhoneInsets(BuildContext context, Widget? child) {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  GoogleFonts.config.allowRuntimeFetching = true;
 
   if (_supabaseKey.isEmpty) {
     // A build without the backend key cannot work; say so instead of crashing.
@@ -50,12 +50,12 @@ Future<void> main() async {
 
   final settings = AppSettings(prefs);
   final session = Session(repo);
-  await session.init();
 
   final updater = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
       ? AppUpdateController(prefs)
       : null;
   runApp(BbsaApp(settings: settings, session: session, updater: updater));
+  unawaited(session.init());
 }
 
 class _NotConfiguredApp extends StatelessWidget {
@@ -92,12 +92,15 @@ class BbsaApp extends StatefulWidget {
 }
 
 class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
   late final GoRouter _router = buildRouter(widget.session, widget.settings);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.session.accessError.addListener(_showAccessError);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showAccessError());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final context = _router.routerDelegate.navigatorKey.currentContext;
@@ -105,8 +108,19 @@ class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
     });
   }
 
+  void _showAccessError() {
+    if (!mounted) return;
+    final error = widget.session.accessError.value;
+    final messenger = _messenger.currentState;
+    final messageContext = _router.routerDelegate.navigatorKey.currentContext;
+    if (error == null || messenger == null || messageContext == null) return;
+    messenger.showSnackBar(SnackBar(content: Text(messageContext.tr(error))));
+    widget.session.accessError.value = null;
+  }
+
   @override
   void dispose() {
+    widget.session.accessError.removeListener(_showAccessError);
     WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
@@ -114,7 +128,7 @@ class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.session.refreshAccess();
+    if (state == AppLifecycleState.resumed) widget.session.refreshCachedData();
   }
 
   @override
@@ -134,6 +148,7 @@ class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
           supportedLocales: const [Locale('ms'), Locale('en')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           routerConfig: _router,
+          scaffoldMessengerKey: _messenger,
           builder: _simInsets ? _withPhoneInsets : null,
         ),
       ),

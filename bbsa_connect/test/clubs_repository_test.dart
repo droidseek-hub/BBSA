@@ -8,6 +8,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   late SupabaseRepository repo;
+  late SupabaseClient client;
+  late List<String> requests;
   late Object reply;
   late Map<String, Object> repliesByPath;
   late Uri uri;
@@ -15,8 +17,9 @@ void main() {
 
   setUp(() async {
     repliesByPath = {};
+    requests = [];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final client = SupabaseClient(
+    client = SupabaseClient(
       'http://127.0.0.1:${server.port}',
       'test-key',
     );
@@ -27,6 +30,7 @@ void main() {
     });
     server.listen((request) async {
       uri = request.uri;
+      requests.add(uri.path);
       final payload = await utf8.decoder.bind(request).join();
       body = payload.isEmpty
           ? {}
@@ -37,6 +41,53 @@ void main() {
       await request.response.close();
     });
   });
+
+  for (final hasSession in [true, false]) {
+    test('signIn handles a login with session present: $hasSession', () async {
+      final expiry = DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
+      final payload = base64Url.encode(utf8.encode(jsonEncode({'exp': expiry}))).replaceAll('=', '');
+      final session = {
+        'access_token': 'eyJhbGciOiJIUzI1NiJ9.$payload.test',
+        'refresh_token': 'new-refresh',
+        'expires_in': 3600,
+        'expires_at': expiry,
+        'token_type': 'bearer',
+        'user': {'id': 'user', 'aud': 'authenticated', 'created_at': '2026-12-01T00:00:00Z'},
+      };
+      repliesByPath['/functions/v1/login'] = {
+        'ok': true,
+        'refresh_token': 'login-refresh',
+        if (hasSession) 'session': session,
+      };
+      repliesByPath['/auth/v1/token'] = session;
+      await repo.signIn('BBSA-K001', 'password');
+      expect(client.auth.currentSession?.refreshToken, 'new-refresh');
+      expect(requests, ['/functions/v1/login', if (!hasSession) '/auth/v1/token']);
+      if (!hasSession) expect(body['refresh_token'], 'login-refresh');
+    });
+  }
+
+  for (final includeOk in [true, false]) {
+    test('officer_dashboard parses payload, ok field present: $includeOk', () async {
+      reply = {
+        if (includeOk) 'ok': true,
+        'total_entries': 12,
+        'active_tournaments': 2,
+        'tournaments': [
+          {'id': 'event', 'title': 'Bintulu', 'category': 'beregu',
+           'starts_on': '2027-03-01', 'ends_on': '2027-03-02', 'entries': 8},
+        ],
+        'trend': [{'month': '2026-07', 'entries': 0}],
+      };
+      final dashboard = await repo.officerDashboard();
+      expect(uri.path, '/rest/v1/rpc/officer_dashboard');
+      expect(dashboard.totalEntries, 12);
+      expect(dashboard.activeTournaments, 2);
+      expect(dashboard.tournaments.single.entries, 8);
+      expect(dashboard.tournaments.single.endsOn, DateTime(2027, 3, 2));
+      expect(dashboard.trend.single, (month: DateTime(2026, 7), entries: 0));
+    });
+  }
 
   test('register_entry sends both forms of ID and parses success and indexed errors', () async {
     const players = [

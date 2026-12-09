@@ -50,6 +50,7 @@ class ClubLogo extends StatelessWidget {
             ? fallback
             : Image.network(
                 url,
+                cacheWidth: imageCacheWidth(context, size),
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => fallback,
               ),

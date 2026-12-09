@@ -1,4 +1,3 @@
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Colours sampled from the BBSA Connect reference mockup.
@@ -31,7 +30,7 @@ TextStyle roboto({
   double? spacing,
   FontStyle? style,
 }) =>
-    GoogleFonts.roboto(
+    TextStyle(
       fontSize: size,
       fontWeight: weight,
       color: color,
@@ -77,7 +76,7 @@ ThemeData buildTheme() {
     splashFactory: InkRipple.splashFactory,
   );
   return base.copyWith(
-    textTheme: GoogleFonts.robotoTextTheme(base.textTheme).apply(
+    textTheme: base.textTheme.apply(
       bodyColor: C.white,
       displayColor: C.white,
     ),

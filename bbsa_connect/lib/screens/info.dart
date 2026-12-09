@@ -29,9 +29,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final session = context.watch<Session>();
-    final repo = session.repo;
-    final manage = session.allows('announcements.manage');
+    final repo = context.read<Session>().repo;
+    final manage = context.select((Session s) => s.allows('announcements.manage'));
     return Scaffold(
       backgroundColor: const Color(0xFF090909),
       body: Column(
@@ -141,8 +140,9 @@ class AnnouncementTile extends StatelessWidget {
 }
 
 class AnnouncementDetailScreen extends StatelessWidget {
-  const AnnouncementDetailScreen({super.key, required this.id});
+  const AnnouncementDetailScreen({super.key, required this.id, this.initial});
   final String id;
+  final Announcement? initial;
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +150,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
     return InnerScaffold(
       title: context.t('pengumuman_title'),
       body: AsyncView<Announcement>(
-        load: () => repo.announcement(id),
+        load: () async => initial ?? await repo.announcement(id),
         builder: (context, a, _) => ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           children: [
@@ -172,7 +172,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
             Text(a.title, style: roboto(size: 22, weight: FontWeight.w700, height: 1.3)),
             const SizedBox(height: 14),
             Text(a.body, style: roboto(size: 16, height: 1.55, color: const Color(0xFFE0E0E0))),
-            if (context.watch<Session>().allows('announcements.manage'))
+            if (context.select((Session s) => s.allows('announcements.manage')))
               OutlinedButton.icon(
                 onPressed: () => context.push('/admin/pengumuman/$id'),
                 icon: const Icon(Icons.edit_outlined),
@@ -225,10 +225,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 isThreeLine: true,
                 trailing: const Icon(Icons.chevron_right_rounded, color: C.white),
                 onTap: () async {
-                  await repo.markRead(n.id);
+                  var readFailed = false;
+                  if (!n.read) {
+                    try {
+                      await repo.markRead(n.id);
+                    } catch (_) {
+                      readFailed = true;
+                    }
+                  }
                   if (!context.mounted) return;
                   final route = switch (n.linkType) {
                     'tournament' => '/events/${n.linkId}',
+                    'results' => context.read<Session>().allows('results.publish')
+                        ? '/admin/kejohanan/${n.linkId}/keputusan'
+                        : '/events/${n.linkId}',
                     'announcement' => '/pengumuman/${n.linkId}',
                     'payment' => context.read<Session>().allows('payments.confirm')
                         ? '/admin/kewangan'
@@ -236,8 +246,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     'gallery' => '/galeri',
                     _ => null,
                   };
-                  if (route != null) await context.push(route);
-                  if (mounted) setState(() => _v++);
+                  Object? item;
+                  if (!readFailed && (n.linkType == 'tournament' || n.linkType == 'announcement')) {
+                    try {
+                      final id = n.linkId;
+                      if (id != null && id.isNotEmpty) {
+                        item = n.linkType == 'tournament'
+                            ? await repo.tournament(id)
+                            : await repo.announcement(id);
+                      }
+                    } catch (_) {
+                      // A missing or unreachable target is handled below.
+                    }
+                    if (!context.mounted) return;
+                    if (item == null) {
+                      showSnack(context, context.tr('notice_deleted'));
+                      setState(() => _v++);
+                      return;
+                    }
+                  }
+                  if (route != null) await context.push(route, extra: item);
+                  if (mounted && !readFailed) setState(() => _v++);
                 },
               ),
             );
@@ -249,6 +278,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   IconData _icon(String? type) => switch (type) {
         'tournament' => Icons.emoji_events,
+        'results' => Icons.leaderboard_outlined,
         'announcement' => Icons.campaign,
         'payment' => Icons.payment_rounded,
         'gallery' => Icons.image_outlined,
@@ -274,17 +304,27 @@ class GalleryScreen extends StatelessWidget {
           for (final album in list) {
             (groups[album.tournamentId] ??= []).add(album);
           }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
-            children: [
+          return CustomScrollView(
+            slivers: [
               for (final group in groups.values) ...[
                 if (group.first.tournamentTitle case final title?)
-                  Padding(padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(title, style: roboto(size: 18, weight: FontWeight.w700))),
-                GridView.count(
-                  shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 0.8,
-                  children: [for (final a in group) Material(
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    sliver: SliverToBoxAdapter(
+                      child: Text(title, style: roboto(size: 18, weight: FontWeight.w700)),
+                    ),
+                  ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                  sliver: SliverGrid.builder(
+                    itemCount: group.length,
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12,
+                      childAspectRatio: 0.8,
+                    ),
+                    itemBuilder: (context, index) {
+                      final a = group[index];
+                      return Material(
               color: C.surface,
               borderRadius: BorderRadius.circular(14),
               clipBehavior: Clip.antiAlias,
@@ -309,9 +349,10 @@ class GalleryScreen extends StatelessWidget {
                   ],
                 ),
               ),
-            ),],
+            );
+                    },
+                  ),
                 ),
-                const SizedBox(height: 12),
               ],
             ],
           );
@@ -757,7 +798,6 @@ class ContactScreen extends StatelessWidget {
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, i) {
             final c = list[i];
-            final uri = contactUri(c);
             return Material(
               color: C.surface,
               borderRadius: BorderRadius.circular(14),
@@ -772,7 +812,14 @@ class ContactScreen extends StatelessWidget {
                 title: Text(context.t('contact_${c.kind}'), style: roboto(size: 14, color: C.grey)),
                 subtitle: Text(c.value, style: roboto(size: 16, weight: FontWeight.w600)),
                 trailing: const Icon(Icons.open_in_new_rounded, color: C.grey, size: 20),
-                onTap: () => launchUrl(uri, mode: LaunchMode.externalApplication),
+                onTap: () async {
+                  try {
+                    if (await launchUrl(contactUri(c), mode: LaunchMode.externalApplication)) return;
+                  } catch (_) {
+                    // The platform may have no handler for the link.
+                  }
+                  if (context.mounted) showSnack(context, context.tr('contact_link_failed'));
+                },
               ),
             );
           },
