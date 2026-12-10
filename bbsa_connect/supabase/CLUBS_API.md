@@ -680,8 +680,8 @@ still mark those teams paid (12.3).
 |---|---|
 | `entry_payment_details(p_entry_id, p_pay_code)` | `{ok:true, payment}` or `{ok:false, code:'not_found'}` |
 | `set_entry_payment_method(p_entry_id, p_pay_code, p_method)` | Switch cash ↔ qr while unpaid. Codes `not_found`, `bad_method`, `already_paid`. |
-| Storage upload to bucket **`entry_receipts`** at `<entry_id>/<pay_code>-<file>` | Allowed only for an unpaid `qr` payment with the right code. File name `[A-Za-z0-9_.-]{1,80}`. Max 5 MB; JPEG, PNG, WebP or PDF. No upsert, so use a unique name such as `resit_<millis>.jpg`. |
-| `attach_entry_receipt(p_entry_id, p_pay_code, p_path)` | Call after the upload: `{ok:true, payment}` with `receipt_sent:true`. Codes `not_found`, `already_paid`, `not_qr`, `no_file`. Officers get a notice. |
+| Storage upload to bucket **`entry_receipts`** at `<entry_id>/<pay_code>-<file>` | Allowed only for an unpaid `qr` payment with the right code, **at most 5 files per entry**. File name `[A-Za-z0-9_.-]{1,80}`. Max 5 MB; JPEG, PNG, WebP or PDF. No upsert, so use a unique name such as `resit_<millis>.jpg`. |
+| `attach_entry_receipt(p_entry_id, p_pay_code, p_path)` | Call after the upload: `{ok:true, payment}` with `receipt_sent:true`. Codes `not_found`, `already_paid`, `not_qr`, `no_file`. Officers get a notice (at most one per entry every 10 minutes). |
 
 **Officer notice:** title "Resit sumbangan baharu", body "<team> · <tournament>",
 `link_type: 'entries'` (new), `link_id: tournament_id`. The app should open
@@ -699,7 +699,12 @@ still mark those teams paid (12.3).
   - `p_method` (`cash`/`qr`) changes the method; null keeps it, or `cash` when there is no row
     yet;
   - `p_paid:false` undoes a payment;
-  - codes `not_authorized`, `not_found`, `bad_method`.
+  - codes `not_authorized`, `not_found`, `bad_method`, and `bad_request` when `p_paid` is
+    missing.
+
+**Retention.** The daily `retention` job deletes receipt files 30 days after the tournament ends
+(as with player ID numbers) and clears `receipt_path`. The paid status and method stay. Its
+result adds `receipts_deleted` and `failed_receipts`.
 
 ### 12.4 About Us page (`about_page`, one row, `id = 1`)
 

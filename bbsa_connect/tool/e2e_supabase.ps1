@@ -966,6 +966,27 @@ Test-Check 'officer uploads payment QR' ((Send-File $bnd 'payment_qr' 'qr_ujian.
 $sg = Invoke-Api POST '/storage/v1/object/sign/payment_qr/qr_ujian.png' @{ expiresIn = 60 } $null
 Test-Check 'team without login can open the DuitNow QR' ($sg.code -eq 200 -and $sg.data.signedURL) $sg.code
 
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $cash.entry_id } $bnd
+Test-Check 'mark paid needs paid true or false' ($r.code -ge 400 -or $r.data.code -eq 'bad_request') ($r.data | ConvertTo-Json -Compress)
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Resit Lima'; starts_on = '2027-10-03'; ends_on = '2027-10-03'; venue = 'V'; venue_short = 'V'; category = 'beregu'; entry_fee = 10 } $bnd | Out-Null
+$t5 = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Resit%20Lima' $null $null).data)[0].id
+$q5 = (Register-Pay $t5 'Lima Resit' @((New-Mykad 'R1' '880101135671'), (New-Mykad 'R2' '880202135672')) 'qr').data
+$codes = foreach ($i in 1..6) { Send-Anon 'entry_receipts' "$($q5.entry_id)/$($q5.payment.pay_code)-r$i.jpg" }
+Test-Check 'at most 5 receipt files per team' (@($codes | Where-Object { $_ -eq 200 }).Count -eq 5 -and $codes[5] -ge 400) ($codes -join ',')
+Invoke-Api POST '/rest/v1/rpc/attach_entry_receipt' @{ p_entry_id = $q5.entry_id; p_pay_code = $q5.payment.pay_code; p_path = "$($q5.entry_id)/$($q5.payment.pay_code)-r1.jpg" } $null | Out-Null
+Invoke-Api POST '/rest/v1/rpc/attach_entry_receipt' @{ p_entry_id = $q5.entry_id; p_pay_code = $q5.payment.pay_code; p_path = "$($q5.entry_id)/$($q5.payment.pay_code)-r2.jpg" } $null | Out-Null
+$n5 = @((Invoke-Api GET "/rest/v1/notifications?select=member_id&body=like.Lima%20Resit*" $null $bnd).data)
+$dup = @($n5 | Group-Object member_id | Where-Object { $_.Count -gt 1 }).Count
+Test-Check 'one officer notice for receipts sent close together' ($n5.Count -ge 1 -and $dup -eq 0) "$($n5.Count) notices, $dup repeated"
+
+Invoke-Sql "update public.tournaments set starts_on = current_date - 40, ends_on = current_date - 40 where id = '$tp';" | Out-Null
+$r = Invoke-Retention 'ujian-cron-secret'
+$rq = @((Invoke-Api GET "/rest/v1/entry_payments?select=receipt_path,paid_at&entry_id=eq.$($qr.entry_id)" $null $bnd).data)[0]
+Test-Check 'retention deletes receipts 30 days after the tournament' ($r.data.ok -eq $true -and $r.data.receipts_deleted -ge 1 -and $null -eq $rq.receipt_path -and $rq.paid_at -and (Get-File $bnd 'entry_receipts' $rp) -ge 400) "$($r.data | ConvertTo-Json -Compress) $($rq | ConvertTo-Json -Compress)"
+Test-Check 'retention keeps receipts of recent tournaments' ((Get-File $bnd 'entry_receipts' "$($q5.entry_id)/$($q5.payment.pay_code)-r1.jpg") -eq 200) 'recent'
+$r = Invoke-Api POST '/rest/v1/rpc/expired_entry_receipts' @{} $bnd
+Test-Check 'officers cannot call expired_entry_receipts' ($r.code -ge 400) $r.code
+
 $r = Invoke-Api GET '/rest/v1/about_page?select=id,leader_title_ms,leader_title_en' $null $null
 Test-Check 'public reads About Us' ($r.code -eq 200 -and @($r.data).Count -eq 1 -and $r.data[0].leader_title_ms -eq 'Presiden' -and $r.data[0].leader_title_en -eq 'President') ($r.data | ConvertTo-Json -Compress)
 Invoke-Api PATCH '/rest/v1/about_page?id=eq.1' @{ leader_name = 'Kelab Cuba' } $club | Out-Null

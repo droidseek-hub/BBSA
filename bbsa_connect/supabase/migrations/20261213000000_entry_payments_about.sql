@@ -131,7 +131,7 @@ revoke execute on function public.set_entry_payment_method(uuid, text, text) fro
 grant execute on function public.set_entry_payment_method(uuid, text, text) to anon, authenticated, service_role;
 
 -- Receipt upload: the object name must be '<entry_id>/<pay_code>-<file name>' for an
--- unpaid QR payment. Used by the storage insert policy below.
+-- unpaid QR payment, at most 5 files per entry. Used by the storage insert policy below.
 create or replace function public.entry_receipt_upload_ok(p_name text) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare
@@ -143,7 +143,9 @@ begin
   v_entry := split_part(p_name, '/', 1)::uuid;
   return exists (select 1 from public.entry_payments
                   where entry_id = v_entry and pay_code = left(split_part(p_name, '/', 2), 32)
-                    and method = 'qr' and paid_at is null);
+                    and method = 'qr' and paid_at is null)
+     and (select count(*) from storage.objects
+           where bucket_id = 'entry_receipts' and name like v_entry::text || '/%') < 5;
 exception when others then
   return false;
 end;
@@ -201,6 +203,10 @@ begin
   end if;
   update public.entry_payments set receipt_path = p_path, receipt_at = now(), updated_at = now()
    where entry_id = p_entry_id;
+  if p.receipt_at is not null and p.receipt_at > now() - interval '10 minutes' then
+    -- A second receipt within 10 minutes: no second notice.
+    return jsonb_build_object('ok', true, 'payment', public.entry_payment_json(p_entry_id));
+  end if;
 
   select e.team_name, t.title into v_team, v_title
     from public.tournament_entries e join public.tournaments t on t.id = e.tournament_id
@@ -230,6 +236,9 @@ begin
   if not public.has_perm('tournaments.manage') then
     return jsonb_build_object('ok', false, 'code', 'not_authorized');
   end if;
+  if p_paid is null then
+    return jsonb_build_object('ok', false, 'code', 'bad_request');
+  end if;
   select e.tournament_id, t.entry_fee into v_t, v_fee
     from public.tournament_entries e join public.tournaments t on t.id = e.tournament_id
    where e.id = p_entry_id;
@@ -258,6 +267,37 @@ end;
 $$;
 revoke execute on function public.mark_entry_paid(uuid, boolean, text) from public, anon;
 grant execute on function public.mark_entry_paid(uuid, boolean, text) to authenticated, service_role;
+
+-- Receipts are deleted 30 days after the tournament ends, like player ID numbers.
+-- The daily retention function removes the files, then clears receipt_path; the
+-- paid status stays.
+create or replace function public.expired_entry_receipts()
+returns table (entry_id uuid, paths text[])
+language sql stable security definer set search_path = public as $$
+  select p.entry_id, coalesce(array_agg(o.name) filter (where o.name is not null), '{}')
+    from public.entry_payments p
+    join public.tournaments t on t.id = p.tournament_id
+    left join storage.objects o
+           on o.bucket_id = 'entry_receipts' and o.name like p.entry_id::text || '/%'
+   where t.ends_on < current_date - 30
+     and (p.receipt_path is not null or o.name is not null)
+   group by p.entry_id;
+$$;
+create or replace function public.clear_entry_receipts(p_entry_ids uuid[]) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  n int;
+begin
+  update public.entry_payments set receipt_path = null, updated_at = now()
+   where entry_id = any (p_entry_ids) and receipt_path is not null;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+revoke execute on function public.expired_entry_receipts(), public.clear_entry_receipts(uuid[])
+  from public, anon, authenticated;
+grant execute on function public.expired_entry_receipts(), public.clear_entry_receipts(uuid[])
+  to service_role;
 
 -- ============================================================ 2. About Us page
 create table if not exists public.about_page (
