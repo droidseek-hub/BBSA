@@ -332,7 +332,7 @@ $code = Send-File $bnd 'payment_qr' 'duitnow.png'
 Test-Check 'bendahari uploads payment QR' ($code -eq 200) $code
 Test-Check 'member cannot upload payment QR' ((Send-File $tok 'payment_qr' 'palsu.png') -ge 400) 'member'
 Test-Check 'member downloads payment QR' ((Get-File $tok 'payment_qr' 'duitnow.png') -eq 200) 'member'
-Test-Check 'anonymous cannot download payment QR' ((Get-File $null 'payment_qr' 'duitnow.png') -ge 400) 'anon'
+Test-Check 'anonymous downloads payment QR (v0.6.1: teams pay contributions by QR)' ((Get-File $null 'payment_qr' 'duitnow.png') -eq 200) 'anon'
 
 # --- Clubs: login, RM60 fee, receipt + Bendahari review ---------------------
 $club = Get-Token 'BBSA-K901'
@@ -882,6 +882,104 @@ Test-Check 'club and public cannot change the fee' ([double]$fe -eq 45.5) "$fe"
 $r = Invoke-Api PATCH "/rest/v1/tournaments?id=eq.$($tf.id)" @{ entry_fee = $null } $bnd
 $fe = @((Invoke-Api GET "/rest/v1/tournaments?select=entry_fee&id=eq.$($tf.id)" $null $null).data)[0].entry_fee
 Test-Check 'fee can be cleared (not stated)' ($r.code -lt 300 -and $null -eq $fe) "$($r.code) $fe"
+
+# --- v0.6.1: contribution payments (cash or QR) and the About Us page -----
+function Send-Anon($bucket, $path, $type = 'image/jpeg') {
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing -Method POST -Uri "$api/storage/v1/object/$bucket/$path" `
+      -Headers @{ apikey = $key; 'Content-Type' = $type } -Body ([byte[]](255, 216, 255, 224))
+    return [int]$r.StatusCode
+  } catch { return [int]$_.Exception.Response.StatusCode }
+}
+function Register-Pay($t, $team, $players, $method) {
+  Invoke-Api POST '/rest/v1/rpc/register_entry' @{ p_tournament_id = $t; p_team_name = $team; p_contact_phone = '013-222 3333'; p_players = @($players); p_pay_method = $method } $null
+}
+Invoke-Api PATCH '/rest/v1/payment_info?id=eq.1' @{ bank_name = 'Bank Ujian'; account_name = 'BBSA Ujian'; account_no = '1234567890' } $bnd | Out-Null
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Sumbangan Ujian'; starts_on = '2027-10-01'; ends_on = '2027-10-01'; venue = 'V'; venue_short = 'V'; category = 'beregu'; entry_fee = 20 } $bnd | Out-Null
+$tp = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Sumbangan%20Ujian' $null $null).data)[0].id
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Percuma Ujian'; starts_on = '2027-10-02'; ends_on = '2027-10-02'; venue = 'V'; venue_short = 'V'; category = 'beregu' } $bnd | Out-Null
+$tq = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Percuma%20Ujian' $null $null).data)[0].id
+
+$r = Register-Pay $tp 'Bayar Tiada' @((New-Mykad 'P1' '900505135671'), (New-Mykad 'P2' '900606135672')) $null
+$n = @((Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tp } $null).data).Count
+Test-Check 'contribution needs a payment choice' ($r.data.code -eq 'pay_method_required' -and $n -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Register-Pay $tp 'Bayar Tunai' @((New-Mykad 'P1' '900505135671'), (New-Mykad 'P2' '900606135672')) 'cash'
+$cash = $r.data
+Test-Check 'team registers paying cash' ($cash.ok -eq $true -and $cash.payment.method -eq 'cash' -and [double]$cash.payment.amount -eq 20 -and $cash.payment.pay_code -match '^[0-9a-f]{32}$' -and $null -eq $cash.payment.bank -and $cash.payment.paid -eq $false) ($cash | ConvertTo-Json -Compress -Depth 5)
+$r = Register-Pay $tp 'Bayar QR' @((New-Mykad 'Q1' '900707135673'), (New-Mykad 'Q2' '900808135674')) 'QR'
+$qr = $r.data
+Test-Check 'team registers paying by QR and sees bank details' ($qr.ok -eq $true -and $qr.payment.method -eq 'qr' -and $qr.payment.bank.account_no -eq '1234567890' -and $qr.payment.reference.Length -eq 8) ($qr | ConvertTo-Json -Compress -Depth 5)
+$r = Register-Entry $tp 'Apl Lama' @((New-Mykad 'L1' '900909135675'), (New-Mykad 'L2' '901010135676'))
+$old = $r.data
+Test-Check 'older app still registers without a payment choice' ($old.ok -eq $true -and -not ($old.PSObject.Properties.Name -contains 'payment')) ($old | ConvertTo-Json -Compress)
+$r = Register-Pay $tq 'Percuma A' @((New-Mykad 'F1' '901111135677'), (New-Mykad 'F2' '901212135678')) 'qr'
+Test-Check 'free tournament takes no payment' ($r.data.ok -eq $true -and $null -eq $r.data.payment) ($r.data | ConvertTo-Json -Compress)
+
+$r = Invoke-Api GET '/rest/v1/entry_payments?select=entry_id' $null $null
+Test-Check 'public cannot see who paid' ($r.code -ge 400 -or @($r.data).Count -eq 0) $r.code
+$r = Invoke-Api GET '/rest/v1/entry_payments?select=entry_id' $null $club
+Test-Check 'clubs cannot see who paid' ($r.code -ge 400 -or @($r.data).Count -eq 0) $r.code
+$r = Invoke-Api GET "/rest/v1/entry_payments?select=entry_id,method,paid_at&tournament_id=eq.$tp" $null $bnd
+Test-Check 'officers see payments' ($r.code -eq 200 -and @($r.data).Count -eq 2) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/public_entries' @{ p_tournament_id = $tp } $null
+Test-Check 'public entries show no payment' ($r.code -eq 200 -and -not ($r.data[0].PSObject.Properties.Name -match 'paid|method|pay')) ($r.data | ConvertTo-Json -Compress)
+
+$r = Invoke-Api POST '/rest/v1/rpc/entry_payment_details' @{ p_entry_id = $qr.entry_id; p_pay_code = 'salah' } $null
+$r2 = Invoke-Api POST '/rest/v1/rpc/entry_payment_details' @{ p_entry_id = $qr.entry_id; p_pay_code = $qr.payment.pay_code } $null
+Test-Check 'payment details need the team code' ($r.data.code -eq 'not_found' -and $r2.data.ok -eq $true -and $r2.data.payment.method -eq 'qr') "$($r.data | ConvertTo-Json -Compress) $($r2.data.ok)"
+$r = Invoke-Api POST '/rest/v1/rpc/set_entry_payment_method' @{ p_entry_id = $cash.entry_id; p_pay_code = $cash.payment.pay_code; p_method = 'qr' } $null
+$r2 = Invoke-Api POST '/rest/v1/rpc/set_entry_payment_method' @{ p_entry_id = $cash.entry_id; p_pay_code = $cash.payment.pay_code; p_method = 'cash' } $null
+Test-Check 'team switches cash and QR before paying' ($r.data.payment.method -eq 'qr' -and $r2.data.payment.method -eq 'cash') "$($r.data | ConvertTo-Json -Compress -Depth 4)"
+
+$rp = "$($qr.entry_id)/$($qr.payment.pay_code)-resit.jpg"
+Test-Check 'team uploads a QR receipt without login' ((Send-Anon 'entry_receipts' $rp) -eq 200) $rp
+Test-Check 'receipt upload needs the right code' ((Send-Anon 'entry_receipts' "$($qr.entry_id)/$('0' * 32)-x.jpg") -ge 400) 'wrong code'
+Test-Check 'cash payment takes no receipt upload' ((Send-Anon 'entry_receipts' "$($cash.entry_id)/$($cash.payment.pay_code)-x.jpg") -ge 400) 'cash'
+$r = Invoke-Api POST '/rest/v1/rpc/attach_entry_receipt' @{ p_entry_id = $qr.entry_id; p_pay_code = $qr.payment.pay_code; p_path = "$($qr.entry_id)/$($qr.payment.pay_code)-tiada.jpg" } $null
+Test-Check 'receipt link needs an uploaded file' ($r.data.code -eq 'no_file') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/attach_entry_receipt' @{ p_entry_id = $qr.entry_id; p_pay_code = $qr.payment.pay_code; p_path = $rp } $null
+Test-Check 'team links its receipt' ($r.data.ok -eq $true -and $r.data.payment.receipt_sent -eq $true) ($r.data | ConvertTo-Json -Compress -Depth 4)
+$nt = @((Invoke-Api GET "/rest/v1/notifications?select=link_type,link_id,body&title=eq.$([uri]::EscapeDataString('Resit sumbangan baharu'))" $null $bnd).data)
+Test-Check 'officers told about the receipt' ($nt.Count -ge 1 -and $nt[0].link_type -eq 'entries' -and $nt[0].link_id -eq $tp -and $nt[0].body -like 'Bayar QR*') ($nt | ConvertTo-Json -Compress)
+$nc = @((Invoke-Api GET "/rest/v1/notifications?select=id&title=eq.$([uri]::EscapeDataString('Resit sumbangan baharu'))" $null $club).data)
+Test-Check 'clubs not told about receipts' ($nc.Count -eq 0) $nc.Count
+Test-Check 'officer opens the receipt' ((Get-File $bnd 'entry_receipts' $rp) -eq 200) $rp
+Test-Check 'club cannot open the receipt' ((Get-File $club 'entry_receipts' $rp) -ge 400) 'club'
+
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $cash.entry_id; p_paid = $true } $club
+Test-Check 'club cannot mark paid' ($r.code -ge 400 -or $r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $cash.entry_id; p_paid = $true } $null
+Test-Check 'public cannot mark paid' ($r.code -ge 400) $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $cash.entry_id; p_paid = $true } $bnd
+Test-Check 'officer marks a cash team paid' ($r.data.ok -eq $true -and $r.data.paid -eq $true -and $r.data.method -eq 'cash' -and $r.data.paid_at) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/set_entry_payment_method' @{ p_entry_id = $cash.entry_id; p_pay_code = $cash.payment.pay_code; p_method = 'qr' } $null
+Test-Check 'paid team cannot change its method' ($r.data.code -eq 'already_paid') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $qr.entry_id; p_paid = $true } $bnd
+Test-Check 'paid QR team uploads no more receipts' ($r.data.paid -eq $true -and (Send-Anon 'entry_receipts' "$($qr.entry_id)/$($qr.payment.pay_code)-lagi.jpg") -ge 400) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $cash.entry_id; p_paid = $false } $bnd
+Test-Check 'officer undoes a payment' ($r.data.ok -eq $true -and $r.data.paid -eq $false -and $null -eq $r.data.paid_at) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $old.entry_id; p_paid = $true; p_method = 'cash' } $bnd
+$c = @((Invoke-Api GET "/rest/v1/entry_payments?select=method,amount,paid_at&entry_id=eq.$($old.entry_id)" $null $bnd).data)
+Test-Check 'officer marks an older-app team paid in cash' ($r.data.ok -eq $true -and $c.Count -eq 1 -and $c[0].method -eq 'cash' -and [double]$c[0].amount -eq 20 -and $c[0].paid_at) ($c | ConvertTo-Json -Compress)
+
+Test-Check 'officer uploads payment QR' ((Send-File $bnd 'payment_qr' 'qr_ujian.png') -eq 200) 'qr'
+$sg = Invoke-Api POST '/storage/v1/object/sign/payment_qr/qr_ujian.png' @{ expiresIn = 60 } $null
+Test-Check 'team without login can open the DuitNow QR' ($sg.code -eq 200 -and $sg.data.signedURL) $sg.code
+
+$r = Invoke-Api GET '/rest/v1/about_page?select=id,leader_title_ms,leader_title_en' $null $null
+Test-Check 'public reads About Us' ($r.code -eq 200 -and @($r.data).Count -eq 1 -and $r.data[0].leader_title_ms -eq 'Presiden' -and $r.data[0].leader_title_en -eq 'President') ($r.data | ConvertTo-Json -Compress)
+Invoke-Api PATCH '/rest/v1/about_page?id=eq.1' @{ leader_name = 'Kelab Cuba' } $club | Out-Null
+Invoke-Api PATCH '/rest/v1/about_page?id=eq.1' @{ leader_name = 'Awam Cuba' } $null | Out-Null
+$ln = @((Invoke-Api GET '/rest/v1/about_page?select=leader_name' $null $null).data)[0].leader_name
+Test-Check 'clubs and public cannot edit About Us' ($ln -eq '') "'$ln'"
+$r = Invoke-Api PATCH '/rest/v1/about_page?id=eq.1' @{ leader_name = '  Presiden Ujian '; body_ms = 'Teks BM'; body_en = 'EN text'; photo_path = 'leader_1.jpg' } $bnd
+$ab = @((Invoke-Api GET '/rest/v1/about_page?select=leader_name,body_ms,body_en,photo_path,updated_by' $null $null).data)[0]
+Test-Check 'officer edits About Us' ($r.code -lt 300 -and $ab.leader_name -eq 'Presiden Ujian' -and $ab.body_ms -eq 'Teks BM' -and $ab.body_en -eq 'EN text' -and $ab.updated_by) ($ab | ConvertTo-Json -Compress)
+$r = Invoke-Api PATCH '/rest/v1/about_page?id=eq.1' @{ body_en = ('x' * 6001) } $bnd
+Test-Check 'About Us text over 6000 characters refused' ($r.code -ge 400) $r.code
+Test-Check 'officer uploads the leader photo' ((Send-File $bnd 'about' 'leader_1.jpg' 'image/jpeg') -eq 200) 'about'
+Test-Check 'anyone sees the leader photo' ((Get-Public 'about' 'leader_1.jpg') -eq 200) 'public'
+Test-Check 'club cannot upload a leader photo' ((Send-File $club 'about' 'leader_2.jpg' 'image/jpeg') -ge 400) 'club'
 
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }

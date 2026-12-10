@@ -626,3 +626,93 @@ through the same insert and update on `tournaments` as before. Permission:
   - "Percuma" (EN "Free") when it is 0;
   - no row when it is `null`.
 - Older apps ignore the column, so they keep working.
+
+## 12. Contribution payments and the About Us page (v0.6.1)
+
+Migration `20261213000000_entry_payments_about.sql`.
+
+The tournament fee is called **"Sumbangan" / "Contribution"** in the app (`tournaments.entry_fee`,
+§11).
+
+### 12.1 The team chooses how to pay
+
+When the contribution is above 0, a team pays one of two ways:
+
+- **Cash (`cash`):** the team pays a BBSA officer in person, with no receipt photo. The officer
+  marks the team paid.
+- **QR or bank transfer (`qr`):** the team pays to the BBSA account or DuitNow QR set in
+  `payment_info` (§ fees), then uploads a receipt photo. The officer checks it and marks the
+  team paid.
+
+**Only officers (`tournaments.manage`) can see or change who has paid.** The public, clubs and
+host clubs cannot. `public_entries` still shows names only.
+
+**`register_entry(p_tournament_id, p_team_name, p_contact_phone, p_players, p_pay_method)`**
+(new 5-argument form, anon allowed). `p_pay_method` is `'cash'` or `'qr'`, and is required
+when the contribution is above 0.
+
+- Missing or invalid when the contribution is above 0: `{ok:false, code:'pay_method_required'}`,
+  checked **before** anything is saved.
+- Other errors are the same as the 4-argument form, plus `"payment": null`.
+- Success: `{ok:true, entry_id, payment}`.
+  - `payment` is `null` when the contribution is `null` or 0.
+  - Otherwise `payment` is:
+
+```json
+{ "method": "qr", "amount": 20.00, "pay_code": "<32 hex, secret>", "reference": "1A2B3C4D",
+  "paid": false, "receipt_sent": false,
+  "bank": { "bank_name": "...", "account_name": "...", "account_no": "...",
+            "qr_path": "duitnow.png", "instructions": "..." } }
+```
+
+- `bank` appears only for `qr`. `qr_path` is in the private `payment_qr` bucket, which anon
+  may now read. Use `createSignedUrl`.
+- `reference` is a short code the team writes in its transfer reference.
+- **Keep `entry_id` and `pay_code` on the device for this registration.** They are the team's
+  only key to its payment; the app shows no account.
+
+The 4-argument `register_entry` stays for older apps. It saves no payment row; an officer can
+still mark those teams paid (12.3).
+
+### 12.2 Team calls (anon allowed, all need `entry_id` + `pay_code`)
+
+| Call | Result |
+|---|---|
+| `entry_payment_details(p_entry_id, p_pay_code)` | `{ok:true, payment}` or `{ok:false, code:'not_found'}` |
+| `set_entry_payment_method(p_entry_id, p_pay_code, p_method)` | Switch cash ↔ qr while unpaid. Codes `not_found`, `bad_method`, `already_paid`. |
+| Storage upload to bucket **`entry_receipts`** at `<entry_id>/<pay_code>-<file>` | Allowed only for an unpaid `qr` payment with the right code. File name `[A-Za-z0-9_.-]{1,80}`. Max 5 MB; JPEG, PNG, WebP or PDF. No upsert, so use a unique name such as `resit_<millis>.jpg`. |
+| `attach_entry_receipt(p_entry_id, p_pay_code, p_path)` | Call after the upload: `{ok:true, payment}` with `receipt_sent:true`. Codes `not_found`, `already_paid`, `not_qr`, `no_file`. Officers get a notice. |
+
+**Officer notice:** title "Resit sumbangan baharu", body "<team> · <tournament>",
+`link_type: 'entries'` (new), `link_id: tournament_id`. The app should open
+`/admin/kejohanan/<link_id>/penyertaan`.
+
+### 12.3 Officer calls (`tournaments.manage`)
+
+- **Read:** `entry_payments`, with columns `entry_id, tournament_id, method, amount, pay_code,
+  receipt_path, receipt_at, paid_at, paid_by, created_at, updated_at`. Filter by
+  `tournament_id` and join with the entries the app already loads. An entry with no row has
+  "no payment chosen" (older app, or a free tournament).
+- **Receipt:** a signed URL from `entry_receipts/<receipt_path>`.
+- **`mark_entry_paid(p_entry_id, p_paid boolean, p_method text default null)`:**
+  - returns `{ok:true, paid, method, paid_at}`;
+  - `p_method` (`cash`/`qr`) changes the method; null keeps it, or `cash` when there is no row
+    yet;
+  - `p_paid:false` undoes a payment;
+  - codes `not_authorized`, `not_found`, `bad_method`.
+
+### 12.4 About Us page (`about_page`, one row, `id = 1`)
+
+| Column | Meaning |
+|---|---|
+| `leader_name` | e.g. the President's name (max 120) |
+| `leader_title_ms`, `leader_title_en` | default "Presiden" / "President" (max 60 each) |
+| `photo_path` | object in the **public** `about` bucket (JPEG, PNG or WebP, max 3 MB) |
+| `body_ms`, `body_en` | the About text in BM and EN (max 6000 each; longer is refused with `22001`) |
+| `updated_by`, `updated_at` | set by the server |
+
+- **Read:** everyone, anon included (`select * from about_page`).
+- **Edit:** officers with `association.manage` edit the row (`update ... where id = 1`) and
+  upload, replace or delete photos in the `about` bucket.
+- **The app shows** the BM or EN text by the user's language, falling back to the other
+  language when one is empty.
