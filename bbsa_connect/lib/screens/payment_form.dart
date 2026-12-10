@@ -54,7 +54,7 @@ class _PaymentDirections extends StatelessWidget {
                   style: roboto(size: 16, weight: FontWeight.w800),
                 ),
                 if (info.accountName.isNotEmpty)
-                  Text(info.accountName, style: roboto(color: C.grey)),
+                  Text(info.accountName, style: roboto(color: context.c.grey)),
                 TextButton.icon(
                   onPressed: () => _copy(context, info.accountNo),
                   icon: const Icon(Icons.copy, size: 16),
@@ -109,7 +109,7 @@ class _PaymentDirections extends StatelessWidget {
               icon: const Icon(Icons.copy),
             ),
           ),
-        Text(context.t('pay_cash_notice'), style: roboto(color: C.grey)),
+        Text(context.t('pay_cash_notice'), style: roboto(color: context.c.grey)),
         if (info.instructions.trim().isNotEmpty) Text(info.instructions),
       ],
     );
@@ -178,7 +178,7 @@ class _PaymentQrState extends State<_PaymentQr> {
       Text(
         context.t('scan_duitnow'),
         textAlign: TextAlign.center,
-        style: roboto(color: C.grey),
+        style: roboto(color: context.c.grey),
       ),
     ],
   );
@@ -349,7 +349,7 @@ class _PaymentFormState extends State<PaymentForm> {
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: _method,
-                  decoration: filledFieldDecoration(),
+                  decoration: filledFieldDecoration(context),
                   isExpanded: true,
                   items: [
                     for (final method in ['cash', 'transfer'])
@@ -364,7 +364,7 @@ class _PaymentFormState extends State<PaymentForm> {
                 ),
               ] else ...[
                 SurfaceCard(
-                  color: Color.alphaBlend(C.amber.withValues(alpha: .15), C.bg),
+                  color: Color.alphaBlend(C.amber.withValues(alpha: .15), context.c.bg),
                   border: C.amber,
                   child: Padding(
                     padding: const EdgeInsets.all(12),
@@ -389,9 +389,9 @@ class _PaymentFormState extends State<PaymentForm> {
               ],
               if (!widget.record)
                 CustomPaint(
-                  foregroundPainter: const _DashedOutline(),
+                  foregroundPainter: _DashedOutline(context.c.greyDark),
                   child: Material(
-                    color: C.surface,
+                    color: context.c.surface,
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
@@ -401,9 +401,9 @@ class _PaymentFormState extends State<PaymentForm> {
                         child: Column(
                           spacing: 6,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.upload_file_outlined,
-                              color: C.grey,
+                              color: context.c.grey,
                               size: 33,
                             ),
                             Text(
@@ -415,7 +415,7 @@ class _PaymentFormState extends State<PaymentForm> {
                               Text(
                                 receipt.name,
                                 textAlign: TextAlign.center,
-                                style: roboto(color: C.grey),
+                                style: roboto(color: context.c.grey),
                               ),
                           ],
                         ),
@@ -491,7 +491,8 @@ class _PaymentFormState extends State<PaymentForm> {
 }
 
 class _DashedOutline extends CustomPainter {
-  const _DashedOutline();
+  const _DashedOutline(this.color);
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -500,7 +501,7 @@ class _DashedOutline extends CustomPainter {
         RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(14)),
       );
     final paint = Paint()
-      ..color = C.greyDark
+      ..color = color
       ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
     for (final metric in path.computeMetrics()) {
@@ -511,5 +512,5 @@ class _DashedOutline extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DashedOutline oldDelegate) => false;
+  bool shouldRepaint(covariant _DashedOutline oldDelegate) => oldDelegate.color != color;
 }

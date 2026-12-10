@@ -32,89 +32,107 @@ class ProfileScreen extends StatelessWidget {
     final session = context.read<Session>();
     return InnerScaffold(
       title: context.t('tab_profil'),
+      showBrandStreak: true,
       showBack: false,
-      body: switch ((club, officer, pending, signedIn)) {
-        (_, _, true, _) => Align(
-          alignment: Alignment.topCenter,
-          child: AccessBanner(offline: offline),
-        ),
-        (true, _, _, _) => AsyncView<Club?>(
-          load: session.repo.myClub,
-          refreshable: true,
-          skeleton: true,
-          builder: (context, data, reload) => ListView(
-            key: const PageStorageKey('profile-club'),
-            padding: const EdgeInsets.all(14),
-            children: [
-              if (data != null) ...[
-                ClubIdentityCard(club: data, onLogoChanged: reload),
-                const SizedBox(height: 12),
-                _link(context, Icons.badge_outlined, 'digital_card', '/kad'),
-                _link(context, Icons.credit_card, 'tile_yuran', '/yuran'),
-                AsyncView<bool>(
-                  load: () async =>
-                      (await session.repo.hostedTournaments()).isNotEmpty,
-                  builder: (context, hosted, _) => hosted
-                      ? _link(
-                          context,
-                          Icons.emoji_events_outlined,
-                          'hosted_tournaments',
-                          '/kejohanan-anjuran',
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ] else
-                Text(context.t('club_not_found')),
-              _link(
-                context,
-                Icons.lock_outline,
-                'change_password',
-                '/tukar-kata-laluan',
+      body: Column(
+        children: [
+          const ThemeSetting(),
+          Expanded(
+            child: switch ((club, officer, pending, signedIn)) {
+              (_, _, true, _) => Align(
+                alignment: Alignment.topCenter,
+                child: AccessBanner(offline: offline),
               ),
-              _signOut(context),
-            ],
+              (true, _, _, _) => AsyncView<Club?>(
+                load: session.repo.myClub,
+                refreshable: true,
+                skeleton: true,
+                builder: (context, data, reload) => ListView(
+                  key: const PageStorageKey('profile-club'),
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    if (data != null) ...[
+                      ClubIdentityCard(club: data, onLogoChanged: reload),
+                      const SizedBox(height: 12),
+                      _link(
+                        context,
+                        Icons.badge_outlined,
+                        'digital_card',
+                        '/kad',
+                      ),
+                      _link(context, Icons.credit_card, 'tile_yuran', '/yuran'),
+                      AsyncView<bool>(
+                        load: () async =>
+                            (await session.repo.hostedTournaments()).isNotEmpty,
+                        builder: (context, hosted, _) => hosted
+                            ? _link(
+                                context,
+                                Icons.emoji_events_outlined,
+                                'hosted_tournaments',
+                                '/kejohanan-anjuran',
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ] else
+                      Text(context.t('club_not_found')),
+                    _link(
+                      context,
+                      Icons.lock_outline,
+                      'change_password',
+                      '/tukar-kata-laluan',
+                    ),
+                    _signOut(context),
+                  ],
+                ),
+              ),
+              (_, true, _, _) => ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  if (position != null)
+                    AsyncView<String?>(
+                      load: () async => (await session.repo.committee())
+                          .where((member) => member.role == position)
+                          .firstOrNull
+                          ?.name,
+                      builder: (context, name, _) => ListTile(
+                        title: Text(name ?? context.t('position_$position')),
+                        subtitle: name == null
+                            ? null
+                            : Text(context.t('position_$position')),
+                      ),
+                    ),
+                  _link(
+                    context,
+                    Icons.admin_panel_settings_outlined,
+                    'administration',
+                    '/admin',
+                  ),
+                  _link(
+                    context,
+                    Icons.lock_outline,
+                    'change_password',
+                    '/tukar-kata-laluan',
+                  ),
+                  _signOut(context),
+                ],
+              ),
+              (_, _, _, true) => ListView(
+                children: [
+                  if (session.allows('card.scan'))
+                    _link(
+                      context,
+                      Icons.qr_code_scanner,
+                      'scan_title',
+                      '/imbas',
+                    ),
+                  _signOut(context),
+                ],
+              ),
+              _ => const LoginScreen(embedded: true),
+            },
           ),
-        ),
-        (_, true, _, _) => ListView(
-          padding: const EdgeInsets.all(14),
-          children: [
-            if (position != null)
-              AsyncView<String?>(
-                load: () async => (await session.repo.committee())
-                    .where((member) => member.role == position)
-                    .firstOrNull
-                    ?.name,
-                builder: (context, name, _) => ListTile(
-                  title: Text(name ?? context.t('position_$position')),
-                  subtitle: name == null
-                      ? null
-                      : Text(context.t('position_$position')),
-                ),
-              ),
-            _link(
-              context,
-              Icons.admin_panel_settings_outlined,
-              'administration',
-              '/admin',
-            ),
-            _link(
-              context,
-              Icons.lock_outline,
-              'change_password',
-              '/tukar-kata-laluan',
-            ),
-            _signOut(context),
-          ],
-        ),
-        (_, _, _, true) => ListView(
-          children: [
-            if (session.allows('card.scan'))
-              _link(context, Icons.qr_code_scanner, 'scan_title', '/imbas'),
-            _signOut(context),
-          ],
-        ),
-        _ => const LoginScreen(embedded: true),
-      },
+        ],
+      ),
     );
   }
 
@@ -163,32 +181,42 @@ class ClubIdentityCard extends StatelessWidget {
       (true, 'ditamatkan') => 'card_terminated',
       _ => 'club_${club.state}',
     });
-    final textColor = digital ? C.white : C.ink;
+    final textColor = digital ? context.c.text : C.ink;
     final expiry = club.expiresOn == null
         ? '—'
         : fmtDate(context.lang, club.expiresOn!);
     final logo = ClubLogo(name: club.name, path: club.logoPath, size: 104);
     return SurfaceCard(
-      color: digital ? C.surface : C.panel,
-      border: digital ? C.border : C.divider,
+      color: digital || context.isLight ? context.c.surface : C.panel,
+      border: digital || context.isLight ? context.c.border : C.divider,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (digital)
             DecoratedBox(
-              decoration: brandStreak,
+              key: const ValueKey('card-header-streak'),
+              decoration: context.isLight
+                  ? BoxDecoration(color: AppColors.dark.bg)
+                  : brandStreak(context, darkBand: true),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 18, 14, 38),
                 child: Column(
                   spacing: 10,
                   children: [
-                    const SizedBox.square(
-                      dimension: 83,
-                      child: BbsaImage('asset:logo'),
+                    const LightBrandStreak(
+                      darkBand: true,
+                      child: SizedBox.square(
+                        dimension: 83,
+                        child: BbsaImage('asset:logo'),
+                      ),
                     ),
                     Text.rich(
                       TextSpan(
-                        style: roboto(size: 26, weight: FontWeight.w900),
+                        style: roboto(
+                          size: 26,
+                          weight: FontWeight.w900,
+                          color: C.white,
+                        ),
                         children: [
                           TextSpan(
                             text: context.t('card_word_one'),
@@ -256,7 +284,7 @@ class ClubIdentityCard extends StatelessWidget {
                 if (digital)
                   Text(
                     context.t('affiliated_club'),
-                    style: roboto(color: C.grey),
+                    style: roboto(color: context.c.grey),
                   ),
                 Align(
                   alignment: digital ? Alignment.center : Alignment.centerLeft,
@@ -280,7 +308,7 @@ class ClubIdentityCard extends StatelessWidget {
                           Icon(
                             active ? Icons.check_circle : Icons.info_outline,
                             color: digital
-                                ? C.white
+                                ? context.c.text
                                 : (active
                                       ? const Color(0xFF17652F)
                                       : const Color(0xFFB51D26)),
@@ -292,7 +320,7 @@ class ClubIdentityCard extends StatelessWidget {
                               digital ? status.toUpperCase() : status,
                               style: roboto(
                                 color: digital
-                                    ? C.white
+                                    ? context.c.text
                                     : (active
                                           ? const Color(0xFF17652F)
                                           : const Color(0xFFB51D26)),
@@ -343,7 +371,7 @@ class ClubIdentityCard extends StatelessWidget {
                     digital
                         ? context.t('card_valid_until', {'date': expiry})
                         : club.number,
-                    style: roboto(color: digital ? C.grey : C.ink),
+                    style: roboto(color: digital ? context.c.grey : C.ink),
                   ),
                 ),
               ],

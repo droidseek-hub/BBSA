@@ -14,6 +14,7 @@ import '../data/models.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
 import '../widgets/photo_viewer.dart';
+import 'about_editor.dart';
 
 // ------------------------------------------------------------ Pengumuman
 /// Compact dark list from the reference: large title, "Lihat Semua", red
@@ -32,7 +33,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
     final repo = context.read<Session>().repo;
     final manage = context.select((Session s) => s.allows('announcements.manage'));
     return Scaffold(
-      backgroundColor: const Color(0xFF090909),
+      backgroundColor: (context.isLight ? context.c.bg : const Color(0xFF090909)),
       body: Column(
         children: [
           SizedBox(height: topInset(context)),
@@ -55,8 +56,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                 Expanded(child: Text(context.t('pengumuman_title'), style: roboto(size: 28, weight: FontWeight.w700))),
                 if (!manage) TextButton(
                   onPressed: () => setState(() => _all = !_all),
-                  style: TextButton.styleFrom(foregroundColor: const Color(0xFFCFCFCF)),
-                  child: Text(context.t('see_all'), style: roboto(size: 14.5, color: const Color(0xFFCFCFCF))),
+                  style: TextButton.styleFrom(foregroundColor: context.isLight ? context.c.grey : const Color(0xFFCFCFCF)),
+                  child: Text(context.t('see_all'), style: roboto(size: 14.5, color: context.isLight ? context.c.grey : const Color(0xFFCFCFCF))),
                 ),
               ],
             ),
@@ -95,7 +96,7 @@ class AnnouncementTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF141416),
+      color: (context.isLight ? context.c.surface : const Color(0xFF141416)),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -121,16 +122,16 @@ class AnnouncementTile extends StatelessWidget {
                     Row(children: [
                       const Icon(Icons.calendar_month_outlined, size: 15, color: C.red),
                       const SizedBox(width: 8),
-                      Flexible(child: Text(fmtDateShort(context.lang, a.date), style: roboto(size: 14.5, color: const Color(0xFFD6D6D6)))),
+                      Flexible(child: Text(fmtDateShort(context.lang, a.date), style: roboto(size: 14.5, color: context.isLight ? context.c.grey : const Color(0xFFD6D6D6)))),
                     ]),
                     if (markExpired && a.expired) Chip(
-                      backgroundColor: C.surface2,
+                      backgroundColor: context.c.surface2,
                       label: Text(context.t('announcement_expired')),
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: C.white, size: 30),
+              Icon(Icons.chevron_right_rounded, color: context.c.text, size: 30),
             ],
           ),
         ),
@@ -165,13 +166,13 @@ class AnnouncementDetailScreen extends StatelessWidget {
               Row(children: [
                 const Icon(Icons.calendar_month_outlined, size: 16, color: C.red),
                 const SizedBox(width: 8),
-                Text(fmtDateShort(context.lang, a.date), style: roboto(size: 15, color: const Color(0xFFD6D6D6))),
+                Text(fmtDateShort(context.lang, a.date), style: roboto(size: 15, color: context.isLight ? context.c.grey : const Color(0xFFD6D6D6))),
               ]),
             ]),
             const SizedBox(height: 18),
             Text(a.title, style: roboto(size: 22, weight: FontWeight.w700, height: 1.3)),
             const SizedBox(height: 14),
-            Text(a.body, style: roboto(size: 16, height: 1.55, color: const Color(0xFFE0E0E0))),
+            Text(a.body, style: roboto(size: 16, height: 1.55, color: context.isLight ? context.c.grey : const Color(0xFFE0E0E0))),
             if (context.select((Session s) => s.allows('announcements.manage')))
               OutlinedButton.icon(
                 onPressed: () => context.push('/admin/pengumuman/$id'),
@@ -213,7 +214,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           itemBuilder: (context, i) {
             final n = list[i];
             return Material(
-              color: n.read ? C.surface : const Color(0xFF221214),
+              color: n.read ? context.c.surface : (context.isLight ? const Color(0xFFFFEBEB) : const Color(0xFF221214)),
               borderRadius: BorderRadius.circular(14),
               child: ListTile(
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -221,9 +222,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 leading: Icon(_icon(n.linkType), color: C.red, size: 28),
                 title: Text(n.title, style: roboto(size: 16, weight: n.read ? FontWeight.w500 : FontWeight.w700)),
                 subtitle: Text('${n.body}\n${fmtDateShort(context.lang, n.createdAt)}',
-                    style: roboto(size: 13.5, color: const Color(0xFFBDBDBD), height: 1.4)),
+                    style: roboto(size: 13.5, color: context.isLight ? context.c.grey : const Color(0xFFBDBDBD), height: 1.4)),
                 isThreeLine: true,
-                trailing: const Icon(Icons.chevron_right_rounded, color: C.white),
+                trailing: Icon(Icons.chevron_right_rounded, color: context.c.text),
                 onTap: () async {
                   var readFailed = false;
                   if (!n.read) {
@@ -236,6 +237,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   if (!context.mounted) return;
                   final route = switch (n.linkType) {
                     'tournament' => '/events/${n.linkId}',
+                    'entries' => context.read<Session>().allows('tournaments.manage')
+                        ? '/admin/kejohanan/${n.linkId}/penyertaan'
+                        : null,
                     'results' => context.read<Session>().allows('results.publish')
                         ? '/admin/kejohanan/${n.linkId}/keputusan'
                         : '/events/${n.linkId}/keputusan',
@@ -325,6 +329,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
               controller: _search,
               focusNode: _focus,
               decoration: filledFieldDecoration(
+                context,
                 hint: context.t('gallery_search'),
               ).copyWith(prefixIcon: const Icon(Icons.search)),
               onChanged: (value) =>
@@ -408,7 +413,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                 SizedBox(
                                   width: 92,
                                   height: 126,
-                                  child: BbsaImage(album.coverUrl),
+                                  child: BbsaImage(
+                                    album.coverUrl,
+                                    fallbackUrl: album.coverFullUrl,
+                                  ),
                                 ),
                                 Expanded(
                                   child: Padding(
@@ -440,7 +448,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                           ].join(' · '),
                                           style: roboto(
                                             size: 13,
-                                            color: C.grey,
+                                            color: context.c.grey,
                                           ),
                                         ),
                                         RedButton(
@@ -650,7 +658,10 @@ class _AlbumGridState extends State<_AlbumGrid> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      BbsaImage(photos[index].url),
+                      BbsaImage(
+                        photos[index].thumbUrl ?? photos[index].url,
+                        fallbackUrl: photos[index].url,
+                      ),
                       if (selected) ...[
                         const ColoredBox(color: Colors.black45),
                         const Positioned(
@@ -754,6 +765,17 @@ class _AlbumPhotoViewerState extends State<_AlbumPhotoViewer> {
   void initState() {
     super.initState();
     _transform.addListener(_updateZoom);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _preloadNeighbors());
+  }
+
+  void _preloadNeighbors() {
+    if (!mounted) return;
+    final width = MediaQuery.sizeOf(context).width;
+    for (final index in [_index - 1, _index + 1]) {
+      if (index >= 0 && index < widget.photos.length) {
+        NetImage.preload(context, widget.photos[index].url, width);
+      }
+    }
   }
 
   void _updateZoom() {
@@ -810,7 +832,10 @@ class _AlbumPhotoViewerState extends State<_AlbumPhotoViewer> {
         controller: _pages,
         physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
         itemCount: widget.photos.length,
-        onPageChanged: (index) => setState(() => _index = index),
+        onPageChanged: (index) {
+          setState(() => _index = index);
+          _preloadNeighbors();
+        },
         itemBuilder: (context, index) {
           final photo = widget.photos[index];
           final caption = photo.caption;
@@ -819,6 +844,7 @@ class _AlbumPhotoViewerState extends State<_AlbumPhotoViewer> {
               Expanded(
                 child: ZoomablePhoto(
                   photo.url,
+                  thumbnail: photo.thumbUrl,
                   controller: index == _index ? _transform : null,
                   panEnabled: index == _index && _zoomed,
                 ),
@@ -850,26 +876,32 @@ class CommitteeScreen extends StatelessWidget {
     final repo = context.read<Session>().repo;
     return InnerScaffold(
       title: context.t('about_us'),
-      body: AsyncView<List<CommitteeMember>>(
+      action: context.select((Session s) => s.allows('association.manage'))
+          ? IconButton(
+              tooltip: context.t('about_manage'),
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => context.push('/admin/tentang'),
+            )
+          : null,
+      body: AsyncView<(Map<String, dynamic>, List<CommitteeMember>)>(
         refreshable: true,
-        load: repo.committee,
+        load: () async => (await repo.aboutPage(), await repo.committee()),
         skeleton: true,
-        builder: (context, list, _) => ListView.separated(
+        builder: (context, data, _) {
+          final (about, list) = data;
+          return ListView.separated(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
           itemCount: list.length + 1,
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, index) {
             if (index == 0) {
-              return Padding(
-                padding: const EdgeInsets.all(10),
-                child: Text(context.t('about_intro')),
-              );
+              return AboutPortfolio(about: about);
             }
             final i = index - 1;
             return Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: C.surface,
+                color: context.c.surface,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Row(
@@ -880,10 +912,10 @@ class CommitteeScreen extends StatelessWidget {
                       height: 56,
                       child: list[i].photoUrl == null
                           ? Container(
-                              color: C.surface2,
-                              child: const Icon(
+                              color: context.c.surface2,
+                              child: Icon(
                                 Icons.person,
-                                color: C.grey,
+                                color: context.c.grey,
                                 size: 30,
                               ),
                             )
@@ -915,7 +947,8 @@ class CommitteeScreen extends StatelessWidget {
               ),
             );
           },
-        ),
+        );
+        },
       ),
     );
   }
@@ -942,7 +975,7 @@ class ContactScreen extends StatelessWidget {
           itemBuilder: (context, i) {
             final c = list[i];
             return Material(
-              color: C.surface,
+              color: context.c.surface,
               borderRadius: BorderRadius.circular(14),
               child: ListTile(
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -952,9 +985,9 @@ class ContactScreen extends StatelessWidget {
                   decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(10)),
                   child: Icon(contactIcon(c.kind), color: C.white),
                 ),
-                title: Text(context.t('contact_${c.kind}'), style: roboto(size: 14, color: C.grey)),
+                title: Text(context.t('contact_${c.kind}'), style: roboto(size: 14, color: context.c.grey)),
                 subtitle: Text(c.value, style: roboto(size: 16, weight: FontWeight.w600)),
-                trailing: const Icon(Icons.open_in_new_rounded, color: C.grey, size: 20),
+                trailing: Icon(Icons.open_in_new_rounded, color: context.c.grey, size: 20),
                 onTap: () async {
                   try {
                     if (await launchUrl(contactUri(c), mode: LaunchMode.externalApplication)) return;

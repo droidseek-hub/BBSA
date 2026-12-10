@@ -8,10 +8,11 @@ class ZoomablePhoto extends StatelessWidget {
     this.url, {
     super.key,
     this.controller,
+    this.thumbnail,
     this.panEnabled = true,
   });
 
-  final String? url;
+  final String? url, thumbnail;
   final TransformationController? controller;
   final bool panEnabled;
 
@@ -19,11 +20,19 @@ class ZoomablePhoto extends StatelessWidget {
   Widget build(BuildContext context) => InteractiveViewer(
     transformationController: controller,
     panEnabled: panEnabled,
-    child: SizedBox.expand(child: BbsaImage(url, fit: BoxFit.contain)),
+    child: SizedBox.expand(
+      child: url == null || url!.startsWith('asset:')
+          ? BbsaImage(url, fit: BoxFit.contain)
+          : NetImage(url!, fit: BoxFit.contain, thumbnail: thumbnail),
+    ),
   );
 }
 
-Future<void> showFullScreenPhoto(BuildContext context, String url) {
+Future<void> showFullScreenPhoto(
+  BuildContext context,
+  String url, {
+  WidgetBuilder? action,
+}) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute(
       fullscreenDialog: true,
@@ -31,6 +40,7 @@ Future<void> showFullScreenPhoto(BuildContext context, String url) {
         backgroundColor: Colors.black,
         appBar: AppBar(
           backgroundColor: Colors.black,
+          actions: [if (action != null) action(context)],
           leading: IconButton(
             tooltip: context.t('close'),
             icon: const Icon(Icons.close, color: Colors.white),

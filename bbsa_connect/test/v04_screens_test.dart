@@ -225,8 +225,9 @@ class _Repository implements Repository {
     String id,
     String name,
     String phone,
-    List<EntryPlayer> players,
-  ) async {
+    List<EntryPlayer> players, {
+    String? payMethod,
+  }) async {
     calls++;
     return const EntryResponse(code: 'use_mykad', index: 1);
   }

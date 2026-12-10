@@ -19,14 +19,14 @@ class TabShell extends StatelessWidget {
       (Icons.person, Icons.person_outline, 'tab_profil'),
     ];
     return Scaffold(
-      backgroundColor: C.bg,
+      backgroundColor: context.c.bg,
       body: shell,
       bottomNavigationBar: Container(
         key: const ValueKey('main-tabs'),
         height: 62 + bottom,
-        decoration: const BoxDecoration(
-          color: C.surface,
-          border: Border(top: BorderSide(color: C.border)),
+        decoration: BoxDecoration(
+          color: context.c.surface,
+          border: Border(top: BorderSide(color: context.c.border)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,7 +48,9 @@ class TabShell extends StatelessWidget {
                           Icon(
                             shell.currentIndex == i ? tabs[i].$1 : tabs[i].$2,
                             size: 27,
-                            color: shell.currentIndex == i ? C.red : C.grey,
+                            color: shell.currentIndex == i
+                                ? C.red
+                                : context.c.grey,
                           ),
                           const SizedBox(height: 3),
                           Padding(
@@ -65,7 +67,7 @@ class TabShell extends StatelessWidget {
                                       : FontWeight.w400,
                                   color: shell.currentIndex == i
                                       ? C.red
-                                      : C.grey,
+                                      : context.c.grey,
                                 ),
                               ),
                             ),

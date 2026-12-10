@@ -99,6 +99,7 @@ class _EditDialogState extends State<_EditDialog> {
                 isExpanded: true,
                 initialValue: input.value,
                 decoration: filledFieldDecoration(
+                  context,
                   label: context.t(input.label),
                   errorText: fieldError(input),
                 ),
@@ -119,6 +120,7 @@ class _EditDialogState extends State<_EditDialog> {
                 enabled: !_busy,
                 keyboardType: input.keyboard,
                 decoration: filledFieldDecoration(
+                  context,
                   label: context.t(input.label),
                   errorText: fieldError(input),
                 ),
@@ -274,11 +276,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           context: context,
           builder: (context) => Dialog(
             child: InteractiveViewer(
-              child: Image.network(
-                url,
-                cacheWidth: imageCacheWidth(context, MediaQuery.sizeOf(context).width - 80),
-                errorBuilder: (_, _, _) => Text(context.t('error_generic')),
-              ),
+              child: NetImage(url, fit: BoxFit.contain),
             ),
           ),
         );
@@ -295,6 +293,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
 
   Future<void> _record(Repository repo) async {
     final status = await showModalBottomSheet<PaymentStatus>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       isDismissible: false,
@@ -399,6 +398,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
                 TextButton(
                   onPressed: () async {
                     final cleanedUp = await showModalBottomSheet<bool>(
+                      useRootNavigator: true,
                       context: context,
                       isScrollControlled: true,
                       isDismissible: false,
@@ -533,7 +533,7 @@ class _AuditScreenState extends State<AuditScreen> {
             padding: const EdgeInsets.all(16),
             child: DropdownButtonFormField<String>(
               initialValue: _table ?? '',
-              decoration: filledFieldDecoration(),
+              decoration: filledFieldDecoration(context),
               items: [
                 DropdownMenuItem(
                   value: '',

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show NetworkAssetBundle;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
+import 'photo_encoding.dart';
 import 'clubs_api.dart';
 import 'repository.dart';
 
@@ -101,13 +102,90 @@ class SupabaseRepository implements Repository {
   }
 
   @override
-  Future<EntryResponse> registerEntry(String id, String name, String phone, List<EntryPlayer> players) => _guard(() async {
+  Future<EntryResponse> registerEntry(String id, String name, String phone, List<EntryPlayer> players, {String? payMethod}) => _guard(() async {
     final row = await _sb.rpc('register_entry', params: {
       'p_tournament_id': id, 'p_team_name': name, 'p_contact_phone': phone,
+      'p_pay_method': payMethod,
       'p_players': players.map((player) => player.toJson()).toList(),
     });
     return EntryResponse.fromJson(row as Map<String, dynamic>);
   });
+
+  @override
+  Future<Map<String, dynamic>> entryPayment(String call, String id, String code,
+      [Map<String, dynamic> fields = const {}]) => _guard(() async {
+    final row = await _sb.rpc(call, params: {
+      'p_entry_id': id, 'p_pay_code': code, ...fields,
+    }) as Map<String, dynamic>;
+    if (row['ok'] != true) throw AppException(row['code'] as String);
+    return row['payment'] as Map<String, dynamic>? ?? {};
+  });
+
+  @override
+  Future<List<Map<String, dynamic>>> entryPayments(String tournamentId) =>
+      _guard(() async => await _sb.from('entry_payments')
+          .select('entry_id, method, amount, receipt_at, receipt_path, paid_at')
+          .eq('tournament_id', tournamentId));
+
+  @override
+  Future<void> markEntryPaid(String id, bool paid, String? method) =>
+      _mutation('mark_entry_paid', {
+        'p_entry_id': id, 'p_paid': paid, 'p_method': method,
+      });
+
+  @override
+  Future<String> paymentFileUrl(String bucket, String path) =>
+      _guard(() => _sb.storage.from(bucket).createSignedUrl(path, 600));
+
+  @override
+  Future<void> uploadEntryReceipt(String path, Uint8List bytes, String type) =>
+      _guard(() async {
+        await _sb.storage.from('entry_receipts').uploadBinary(path, bytes,
+            fileOptions: FileOptions(contentType: type, cacheControl: '31536000', upsert: false));
+      });
+
+  @override
+  Future<Map<String, dynamic>> aboutPage() => _guard(() async {
+    final row = await _sb.from('about_page').select().eq('id', 1).maybeSingle() ?? <String, dynamic>{};
+    if (row['photo_path'] case final String path when path.isNotEmpty) {
+      row['photo_url'] = _sb.storage.from('about').getPublicUrl(path);
+    }
+    return row;
+  });
+
+  @override
+  Future<void> saveAbout(Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto) =>
+      _guard(() async {
+        final bucket = _sb.storage.from('about');
+        final path = photo == null ? null : 'leader_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        if (path != null) {
+          await bucket.uploadBinary(path, photo!,
+              fileOptions: const FileOptions(contentType: 'image/jpeg', cacheControl: '31536000'));
+        }
+        try {
+          final row = await _sb.from('about_page')
+              .update({...fields, 'photo_path': ?path})
+              .eq('id', 1).select('id').maybeSingle();
+          if (row == null) throw const AppException('not_authorized');
+        } catch (error) {
+          if (path != null) {
+            try {
+              await bucket.remove([path]);
+            } catch (_) {
+              // Preserve the row update error.
+            }
+          }
+          if (error is PostgrestException && error.code == '22001') throw const AppException('about_too_long');
+          rethrow;
+        }
+        if (path != null && oldPhoto != null && oldPhoto != path) {
+          try {
+            await bucket.remove([oldPhoto]);
+          } on StorageException {
+            // Old images can be cleaned up independently of the saved page.
+          }
+        }
+      });
 
   @override
   Future<List<PublicEntry>> publicEntries(String id) => _guard(() async {
@@ -195,7 +273,7 @@ class SupabaseRepository implements Repository {
       final timestamp = DateTime.now().microsecondsSinceEpoch;
       next = 'club-logos/$id/$timestamp.png';
       try {
-        await storage.uploadBinary(next, png, fileOptions: const FileOptions(contentType: 'image/png'));
+        await storage.uploadBinary(next, png, fileOptions: const FileOptions(contentType: 'image/png', cacheControl: '31536000'));
       } on StorageException catch (error) {
         if (error.statusCode == '400' || error.statusCode == '413' || error.statusCode == '415') {
           throw const AppException('bad_image');
@@ -423,7 +501,7 @@ class SupabaseRepository implements Repository {
       }
       newPath = 'duitnow_${_uuid()}.png';
       await bucket.uploadBinary(newPath, qrPng,
-        fileOptions: const FileOptions(contentType: 'image/png'));
+        fileOptions: const FileOptions(contentType: 'image/png', cacheControl: '31536000'));
     }
 
     var update = _sb.from('payment_info').update({
@@ -495,7 +573,7 @@ class SupabaseRepository implements Repository {
   Future<String> uploadReceipt(Uint8List bytes, String extension) => _guard(() async {
     if (bytes.length > 5 * 1024 * 1024) throw const AppException('receipt_too_large');
     final path = '${_sb.auth.currentUser!.id}/${_uuid()}.$extension';
-    await _sb.storage.from('receipts').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: _mime(extension)));
+    await _sb.storage.from('receipts').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: _mime(extension), cacheControl: '31536000'));
     return path;
   });
 
@@ -617,16 +695,22 @@ class SupabaseRepository implements Repository {
   Future<List<Album>> albums() => _guard(() async {
         final rows = await _sb
             .from('gallery_albums')
-            .select('id, title, event_date, cover_path, tournament_id, tournaments(title), gallery_photos(count)')
+            .select('id, title, event_date, cover_path, cover_thumb_path, tournament_id, tournaments(title), gallery_photos(count)')
             .order('event_date', ascending: false);
-        final urls = await _albumUrls(rows.map((row) => row['cover_path'] as String?).nonNulls);
+        final urls = await _albumUrls(
+          rows.expand((row) => [
+            row['cover_thumb_path'] as String?,
+            row['cover_path'] as String?,
+          ]).nonNulls,
+        );
         return [
           for (final r in rows)
             Album(
               id: r['id'] as String,
               title: r['title'] as String,
               date: r['event_date'] == null ? null : DateTime.parse(r['event_date'] as String),
-              coverUrl: urls[r['cover_path']],
+              coverUrl: urls[r['cover_thumb_path'] ?? r['cover_path']],
+              coverFullUrl: urls[r['cover_path']],
               tournamentId: r['tournament_id'] as String?,
               tournamentTitle: r['tournaments']?['title'] as String?,
               coverPath: r['cover_path'] as String?,
@@ -637,11 +721,11 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<List<Photo>> photos(String albumId) => _guard(() async {
-        final rows = await _sb.from('gallery_photos').select('path, caption').eq('album_id', albumId).order('sort', ascending: true);
-        final urls = await _albumUrls(rows.map((row) => row['path'] as String));
+        final rows = await _sb.from('gallery_photos').select('path, thumb_path, caption').eq('album_id', albumId).order('sort', ascending: true);
+        final urls = await _albumUrls(rows.expand((row) => [row['path'] as String, ?(row['thumb_path'] as String?)]));
         return [
           for (final row in rows)
-            Photo(path: row['path'] as String, url: urls[row['path']] ?? '', caption: row['caption'] as String?),
+            Photo(path: row['path'] as String, url: urls[row['path']] ?? '', caption: row['caption'] as String?, thumbUrl: urls[row['thumb_path']]),
         ];
       });
 
@@ -659,7 +743,20 @@ class SupabaseRepository implements Repository {
   @override
   Future<String> uploadAlbumPhoto(String albumId, Uint8List bytes, String extension) => _guard(() async {
     final path = '$albumId/${_uuid()}.$extension';
-    await _sb.storage.from('albums').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: _mime(extension)));
+    final thumbnail = await resizePhoto(bytes, 480, 75);
+    final bucket = _sb.storage.from('albums');
+    await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: _mime(extension), cacheControl: '31536000'));
+    try {
+      await bucket.uploadBinary(_thumbnailPath(path), thumbnail,
+          fileOptions: const FileOptions(contentType: 'image/jpeg', cacheControl: '31536000'));
+    } catch (_) {
+      try {
+        await bucket.remove([path]);
+      } catch (_) {
+        // Album deletion can clean up the orphan.
+      }
+      rethrow;
+    }
     return path;
   });
 
@@ -858,7 +955,10 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<String> saveAlbum(String? id, {required String title, DateTime? date, String? coverUrl, String? tournamentId}) => _guard(() async {
+        final cover = coverUrl == null || id == null ? null : await _sb.from('gallery_photos')
+            .select('thumb_path').eq('album_id', id).eq('path', coverUrl).maybeSingle();
         final fields = {
+          'cover_thumb_path': cover?['thumb_path'],
           'title': title.trim(),
           'event_date': date == null ? null : _day(date),
           'cover_path': coverUrl,
@@ -874,10 +974,31 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<void> deleteAlbum(String id) => _guard(() async {
-        final photos = await _sb.from('gallery_photos').select('path').eq('album_id', id);
-        final album = await _sb.from('gallery_albums').select('cover_path').eq('id', id).single();
-        final paths = {for (final row in photos) row['path'] as String, ?(album['cover_path'] as String?)};
-        if (paths.isNotEmpty) await _sb.storage.from('albums').remove(paths.toList());
+        final bucket = _sb.storage.from('albums');
+        const pageSize = 100;
+        final folders = [id];
+        final paths = <String>[];
+        while (folders.isNotEmpty) {
+          final folder = folders.removeLast();
+          for (var offset = 0; ; offset += pageSize) {
+            final objects = await bucket.list(
+              path: folder,
+              searchOptions: SearchOptions(limit: pageSize, offset: offset),
+            );
+            for (final object in objects) {
+              final path = '$folder/${object.name}';
+              if (object.id == null) {
+                folders.add(path);
+              } else {
+                paths.add(path);
+              }
+            }
+            if (objects.length < pageSize) break;
+          }
+        }
+        for (var offset = 0; offset < paths.length; offset += pageSize) {
+          await bucket.remove(paths.sublist(offset, min(offset + pageSize, paths.length)));
+        }
         await _sb.from('gallery_albums').delete().eq('id', id);
       });
 
@@ -885,13 +1006,13 @@ class SupabaseRepository implements Repository {
   Future<List<AdminPhoto>> adminPhotos(String albumId) => _guard(() async {
         final rows = await _sb
             .from('gallery_photos')
-            .select('id, path')
+            .select('id, path, thumb_path')
             .eq('album_id', albumId)
             .order('sort', ascending: true);
-        final urls = await _albumUrls(rows.map((row) => row['path'] as String));
+        final urls = await _albumUrls(rows.expand((row) => [row['path'] as String, ?(row['thumb_path'] as String?)]));
         return [
           for (final row in rows)
-            AdminPhoto(id: row['id'] as String, path: row['path'] as String, url: urls[row['path']] ?? ''),
+            AdminPhoto(id: row['id'] as String, path: row['path'] as String, url: urls[row['path']] ?? '', thumbPath: row['thumb_path'] as String?, thumbUrl: urls[row['thumb_path']]),
         ];
       });
 
@@ -906,10 +1027,10 @@ class SupabaseRepository implements Repository {
             .limit(1);
         var sort = last.isEmpty ? 0 : last.first['sort'] as int;
         await _sb.from('gallery_photos').insert([
-          for (final u in urls) {'album_id': albumId, 'path': u, 'sort': ++sort},
+          for (final u in urls) {'album_id': albumId, 'path': u, 'thumb_path': _thumbnailPath(u), 'sort': ++sort},
         ]);
         // First photos of an album without a cover become its cover.
-        await _sb.from('gallery_albums').update({'cover_path': urls.first}).eq('id', albumId).isFilter('cover_path', null);
+        await _sb.from('gallery_albums').update({'cover_path': urls.first, 'cover_thumb_path': _thumbnailPath(urls.first)}).eq('id', albumId).isFilter('cover_path', null);
       });
 
   StaffMember _staff(Map<String, dynamic> r) => StaffMember(
@@ -940,8 +1061,8 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<void> deletePhoto(AdminPhoto photo) => _guard(() async {
-        await _sb.storage.from('albums').remove([photo.path]);
-        await _sb.from('gallery_albums').update({'cover_path': null}).eq('cover_path', photo.path);
+        await _sb.storage.from('albums').remove([photo.path, ?photo.thumbPath]);
+        await _sb.from('gallery_albums').update({'cover_path': null, 'cover_thumb_path': null}).eq('cover_path', photo.path);
         await _sb.from('gallery_photos').delete().eq('id', photo.id);
       });
 }
@@ -959,3 +1080,5 @@ String _uuid() {
   final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
   return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
 }
+
+String _thumbnailPath(String path) => '${path.substring(0, path.lastIndexOf('.'))}_t.jpg';

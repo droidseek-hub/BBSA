@@ -44,7 +44,7 @@ class BbsaDrawer extends StatelessWidget {
     }
 
     return Drawer(
-      backgroundColor: const Color(0xFF0E0F11),
+      backgroundColor: context.c.drawer,
       child: SafeArea(
         child: ListView(
           padding: EdgeInsets.zero,
@@ -73,7 +73,7 @@ class BbsaDrawer extends StatelessWidget {
                         if (position != null)
                           Text(
                             context.t('position_$position'),
-                            style: roboto(size: 14, color: C.grey),
+                            style: roboto(size: 14, color: context.c.grey),
                           ),
                       ],
                     ),
@@ -81,7 +81,7 @@ class BbsaDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(color: C.border, height: 1),
+            Divider(color: context.c.border, height: 1),
             if (isClub)
               _item(
                 Icons.badge_outlined,
@@ -111,6 +111,10 @@ class BbsaDrawer extends StatelessWidget {
                 context.t('change_password'),
                 () => go('/tukar-kata-laluan'),
               ),
+            _item(Icons.calendar_month, context.t('takwim'), () {
+              Navigator.of(context).pop();
+              context.go('/takwim');
+            }),
             if (hasNotices)
               _item(
                 Icons.notifications_none_rounded,
@@ -130,13 +134,16 @@ class BbsaDrawer extends StatelessWidget {
                 context.t('menu_admin'),
                 () => go('/admin'),
               ),
-            const AppUpdateTile(closeDrawer: true),
-            const Divider(color: C.border, height: 24),
+            Divider(color: context.c.border, height: 24),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
               child: Text(
                 context.t('language'),
-                style: roboto(size: 13, color: C.grey, weight: FontWeight.w500),
+                style: roboto(
+                  size: 13,
+                  color: context.c.grey,
+                  weight: FontWeight.w500,
+                ),
               ),
             ),
             Padding(
@@ -149,7 +156,7 @@ class BbsaDrawer extends StatelessWidget {
                 onChanged: (i) => settings.setLang(Lang.values[i]),
               ),
             ),
-            const SizedBox(height: 16),
+            const ThemeSetting(),
             if (accessPending)
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -165,7 +172,19 @@ class BbsaDrawer extends StatelessWidget {
                 Navigator.of(context).pop();
                 await session.signOut();
               }),
-            const SizedBox(height: 8),
+            ListTile(
+              dense: true,
+              title: Text(
+                context.t('update_installed_version', {'version': '0.6.1'}),
+                style: roboto(size: 12, color: context.c.grey),
+              ),
+              onTap: () {
+                final updater = context.read<AppUpdateController?>();
+                final root = Navigator.of(context, rootNavigator: true).context;
+                Scaffold.of(context).closeDrawer();
+                updater?.check(root, manual: true);
+              },
+            ),
           ],
         ),
       ),

@@ -271,27 +271,28 @@ class AppNotification {
 }
 
 class Album {
-  const Album({required this.id, required this.title, required this.date, required this.coverUrl, this.coverPath, this.tournamentId, this.tournamentTitle, required this.count});
+  const Album({required this.id, required this.title, required this.date, required this.coverUrl, this.coverFullUrl, this.coverPath, this.tournamentId, this.tournamentTitle, required this.count});
   final String? coverPath, tournamentId, tournamentTitle;
   final String id;
   final String title;
   final DateTime? date;
-  final String? coverUrl;
+  final String? coverUrl, coverFullUrl;
   final int count;
 }
 
 class Photo {
-  const Photo({required this.url, required this.path, this.caption});
+  const Photo({required this.url, required this.path, this.caption, this.thumbUrl});
   final String path;
   final String url;
-  final String? caption;
+  final String? caption, thumbUrl;
 }
 
 // ------------------------------------------------------------------- admin
 
 /// A gallery photo as the admin screens see it (with id, for delete/cover).
 class AdminPhoto {
-  const AdminPhoto({required this.id, required this.url, required this.path});
+  final String? thumbPath, thumbUrl;
+  const AdminPhoto({required this.id, required this.url, required this.path, this.thumbPath, this.thumbUrl});
   final String path;
   final String id;
   final String url;

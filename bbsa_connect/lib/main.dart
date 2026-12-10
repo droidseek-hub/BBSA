@@ -32,7 +32,10 @@ const _simInsets = bool.fromEnvironment('SIM_INSETS');
 Widget _withPhoneInsets(BuildContext context, Widget? child) {
   final mq = MediaQuery.of(context);
   const pad = EdgeInsets.only(top: 47, bottom: 34);
-  return MediaQuery(data: mq.copyWith(padding: pad, viewPadding: pad), child: child!);
+  return MediaQuery(
+    data: mq.copyWith(padding: pad, viewPadding: pad),
+    child: child!,
+  );
 }
 
 Future<void> main() async {
@@ -63,26 +66,31 @@ class _NotConfiguredApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: Scaffold(
-          backgroundColor: C.bg,
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(
-                'BBSA Connect belum dikonfigurasi.\n'
-                'BBSA Connect has not been configured.',
-                textAlign: TextAlign.center,
-                style: roboto(size: 16, color: C.white),
-              ),
-            ),
+    debugShowCheckedModeBanner: false,
+    home: Scaffold(
+      backgroundColor: AppColors.dark.bg,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            'BBSA Connect belum dikonfigurasi.\n'
+            'BBSA Connect has not been configured.',
+            textAlign: TextAlign.center,
+            style: roboto(size: 16, color: C.white),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class BbsaApp extends StatefulWidget {
-  const BbsaApp({super.key, required this.settings, required this.session, this.updater});
+  const BbsaApp({
+    super.key,
+    required this.settings,
+    required this.session,
+    this.updater,
+  });
   final AppSettings settings;
   final Session session;
   final AppUpdateController? updater;
@@ -93,19 +101,44 @@ class BbsaApp extends StatefulWidget {
 
 class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
-  late final GoRouter _router = buildRouter(widget.session, widget.settings);
+  final _updateRoutes = UpdateRouteObserver();
+  late final GoRouter _router = buildRouter(
+    widget.session,
+    widget.settings,
+    observers: [_updateRoutes],
+  );
+
+  void _checkForUpdate({bool startup = false, bool pendingOnly = false}) {
+    if (!mounted) return;
+    final context = _router.routerDelegate.navigatorKey.currentContext;
+    if (context != null) {
+      widget.updater?.check(
+        context,
+        startup: startup,
+        pendingOnly: pendingOnly,
+      );
+    }
+  }
+
+  void _schedulePendingUpdate() {
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _checkForUpdate(pendingOnly: true),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.updater != null) {
+      _updateRoutes.onTopChanged = _schedulePendingUpdate;
+      _router.routerDelegate.addListener(_schedulePendingUpdate);
+    }
     widget.session.accessError.addListener(_showAccessError);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showAccessError());
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final context = _router.routerDelegate.navigatorKey.currentContext;
-      if (context != null) widget.updater?.check(context);
-    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _checkForUpdate(startup: true),
+    );
   }
 
   void _showAccessError() {
@@ -122,19 +155,25 @@ class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
   void dispose() {
     widget.session.accessError.removeListener(_showAccessError);
     WidgetsBinding.instance.removeObserver(this);
+    _router.routerDelegate.removeListener(_schedulePendingUpdate);
+    _updateRoutes.onTopChanged = null;
     _router.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.session.refreshCachedData();
+    if (state == AppLifecycleState.resumed) {
+      widget.session.refreshCachedData();
+      _checkForUpdate();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider<UpdateRouteObserver>.value(value: _updateRoutes),
         Provider<AppUpdateController?>.value(value: widget.updater),
         ChangeNotifierProvider.value(value: widget.settings),
         ChangeNotifierProvider.value(value: widget.session),
@@ -143,13 +182,18 @@ class _BbsaAppState extends State<BbsaApp> with WidgetsBindingObserver {
         builder: (context, settings, _) => MaterialApp.router(
           title: 'BBSA',
           debugShowCheckedModeBanner: false,
-          theme: buildTheme(),
+          theme: buildTheme(brightness: Brightness.light),
+          darkTheme: buildTheme(brightness: Brightness.dark),
+          themeMode: settings.themeMode,
           locale: Locale(settings.lang.name),
           supportedLocales: const [Locale('ms'), Locale('en')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           routerConfig: _router,
           scaffoldMessengerKey: _messenger,
-          builder: _simInsets ? _withPhoneInsets : null,
+          builder: (context, child) => AnnotatedRegion(
+            value: context.systemBars,
+            child: _simInsets ? _withPhoneInsets(context, child) : child!,
+          ),
         ),
       ),
     );

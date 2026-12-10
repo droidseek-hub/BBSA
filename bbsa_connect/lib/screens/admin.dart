@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/breakpoints.dart';
 import '../core/format.dart';
@@ -19,6 +20,7 @@ import '../widgets/common.dart';
 import '../widgets/photo_crop.dart';
 import '../widgets/tournament_date_filter.dart';
 import '../widgets/tournament_info.dart';
+import 'entry_payment.dart';
 import 'player_picker.dart';
 
 // Officer tournament, gallery, and account management.
@@ -48,11 +50,11 @@ Future<bool> _confirm(BuildContext context, String title, String body, {String a
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
-      backgroundColor: C.surface,
+      backgroundColor: context.c.surface,
       title: Text(title, style: roboto(size: 18, weight: FontWeight.w700)),
-      content: Text(body, style: roboto(size: 15, color: const Color(0xFFCFCFCF))),
+      content: Text(body, style: roboto(size: 15, color: context.isLight ? context.c.grey : const Color(0xFFCFCFCF))),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.t('cancel'), style: roboto(size: 15, color: C.grey))),
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(c.t('cancel'), style: roboto(size: 15, color: context.c.grey))),
         TextButton(onPressed: () => Navigator.pop(c, true), child: Text(c.t(action), style: roboto(size: 15, color: C.red, weight: FontWeight.w700))),
       ],
     ),
@@ -84,7 +86,7 @@ class _Field extends StatelessWidget {
         cursorColor: C.red,
         style: roboto(size: 16, weight: FontWeight.w500),
         validator: required ? (v) => (v == null || v.trim().isEmpty) ? context.tr('required') : null : null,
-        decoration: filledFieldDecoration(label: label, hint: hint),
+        decoration: filledFieldDecoration(context, label: label, hint: hint),
       ),
     );
   }
@@ -104,7 +106,7 @@ class _DateTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: C.surface2,
+        color: context.c.surface2,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -127,7 +129,7 @@ class _DateTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(label, style: roboto(size: 13, color: C.grey)),
+                      Text(label, style: roboto(size: 13, color: context.c.grey)),
                       const SizedBox(height: 2),
                       Text(value == null ? context.t('not_set') : fmtDate(context.lang, value!),
                           style: roboto(size: 16, weight: FontWeight.w500)),
@@ -135,7 +137,7 @@ class _DateTile extends StatelessWidget {
                   ),
                 ),
                 if (optional && value != null)
-                  IconButton(onPressed: () => onChanged(null), icon: const Icon(Icons.close, color: C.grey, size: 20))
+                  IconButton(onPressed: () => onChanged(null), icon: Icon(Icons.close, color: context.c.grey, size: 20))
                 else
                   const SizedBox(height: 40),
               ],
@@ -154,7 +156,7 @@ class _Label extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 8),
-        child: Text(text, style: roboto(size: 14, weight: FontWeight.w700, color: C.grey)),
+        child: Text(text, style: roboto(size: 14, weight: FontWeight.w700, color: context.c.grey)),
       );
 }
 
@@ -172,7 +174,7 @@ class _Tile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: C.surface,
+        color: context.c.surface,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -195,13 +197,13 @@ class _Tile extends StatelessWidget {
                       Text(title, style: roboto(size: 16, weight: FontWeight.w700)),
                       if (subtitle != null) ...[
                         const SizedBox(height: 3),
-                        Text(subtitle!, style: roboto(size: 13.5, color: C.grey)),
+                        Text(subtitle!, style: roboto(size: 13.5, color: context.c.grey)),
                       ],
                       ...details,
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: C.grey),
+                Icon(Icons.chevron_right_rounded, color: context.c.grey),
               ],
             ),
           ),
@@ -233,7 +235,7 @@ class _FormBody extends StatelessWidget {
                 if (error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(error!, textAlign: TextAlign.center, style: roboto(size: 14, color: const Color(0xFFFF6B6B))),
+                    child: Text(error!, textAlign: TextAlign.center, style: roboto(size: 14, color: context.errorTextColor)),
                   ),
                 action,
               ],
@@ -290,6 +292,9 @@ class AdminHomeScreen extends StatelessWidget {
       ),
       ('audit_log', '/admin/log', Icons.history, ['audit.read']),
       (
+        'about_manage', '/admin/tentang', Icons.info_outline, ['association.manage'],
+      ),
+      (
         'contact_manage',
         '/admin/hubungi',
         Icons.contact_phone_outlined,
@@ -318,37 +323,43 @@ class AdminHomeScreen extends StatelessWidget {
                   itemCount: dashboard.tournaments.length,
                   itemBuilder: (context, i) {
                     final t = dashboard.tournaments[i];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.emoji_events_outlined,
-                        color: C.red,
-                      ),
-                      title: Text(
-                        t.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(fmtDateShort(context.lang, t.startsOn)),
-                      trailing: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            context.t('dashboard_team_count', {
-                              'count': t.entries,
-                            }),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 32),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    return Row(
+                      children: [
+                        const Icon(Icons.emoji_events_outlined, color: C.red),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              t.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            onPressed: () =>
-                                context.push('/admin/kejohanan/${t.id}'),
-                            child: Text(context.t('dashboard_manage')),
+                            subtitle: Text(
+                              fmtDateShort(context.lang, t.startsOn),
+                            ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 16),
+                        Column(
+                          children: [
+                            Text(
+                              context.t('dashboard_team_count', {
+                                'count': t.entries,
+                              }),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () =>
+                                  context.push('/admin/kejohanan/${t.id}'),
+                              child: Text(context.t('dashboard_manage')),
+                            ),
+                          ],
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -391,7 +402,7 @@ class AdminHomeScreen extends StatelessWidget {
 
     return InnerScaffold(
       title: context.t('admin_title'),
-      background: C.bg,
+      background: context.c.bg,
       body: !perms.contains('tournaments.manage')
           ? page(null, null)
           : AsyncView<(OfficerDashboard, int?)>(
@@ -467,7 +478,7 @@ class _DashboardOverview extends StatelessWidget {
                   ),
                   Text(
                     context.t('dashboard_subtitle'),
-                    style: const TextStyle(color: C.grey),
+                    style: TextStyle(color: context.c.grey),
                   ),
                 ],
               ),
@@ -573,7 +584,7 @@ class _DashboardTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: C.surface,
+    color: context.c.surface,
     borderRadius: BorderRadius.circular(12),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
@@ -639,7 +650,7 @@ class _RegistrationTrend extends StatelessWidget {
         if (peak == 0)
           Text(
             context.t('dashboard_no_entries'),
-            style: const TextStyle(color: C.grey),
+            style: TextStyle(color: context.c.grey),
           )
         else
           Row(
@@ -733,7 +744,12 @@ class _AdminTournamentsScreenState extends State<AdminTournamentsScreen> {
                 itemCount: list.length,
                 itemBuilder: (context, index) {
                   final t = list[index];
-                  final fee = formatFee(t.entryFee, lang: context.lang);
+                  final amount = formatFee(t.entryFee, lang: context.lang);
+                  final fee = switch (t.entryFee) {
+                    null => null,
+                    0 => context.t('entry_fee_free'),
+                    _ => context.t('entry_fee_paid', {'amount': amount!}),
+                  };
                   return
                     _Tile(
                       icon: Icons.emoji_events_outlined,
@@ -868,7 +884,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
         content: Form(
           key: form,
           child: TextFormField(
-            decoration: filledFieldDecoration(label: dialog.t('cancellation_reason')),
+            decoration: filledFieldDecoration(context, label: dialog.t('cancellation_reason')),
             maxLines: 3,
             onChanged: (value) => reason = value.trim(),
             validator: (_) => reason.isEmpty ? dialog.t('reason_required') : null,
@@ -1049,7 +1065,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                     child: DropdownButtonFormField<String>(
                       initialValue: _hostId ?? '',
                       isExpanded: true,
-                      decoration: _dropdownDecoration(context.t('host')),
+                      decoration: _dropdownDecoration(context, context.t('host')),
                       items: [
                         const DropdownMenuItem(value: '', child: _HostOption(name: 'BBSA', bbsa: true)),
                         for (final club in _clubs)
@@ -1064,7 +1080,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: DropdownButtonFormField<String>(
                       initialValue: _category, isExpanded: true,
-                      decoration: _dropdownDecoration(context.t('category')),
+                      decoration: _dropdownDecoration(context, context.t('category')),
                       items: [for (final category in categorySizes.keys)
                         DropdownMenuItem(value: category, child: Text(context.t('category_$category')))],
                       onChanged: _busy ? null : (value) => setState(() => _category = value),
@@ -1076,7 +1092,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                     child: TextFormField(
                       controller: _entryFee,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: filledFieldDecoration(label: context.t('entry_fee_field')).copyWith(
+                      decoration: filledFieldDecoration(context, label: context.t('entry_fee_field')).copyWith(
                         helperText: context.t('entry_fee_help'),
                         helperMaxLines: 3,
                       ),
@@ -1130,7 +1146,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   }
 }
 
-InputDecoration _dropdownDecoration(String label) => filledFieldDecoration().copyWith(
+InputDecoration _dropdownDecoration(BuildContext context, String label) => filledFieldDecoration(context).copyWith(
   floatingLabelBehavior: FloatingLabelBehavior.always,
   // Keep the floating label below the outline's top edge.
   label: Transform.translate(offset: const Offset(0, 10), child: Text(label)),
@@ -1164,7 +1180,7 @@ class _ImagePickerBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: C.surface2,
+      color: context.c.surface2,
       borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1180,9 +1196,9 @@ class _ImagePickerBox extends StatelessWidget {
                 Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.add_photo_alternate_outlined, color: C.grey, size: 40),
+                    Icon(Icons.add_photo_alternate_outlined, color: context.c.grey, size: 40),
                     const SizedBox(height: 8),
-                    Text(context.t('add_poster'), style: roboto(size: 14, color: C.grey)),
+                    Text(context.t('add_poster'), style: roboto(size: 14, color: context.c.grey)),
                   ],
                 ),
               if (uploading) Container(color: const Color(0x99000000), child: const Center(child: CircularProgressIndicator())),
@@ -1204,27 +1220,183 @@ class _ImagePickerBox extends StatelessWidget {
   }
 }
 
-class TournamentEntriesScreen extends StatelessWidget {
-  const TournamentEntriesScreen({super.key, required this.id});
+class TournamentEntriesScreen extends StatefulWidget {
+  const TournamentEntriesScreen({super.key, required this.id, this.host = false});
   final String id;
+  final bool host;
+
+  @override
+  State<TournamentEntriesScreen> createState() => _TournamentEntriesScreenState();
+}
+
+class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
+  int _filter = 0;
+  final _busyEntries = <String>{};
+
+  bool _paid(Map<String, dynamic>? payment) => payment?['paid_at'] != null;
+  bool _waiting(Map<String, dynamic>? payment) => !_paid(payment) &&
+      payment?['method'] == 'qr' && payment?['receipt_path'] != null;
+
+  Widget _chip(BuildContext context, Map<String, dynamic>? payment, {bool busy = false}) {
+    final method = payment?['method'] == 'cash' ? local(context, 'Tunai', 'Cash') : 'QR';
+    final (label, color, icon) = switch (payment) {
+      null => (local(context, 'Belum pilih', 'No method chosen'), context.c.grey, Icons.remove_circle_outline),
+      _ when _paid(payment) => (local(context, 'Sudah bayar · $method', 'Paid · $method'), C.green, Icons.check_circle_outline),
+      _ when _waiting(payment) => (local(context, 'QR · Resit dihantar', 'QR · Receipt sent'), C.amber, Icons.receipt_long),
+      _ => (local(context, '$method · Belum bayar', '$method · Unpaid'), C.amber, Icons.schedule),
+    };
+    final amount = (payment?['amount'] as num?)?.toStringAsFixed(2);
+    return Chip(
+      label: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [Text(label), Text(amount == null ? '—' : 'RM$amount')],
+      ),
+      avatar: busy
+          ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          : Icon(icon, color: color, size: 18),
+    );
+  }
+
+  Future<void> _openEntry(BuildContext context, EntryRow entry,
+      Map<String, dynamic>? payment, double? fee, Future<void> Function() reload) async {
+    if (_busyEntries.contains(entry.id)) return;
+    final repo = _repo(context);
+    final receipt = payment?['receipt_path'] as String?;
+    final choice = await showModalBottomSheet<(bool, String?)>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => FractionallySizedBox(
+        heightFactor: .85,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(entry.teamName, style: roboto(size: 21, weight: FontWeight.w700)),
+            if (entry.phone != null) Text(entry.phone!),
+            for (final player in entry.players) ...[
+              Text([player.name, ?player.id, ?player.country].join(' · ')),
+              if (player.checkOnSite) Chip(label: Text(sheet.t('check_on_site'))),
+            ],
+            const Divider(),
+            Align(alignment: Alignment.centerLeft, child: _chip(sheet, payment)),
+            if ((payment?['amount'] as num? ?? fee) case final amount?)
+              Text('${sheet.t('entry_fee')} RM${amount.toStringAsFixed(2)}'),
+            if (payment?['receipt_at'] case final String time when receipt != null)
+              Text(local(sheet, 'Resit dihantar: ${DateTime.tryParse(time)?.toLocal() ?? time}',
+                  'Receipt sent: ${DateTime.tryParse(time)?.toLocal() ?? time}')),
+            if (receipt != null)
+              if (receipt.toLowerCase().endsWith('.pdf'))
+                OutlinedButton(
+                  onPressed: () async {
+                    try {
+                      final url = await repo.paymentFileUrl('entry_receipts', receipt);
+                      if (!sheet.mounted) return;
+                      if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) {
+                        throw const AppException('error_generic');
+                      }
+                    } catch (_) {
+                      if (sheet.mounted) showSnack(sheet, sheet.tr('error_generic'));
+                    }
+                  },
+                  child: Text(local(sheet, 'Buka PDF', 'Open PDF')),
+                )
+              else
+                AsyncView<String>(
+                  load: () => repo.paymentFileUrl('entry_receipts', receipt),
+                  builder: (_, url, _) => SizedBox(height: 190, child: BbsaImage(url, fit: BoxFit.contain)),
+                ),
+            for (final (paid, method, label) in [
+              (true, 'cash', local(sheet, 'Tandakan sudah bayar (Tunai)', 'Mark as paid (Cash)')),
+              (true, 'qr', local(sheet, 'Tandakan sudah bayar (QR)', 'Mark as paid (QR)')),
+              if (_paid(payment))
+                (false, null, local(sheet, 'Batal tanda bayar', 'Undo payment confirmation')),
+            ])
+              OutlinedButton(
+                onPressed: () async {
+                  if (await _confirm(sheet, label, entry.teamName, action: 'confirm_action') && sheet.mounted) {
+                    Navigator.pop(sheet, (paid, method));
+                  }
+                },
+                child: Text(label, textAlign: TextAlign.center),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    setState(() => _busyEntries.add(entry.id));
+    try {
+      await repo.markEntryPaid(entry.id, choice.$1, choice.$2);
+      if (context.mounted) await reload();
+    } catch (error) {
+      if (context.mounted) {
+        showSnack(context, switch (error) {
+          AppException(code: 'not_found') => local(context, 'Penyertaan tidak dijumpai.', 'Entry not found.'),
+          AppException() => paymentError(context, error),
+          _ => _err(context, error),
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busyEntries.remove(entry.id));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final repo = _repo(context);
     return InnerScaffold(
       title: context.t('entries_title'),
-      body: AsyncView<List<EntryRow>>(
+      body: AsyncView<(List<EntryRow>, Map<String, Map<String, dynamic>>, double?)>(
         refreshable: true,
-        load: () => repo.tournamentEntries(id),
-        isEmpty: (l) => l.isEmpty,
+        load: () async {
+          final list = await repo.tournamentEntries(widget.id);
+          if (widget.host) return (list, <String, Map<String, dynamic>>{}, null);
+          final tournament = await repo.tournament(widget.id);
+          final payments = await repo.entryPayments(widget.id);
+          return (list, {for (final payment in payments) payment['entry_id'] as String: payment}, tournament.entryFee);
+        },
+        isEmpty: (data) => data.$1.isEmpty && (data.$3 ?? 0) <= 0 && data.$2.isEmpty,
         emptyKey: 'no_entries',
-        builder: (context, list, reload) => ListView.separated(
+        builder: (context, data, reload) {
+          final (list, payments, fee) = data;
+          final showPayments = !widget.host && ((fee ?? 0) > 0 || payments.isNotEmpty);
+          final paid = list.where((entry) => _paid(payments[entry.id])).toList();
+          final awaiting = list.where((entry) => _waiting(payments[entry.id])).length;
+          final total = paid.fold<num>(0, (sum, entry) => sum + (payments[entry.id]?['amount'] as num? ?? 0));
+          final shown = !showPayments ? list : list.where((entry) => switch (_filter) {
+            1 => !_paid(payments[entry.id]),
+            2 => _waiting(payments[entry.id]),
+            3 => _paid(payments[entry.id]),
+            _ => true,
+          }).toList();
+          return ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          itemCount: list.length + 1,
+          itemCount: shown.length + 1,
           separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, i) {
             if (i == 0) {
-              return OutlinedButton.icon(
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showPayments) ...[
+                    Text(local(context,
+                        '${list.length} pasukan · ${paid.length} sudah bayar · RM${total.toStringAsFixed(2)} dikutip',
+                        '${list.length} teams · ${paid.length} paid · RM${total.toStringAsFixed(2)} collected')),
+                    if (awaiting > 0)
+                      Text(local(context, '$awaiting resit menunggu', '$awaiting receipts awaiting review')),
+                    Wrap(spacing: 8, children: [
+                      for (final (index, label) in [
+                        local(context, 'Semua', 'All'),
+                        local(context, 'Belum bayar', 'Unpaid'),
+                        local(context, 'Resit menunggu', 'Pending receipts'),
+                        local(context, 'Sudah bayar', 'Paid'),
+                      ].indexed)
+                        ChoiceChip(label: Text(label), selected: _filter == index,
+                            onSelected: (_) => setState(() => _filter = index)),
+                    ]),
+                  ],
+                  OutlinedButton.icon(
                 icon: const Icon(Icons.copy_outlined),
                 label: Text(context.t('copy_entries')),
                 onPressed: () async {
@@ -1234,28 +1406,48 @@ class TournamentEntriesScreen extends StatelessWidget {
                   await Clipboard.setData(ClipboardData(text: text));
                   if (context.mounted) showSnack(context, context.tr('entries_copied'));
                 },
+              ),
+                ],
               );
             }
-            final e = list[i - 1];
-            return Container(
+            final e = shown[i - 1];
+            return SurfaceCard(
+              child: Padding(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14)),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(width: 30, child: Text('${i + 1}.', style: roboto(size: 16, weight: FontWeight.w700, color: C.red))),
+                  SizedBox(
+                    width: 30,
+                    child: Text(
+                      '$i.',
+                      style: roboto(
+                        size: 16,
+                        weight: FontWeight.w700,
+                        color: C.red,
+                      ),
+                    ),
+                  ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(e.teamName, style: roboto(size: 16, weight: FontWeight.w700)),
+                        if (showPayments)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(e.teamName, style: roboto(size: 16, weight: FontWeight.w700)),
+                            subtitle: Align(alignment: Alignment.centerLeft, child: _chip(context, payments[e.id], busy: _busyEntries.contains(e.id))),
+                            onTap: _busyEntries.contains(e.id) ? null : () => _openEntry(context, e, payments[e.id], fee, reload),
+                          )
+                        else
+                          Text(e.teamName, style: roboto(size: 16, weight: FontWeight.w700)),
                         if (e.phone != null) Text(e.phone!),
 for (final player in e.players) ...[
   Text([player.name, ?player.id, ?player.country].join(' · ')),
   if (player.checkOnSite) Chip(label: Text(context.t('check_on_site'))),
 ],
 if (e.status == 'confirmed') TextButton(
-  onPressed: () async {
+  onPressed: _busyEntries.contains(e.id) ? null : () async {
     final label = context.tr('cancel_entry');
     if (!await _confirm(context, label, e.teamName, action: 'confirm_action') || !context.mounted) return;
     try {
@@ -1273,9 +1465,11 @@ if (e.status == 'confirmed') TextButton(
                   ),
                 ],
               ),
+              ),
             );
           },
-        ),
+        );
+        },
       ),
     );
   }
@@ -1374,7 +1568,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
     return DropdownButtonFormField<String>(
       initialValue: initial,
       isExpanded: true,
-      decoration: filledFieldDecoration(label: context.t('f_result_label')),
+      decoration: filledFieldDecoration(context, label: context.t('f_result_label')),
       items: [
         for (final team in _teams)
           DropdownMenuItem(
@@ -1478,7 +1672,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                 Text(_title, style: roboto(size: 17, weight: FontWeight.w700)),
                 if (_cancelled) Text(context.t('results_cancelled')),
                 const SizedBox(height: 6),
-                if (edit && !widget.host) Text(context.t('results_help'), style: roboto(size: 13.5, color: C.grey, height: 1.4)),
+                if (edit && !widget.host) Text(context.t('results_help'), style: roboto(size: 13.5, color: context.c.grey, height: 1.4)),
                 const SizedBox(height: 14),
                 if (_loaded && !edit)
                   for (final row in _rows)
@@ -1489,7 +1683,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                     key: ObjectKey(_rows[i]),
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.fromLTRB(12, 12, 4, 0),
-                    decoration: BoxDecoration(color: C.surface, borderRadius: BorderRadius.circular(14)),
+                    decoration: BoxDecoration(color: context.c.surface, borderRadius: BorderRadius.circular(14)),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1510,15 +1704,15 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                         ),
                         IconButton(
                           onPressed: () => setState(() => _rows.removeAt(i).dispose()),
-                          icon: const Icon(Icons.remove_circle_outline, color: C.grey),
+                          icon: Icon(Icons.remove_circle_outline, color: context.c.grey),
                         ),
                       ],
                     ),
                   ),
                 if (edit) OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: C.white,
-                    side: const BorderSide(color: C.border),
+                    foregroundColor: context.c.text,
+                    side: BorderSide(color: context.c.border),
                     minimumSize: const Size.fromHeight(46),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
@@ -1533,7 +1727,7 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
                   value: _publish,
                   onChanged: (v) => setState(() => _publish = v),
                   title: Text(context.t('publish_results'), style: roboto(size: 15.5, weight: FontWeight.w600)),
-                  subtitle: Text(context.t('publish_results_sub'), style: roboto(size: 13, color: C.grey)),
+                  subtitle: Text(context.t('publish_results_sub'), style: roboto(size: 13, color: context.c.grey)),
                 ),
               ],
             ),
@@ -1678,14 +1872,14 @@ Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String
     context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, setLocal) => AlertDialog(
-        backgroundColor: C.surface,
+        backgroundColor: context.c.surface,
         title: Text(c.t(title.isEmpty ? 'add_album' : 'edit_album'), style: roboto(size: 18, weight: FontWeight.w700)),
         content: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextFormField(
               initialValue: title,
-              decoration: filledFieldDecoration(label: c.t('f_album_title')),
+              decoration: filledFieldDecoration(context, label: c.t('f_album_title')),
               onChanged: (value) => albumTitle = value.trim(),
             ),
             _DateTile(label: c.t('f_album_date'), value: picked, onChanged: (d) => setLocal(() {
@@ -1700,7 +1894,7 @@ Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String
                 final options = {for (final t in snapshot.data!.expand((list) => list)) t.id: t};
                 return DropdownButtonFormField<String>(
                   initialValue: options.containsKey(linked) ? linked : '', isExpanded: true,
-                  decoration: filledFieldDecoration(label: c.t('album_tournament')),
+                  decoration: filledFieldDecoration(context, label: c.t('album_tournament')),
                   items: [
                     DropdownMenuItem(value: '', child: Text(c.t('album_unlinked'))),
                     for (final t in options.values)
@@ -1722,7 +1916,7 @@ Future<(String, DateTime?, String?)?> _albumDialog(BuildContext context, {String
           ],
         )),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: Text(c.t('cancel'), style: roboto(size: 15, color: C.grey))),
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(c.t('cancel'), style: roboto(size: 15, color: context.c.grey))),
           TextButton(
             onPressed: () {
               if (albumTitle.isEmpty) return;
@@ -1795,7 +1989,7 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Material(
-                        color: C.surface,
+                        color: context.c.surface,
                         borderRadius: BorderRadius.circular(14),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
@@ -1805,7 +1999,14 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
                           },
                           child: Row(
                             children: [
-                              SizedBox(width: 86, height: 74, child: BbsaImage(a.coverUrl)),
+                              SizedBox(
+                                width: 86,
+                                height: 74,
+                                child: BbsaImage(
+                                  a.coverUrl,
+                                  fallbackUrl: a.coverFullUrl,
+                                ),
+                              ),
                               const SizedBox(width: 14),
                               Expanded(
                                 child: Column(
@@ -1815,12 +2016,12 @@ class _AdminGalleryScreenState extends State<AdminGalleryScreen> {
                                     const SizedBox(height: 3),
                                     Text(
                                       [if (a.date != null) fmtDate(context.lang, a.date!), context.t('photos_count', {'n': a.count})].join(' · '),
-                                      style: roboto(size: 13.5, color: C.grey),
+                                      style: roboto(size: 13.5, color: context.c.grey),
                                     ),
                                   ],
                                 ),
                               ),
-                              const Padding(padding: EdgeInsets.only(right: 10), child: Icon(Icons.chevron_right_rounded, color: C.grey)),
+                              Padding(padding: EdgeInsets.only(right: 10), child: Icon(Icons.chevron_right_rounded, color: context.c.grey)),
                             ],
                           ),
                         ),
@@ -1927,14 +2128,15 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
   Future<void> _photoMenu(AdminPhoto p) async {
     final session = context.read<Session>();
     final choice = await showModalBottomSheet<String>(
+      useRootNavigator: true,
       context: context,
-      backgroundColor: C.surface,
+      backgroundColor: context.c.surface,
       builder: (c) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (session.allows('gallery.upload')) ListTile(
-              leading: const Icon(Icons.image_outlined, color: C.white),
+              leading: Icon(Icons.image_outlined, color: context.c.text),
               title: Text(c.t('set_cover'), style: roboto(size: 16)),
               onTap: () => Navigator.pop(c, 'cover'),
             ),
@@ -2011,10 +2213,10 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                           Expanded(
                             child: Text(
                               [if (a.date != null) fmtDate(context.lang, a.date!), context.t('photos_count', {'n': _photos.length})].join(' · '),
-                              style: roboto(size: 14, color: C.grey),
+                              style: roboto(size: 14, color: context.c.grey),
                             ),
                           ),
-                          if (upload) IconButton(onPressed: _edit, icon: const Icon(Icons.edit_outlined, color: C.white)),
+                          if (upload) IconButton(onPressed: _edit, icon: Icon(Icons.edit_outlined, color: context.c.text)),
                           if (delete) IconButton(onPressed: _delete, icon: const Icon(Icons.delete_outline, color: C.red)),
                         ],
                       ),
@@ -2039,7 +2241,10 @@ class _AdminAlbumScreenState extends State<AdminAlbumScreen> {
                                     child: Stack(
                                       fit: StackFit.expand,
                                       children: [
-                                        BbsaImage(p.url),
+                                        BbsaImage(
+                                          p.thumbUrl ?? p.url,
+                                          fallbackUrl: p.url,
+                                        ),
                                         if (p.path == a.coverPath)
                                           Positioned(
                                             left: 4,
@@ -2143,7 +2348,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
       await showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(
-          backgroundColor: C.surface,
+          backgroundColor: context.c.surface,
           title: Text(
             c.t('member_created'),
             style: roboto(size: 18, weight: FontWeight.w700),
@@ -2227,7 +2432,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
               DropdownButtonFormField<String>(
                 initialValue: _position,
                 isExpanded: true,
-                decoration: filledFieldDecoration(label: context.t('positions')),
+                decoration: filledFieldDecoration(context, label: context.t('positions')),
                 items: [
                   for (final value in positionLabels.keys)
                     DropdownMenuItem(
@@ -2254,7 +2459,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
                     ? 'member_category_position_help'
                     : 'member_category_help',
               ),
-              style: roboto(size: 13, color: C.grey),
+              style: roboto(size: 13, color: context.c.grey),
             ),
             _DateTile(
               label: context.t('f_expires'),
@@ -2266,7 +2471,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
             _Field(_password, context.t('f_temp_password'), required: true),
             Text(
               context.t('temp_password_help'),
-              style: roboto(size: 13, color: C.grey, height: 1.4),
+              style: roboto(size: 13, color: context.c.grey, height: 1.4),
             ),
           ],
         ),

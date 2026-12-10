@@ -18,10 +18,12 @@ class _Brand extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SizedBox(
-          width: logo,
-          height: logo,
-          child: const BbsaImage('asset:logo', fit: BoxFit.contain),
+        LightBrandStreak(
+          child: SizedBox(
+            width: logo,
+            height: logo,
+            child: const BbsaImage('asset:logo', fit: BoxFit.contain),
+          ),
         ),
         const SizedBox(height: 18),
         const BrandTitle(size: 34),
@@ -44,13 +46,15 @@ class _AuthBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0.9, -1.05),
-          radius: 0.9,
-          colors: [Color(0x3A7A0811), Colors.black],
-        ),
-      ),
+      decoration: context.isLight
+          ? const BoxDecoration()
+          : const BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(0.9, -1.05),
+                radius: 0.9,
+                colors: [Color(0x3A7A0811), Colors.black],
+              ),
+            ),
       child: child,
     );
   }
@@ -66,13 +70,13 @@ class LanguageScreen extends StatelessWidget {
     Widget option(Lang lang, String label, String sub) => Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Material(
-        color: C.surface2,
+        color: context.c.surface2,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () => settings.setLang(lang),
-          child: SizedBox(
-            height: 64,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
             child: Row(
               children: [
                 const SizedBox(width: 20),
@@ -87,11 +91,11 @@ class LanguageScreen extends StatelessWidget {
                         label,
                         style: roboto(size: 17, weight: FontWeight.w700),
                       ),
-                      Text(sub, style: roboto(size: 13, color: C.grey)),
+                      Text(sub, style: roboto(size: 13, color: context.c.grey)),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: C.white),
+                Icon(Icons.chevron_right_rounded, color: context.c.text),
                 const SizedBox(width: 12),
               ],
             ),
@@ -180,7 +184,9 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final top = topInset(context);
     final form = DecoratedBox(
-      decoration: brandStreak,
+      decoration: context.isLight
+          ? const BoxDecoration()
+          : brandStreak(context),
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           19,
@@ -221,7 +227,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       _hide
                           ? Icons.visibility_outlined
                           : Icons.visibility_off_outlined,
-                      color: C.white,
+                      color: context.c.text,
                       size: 26,
                     ),
                   ),
@@ -243,7 +249,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 14),
               TextButton(
                 onPressed: () => context.push('/lupa'),
-                style: TextButton.styleFrom(foregroundColor: C.white),
+                style: TextButton.styleFrom(foregroundColor: context.c.text),
                 child: Text(context.t('forgot'), style: roboto(size: 17)),
               ),
               Row(
@@ -253,7 +259,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Text(
                       context.t('either_or'),
-                      style: roboto(color: C.grey),
+                      style: roboto(color: context.c.grey),
                     ),
                   ),
                   const Expanded(child: Divider()),
@@ -307,7 +313,7 @@ class _ErrorBanner extends StatelessWidget {
           if (onRetry != null)
             TextButton(
               onPressed: onRetry,
-              style: TextButton.styleFrom(foregroundColor: C.white),
+              style: TextButton.styleFrom(foregroundColor: context.c.text),
               child: Text(
                 context.t('retry'),
                 style: roboto(size: 14, weight: FontWeight.w700),
@@ -396,7 +402,7 @@ class _ForgotScreenState extends State<ForgotScreen> {
               textAlign: TextAlign.center,
               style: roboto(
                 size: 15,
-                color: const Color(0xFFCFCFCF),
+                color: context.isLight ? context.c.grey : const Color(0xFFCFCFCF),
                 height: 1.4,
               ),
             ),
@@ -430,7 +436,7 @@ class _ForgotScreenState extends State<ForgotScreen> {
             Text(
               context.t('reset_footnote'),
               textAlign: TextAlign.center,
-              style: roboto(color: C.grey),
+              style: roboto(color: context.c.grey),
             ),
             TextButton.icon(
               onPressed: () =>

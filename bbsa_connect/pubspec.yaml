@@ -1,12 +1,14 @@
 name: bbsa_connect
 description: "A new Flutter project."
 publish_to: 'none'
-version: 0.6.0+14
+version: 0.6.1+15
 
 environment:
   sdk: ^3.14.2
 
 dependencies:
+  cached_network_image: ^3.4.1
+  image: ^4.13.1
   crop_your_image: ^2.0.1
   file_picker: ^13.5.0
   flutter:

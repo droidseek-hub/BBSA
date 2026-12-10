@@ -17,6 +17,15 @@ class AppSettings extends ChangeNotifier {
       : _lang = Lang.values.asNameMap()[_prefs.getString(_key)] ?? Lang.ms,
         _chosen = _prefs.containsKey(_key);
 
+  ThemeMode get themeMode =>
+      ThemeMode.values.asNameMap()[_prefs.getString('theme')] ?? ThemeMode.dark;
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final save = _prefs.setString('theme', mode.name);
+    notifyListeners();
+    await save;
+  }
+
   static const _key = 'lang';
   final SharedPreferences _prefs;
   Lang _lang;
@@ -57,6 +66,11 @@ extension L10nX on BuildContext {
 
 /// key: [Bahasa Melayu, English]
 const Map<String, List<String>> _strings = {
+  'theme': ['Tema', 'Theme'],
+  'theme_dark': ['Gelap', 'Dark'],
+  'theme_light': ['Cerah', 'Light'],
+  'theme_system': ['Ikut sistem', 'Follow system'],
+  'home_banner_image': ['BBSA dan Kelab Gabungan', 'BBSA and affiliated clubs'],
   'home_banner_title': ['Kejohanan Akan Datang', 'Upcoming Tournaments'],
   'home_banner_subtitle': [
     'Sertai komuniti petanque Bintulu dan bertanding dalam kejohanan BBSA.',
@@ -159,6 +173,7 @@ const Map<String, List<String>> _strings = {
   'entry_team_size': ["Kategori ini memerlukan {team_size} pemain.","This category requires {team_size} players."],
   'entry_phone_required': ["Sila isi nombor telefon yang sah.","Enter a valid phone number."],
   'entry_team_name_required': ["Sila isi nama pasukan.","Enter the team name."],
+  'entry_cancelled': ['Pendaftaran ini telah dibatalkan.', 'This registration was cancelled.'],
   'entry_closed': ["Pendaftaran ditutup.","Registration is closed."],
   'entry_no_category': ["Kejohanan ini belum dibuka untuk pendaftaran.","This tournament is not yet open for registration."],
   'entry_not_found': ["Kejohanan tidak dijumpai.","Tournament not found."],
@@ -198,7 +213,7 @@ const Map<String, List<String>> _strings = {
   'category_triple': ["Triple","Triples"],
   'category_beregu': ["Beregu","Doubles"],
   'category': ["Kategori","Category"],
-  'takwim': ["Takwim","Calendar"],
+  'takwim': ["Takwim","Event Calendar"],
   'id_hint': ["No. ahli / No. kelab / telefon","Member no. / Club no. / Phone"],
   'scan_club_manual': ['Atau masukkan No. Kelab', 'Or enter the club number'],
   'position_taken': ['Jawatan ini sudah dipegang oleh {holder}.', 'This position is already held by {holder}.'],
@@ -233,7 +248,6 @@ const Map<String, List<String>> _strings = {
   'crop_use': ['Guna gambar', 'Use image'],
   'crop_skip': ['Langkau', 'Skip'],
   'crop_error': ['Gambar tidak dapat dipangkas.', 'Could not crop the image.'],
-  'update_check': ['Semak kemas kini', 'Check for updates'],
   'update_available': ['Versi baharu {version} tersedia', 'Version {version} is available'],
   'update_install': ['Kemas kini', 'Update'],
   'update_later': ['Nanti', 'Later'],
@@ -263,15 +277,12 @@ const Map<String, List<String>> _strings = {
   'tile_galeri': ['Galeri', 'Gallery'],
   'tile_ajk': ['AJK BBSA', 'Committee'],
   'tile_hubungi': ['Hubungi\nKami', 'Contact\nUs'],
-  'brand_tagline': [
-    '“Bersatu Dalam Sukan Boules”',
-    '“United in the Sport of Boules”',
-  ],
   'membership': ['Keahlian', 'Membership'],
   'join_club_info': [
     'Kelab di Bintulu memohon secara bersemuka di pejabat BBSA. Yuran RM{fee} setahun.',
     'Clubs in Bintulu apply in person at the BBSA office. The annual fee is RM{fee}.',
   ],
+  'about_manage': ['Urus Tentang Kami', 'Manage About Us'],
   'about_us': ['Tentang Kami', 'About Us'],
   'about_intro': [
     'Bintulu Boules Sport Association (BBSA) ialah persatuan sukan boules di Bintulu, Sarawak.',
@@ -388,23 +399,21 @@ const Map<String, List<String>> _strings = {
   'results_pending': ['Keputusan belum diumumkan', 'Results have not been announced'],
   'event_detail': ['Butiran Kejohanan', 'Tournament Details'],
   'f_date': ['Tarikh', 'Date'],
-  'entry_fee': ['Yuran Pendaftaran', 'Registration fee'],
-  'entry_fee_field': ['Yuran Pendaftaran (RM)', 'Registration fee (RM)'],
+  'entry_fee_paid': ['Sumbangan {amount}', 'Contribution {amount}'],
+  'entry_fee_free': ['Sumbangan: Percuma', 'Contribution: Free'],
+  'entry_fee': ['Sumbangan', 'Contribution'],
+  'entry_fee_field': ['Sumbangan (RM)', 'Contribution (RM)'],
   'entry_fee_help': [
     'Ditetapkan oleh penganjur. Kosongkan jika belum ditetapkan, 0 untuk percuma.',
     'Set by the organiser. Leave empty if not set, 0 for free.',
   ],
   'entry_fee_range': [
-    'Yuran mesti antara RM0 hingga RM10,000.',
-    'Fee must be between RM0 and RM10,000.',
+    'Sumbangan mesti antara RM0 hingga RM10,000.',
+    'Contribution must be between RM0 and RM10,000.',
   ],
   'entry_fee_precision': [
     'Masukkan amaun dengan maksimum 2 tempat perpuluhan.',
     'Enter an amount with at most 2 decimal places.',
-  ],
-  'entry_fee_payment': [
-    'Bayaran kepada penganjur. Lihat butiran kejohanan untuk cara bayaran.',
-    'Pay the organiser. See the tournament details for how to pay.',
   ],
   'f_venue': ['Tempat', 'Venue'],
   'f_format': ['Format', 'Format'],

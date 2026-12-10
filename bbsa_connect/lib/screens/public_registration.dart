@@ -9,6 +9,9 @@ import '../data/clubs_api.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import 'entry_payment.dart';
+
+enum RegistrationResult { registered, paymentOpened }
 
 class EventRegisterScreen extends StatelessWidget {
   const EventRegisterScreen({super.key, required this.id});
@@ -47,6 +50,7 @@ class EventRegisterScreen extends StatelessWidget {
 
 String entryError(BuildContext context, EntryResponse response) => context.tr(
   switch (response.code) {
+    'cancelled' => 'entry_cancelled',
     'category_rule' => 'entry_${response.rule}',
     'error_generic' || 'error_network' => response.code!,
     _ => 'entry_${response.code}',
@@ -94,6 +98,33 @@ class _RegistrationFormState extends State<RegistrationForm> {
   );
   EntryResponse? _response;
   bool _busy = false;
+  String? _method;
+  late double? _entryFee = widget.entryFee;
+  SavedEntry? _pendingEntry;
+
+  Future<void> _openPayment(SavedEntry entry) async {
+    await entry.save();
+    if (!mounted) return;
+    await context.push(entry.route);
+    if (mounted) context.pop(RegistrationResult.paymentOpened);
+  }
+
+  final _paymentSection = GlobalKey();
+
+  void _paymentError() {
+    setState(
+      () => _response = const EntryResponse(code: 'pay_method_required'),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final section = _paymentSection.currentContext;
+      if (section != null) {
+        Scrollable.ensureVisible(
+          section,
+          duration: const Duration(milliseconds: 250),
+        );
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -107,6 +138,23 @@ class _RegistrationFormState extends State<RegistrationForm> {
 
   Future<void> _submit() async {
     if (_busy) return;
+    if (_pendingEntry case final entry?) {
+      setState(() => _busy = true);
+      try {
+        await _openPayment(entry);
+      } on AppException catch (error) {
+        if (mounted) {
+          setState(() => _response = EntryResponse(code: error.code));
+        }
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      return;
+    }
+    if ((_entryFee ?? 0) > 0 && _method == null) {
+      _paymentError();
+      return;
+    }
     final team = _team.text.trim();
     final phone = _phone.text.trim();
     final players = <EntryPlayer>[];
@@ -165,12 +213,37 @@ class _RegistrationFormState extends State<RegistrationForm> {
         team,
         phone,
         players,
+        payMethod: _method,
       );
-      if (!mounted) return;
       if (response.ok) {
-        context.pop(true);
-      } else {
-        setState(() => _response = response);
+        if (response.payment case {'pay_code': final String code}) {
+          final entry = SavedEntry(
+            response.entryId!,
+            code,
+            widget.id,
+            widget.tournamentTitle ?? '',
+            team,
+            DateTime.now().toUtc().toIso8601String(),
+          );
+          _pendingEntry = entry;
+          await _openPayment(entry);
+        } else if (mounted) {
+          context.pop(RegistrationResult.registered);
+        }
+      } else if (mounted) {
+        if (response.code == 'pay_method_required') {
+          try {
+            _entryFee = (await context.read<Session>().repo.tournament(
+              widget.id,
+            )).entryFee;
+          } on AppException {
+            // Keep the form editable if the refresh fails.
+          }
+          if (!mounted) return;
+          _paymentError();
+        } else {
+          setState(() => _response = response);
+        }
       }
     } on AppException catch (error) {
       if (mounted) setState(() => _response = EntryResponse(code: error.code));
@@ -204,7 +277,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
     child: DropdownButtonFormField<String>(
       initialValue: value,
       isExpanded: true,
-      decoration: filledFieldDecoration(label: context.t(label)),
+      decoration: filledFieldDecoration(context, label: context.t(label)),
       items: [
         for (final option in options.entries)
           DropdownMenuItem(
@@ -227,7 +300,7 @@ class _RegistrationFormState extends State<RegistrationForm> {
           Text(title, style: roboto(size: 22, weight: FontWeight.w800)),
           const SizedBox(height: 16),
         ],
-        if (formatFee(widget.entryFee, lang: context.lang) case final fee?) ...[
+        if (formatFee(_entryFee, lang: context.lang) case final fee?) ...[
           SurfaceCard(
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -240,21 +313,15 @@ class _RegistrationFormState extends State<RegistrationForm> {
               ),
             ),
           ),
-          if (widget.entryFee! > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                context.t('entry_fee_payment'),
-                style: roboto(size: 13, color: C.grey),
-              ),
-            ),
           const SizedBox(height: 16),
         ],
         TextFormField(
           initialValue: context.t('category_$category'),
           readOnly: true,
-          decoration: filledFieldDecoration(label: context.t('category'))
-              .copyWith(floatingLabelBehavior: FloatingLabelBehavior.always),
+          decoration: filledFieldDecoration(
+            context,
+            label: context.t('category'),
+          ).copyWith(floatingLabelBehavior: FloatingLabelBehavior.always),
         ),
         const SizedBox(height: 8),
         Text(context.t('rule_$category')),
@@ -268,10 +335,10 @@ class _RegistrationFormState extends State<RegistrationForm> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: C.surface,
+              color: context.c.surface,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: response?.index == index ? C.red : C.border,
+                color: response?.index == index ? C.red : context.c.border,
               ),
             ),
             child: Column(
@@ -313,25 +380,92 @@ class _RegistrationFormState extends State<RegistrationForm> {
                 if (response?.index == index)
                   Text(
                     entryError(context, response!),
-                    style: const TextStyle(color: C.red),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
               ],
             ),
           ),
-        if (response != null)
+        if ((_entryFee ?? 0) > 0 || response?.code == 'pay_method_required')
+          Column(
+            key: _paymentSection,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                local(
+                  context,
+                  'Cara Bayar Sumbangan',
+                  'How to pay the contribution',
+                ),
+              ),
+              RadioGroup<String>(
+                groupValue: _method,
+                onChanged: _busy
+                    ? (_) {}
+                    : (value) => setState(() {
+                        _method = value;
+                        _response = null;
+                      }),
+                child: Column(
+                  children: [
+                    for (final method in ['cash', 'qr'])
+                      SurfaceCard(
+                        child: RadioListTile<String>(
+                          value: method,
+                          title: Text(paymentMethodLabel(context, method)),
+                          subtitle: Text(
+                            method == 'cash'
+                                ? local(
+                                    context,
+                                    'Bayar terus kepada pegawai BBSA. Pegawai akan menandakan pasukan anda sudah bayar.',
+                                    'Pay a BBSA officer directly. The officer will mark your team as paid.',
+                                  )
+                                : local(
+                                    context,
+                                    'Bayar ke akaun BBSA, kemudian muat naik resit.',
+                                    "Pay to BBSA's account, then upload the receipt.",
+                                  ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (response?.code == 'pay_method_required')
+                Text(
+                  local(
+                    context,
+                    'Sila pilih cara bayar.',
+                    'Please choose how to pay.',
+                  ),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        if (response != null && response.code != 'pay_method_required')
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
               entryError(context, response),
-              style: const TextStyle(color: C.red),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
-        Text(context.t('entry_id_consent'), style: roboto(color: C.grey)),
+        Text(
+          context.t('entry_id_consent'),
+          style: roboto(color: context.c.grey),
+        ),
         const SizedBox(height: 6),
-        Text(context.t('entry_id_retention'), style: roboto(color: C.grey)),
+        Text(
+          context.t('entry_id_retention'),
+          style: roboto(color: context.c.grey),
+        ),
         const SizedBox(height: 12),
         RedButton(
-          label: context.t('register_team'),
+          label: _pendingEntry == null
+              ? context.t('register_team')
+              : local(context, 'Teruskan ke bayaran', 'Continue to payment'),
           loading: _busy,
           onPressed: _busy ? null : _submit,
           height: 54,

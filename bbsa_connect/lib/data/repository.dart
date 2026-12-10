@@ -15,6 +15,14 @@ class AppException implements Exception {
 /// Everything the app reads or writes. [SupabaseRepository] talks to the BBSA backend.
 abstract class Repository {
 
+  Future<Map<String, dynamic>> entryPayment(String call, String id, String code, [Map<String, dynamic> fields = const {}]);
+  Future<List<Map<String, dynamic>>> entryPayments(String tournamentId);
+  Future<void> markEntryPaid(String id, bool paid, String? method);
+  Future<String> paymentFileUrl(String bucket, String path);
+  Future<void> uploadEntryReceipt(String path, Uint8List bytes, String type);
+  Future<Map<String, dynamic>> aboutPage();
+  Future<void> saveAbout(Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto);
+
   Future<Club?> myClub();
   Future<List<PublicClub>> publicClubs();
   String galleryUrl(String path);
@@ -38,7 +46,7 @@ abstract class Repository {
 
   Future<void> reinstateClub(String number);
 
-  Future<EntryResponse> registerEntry(String id, String name, String phone, List<EntryPlayer> players);
+  Future<EntryResponse> registerEntry(String id, String name, String phone, List<EntryPlayer> players, {String? payMethod});
 
   Future<List<PublicEntry>> publicEntries(String id);
 

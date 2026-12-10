@@ -82,6 +82,7 @@ class EntryPlayer {
 class EntryResponse {
   const EntryResponse({
     this.entryId,
+    this.payment,
     this.code,
     this.index,
     this.rule,
@@ -90,12 +91,14 @@ class EntryResponse {
 
   factory EntryResponse.fromJson(Map<String, dynamic> row) => EntryResponse(
     entryId: row['entry_id'] as String?,
+    payment: row['payment'] as Map<String, dynamic>?,
     code: row['code'] as String?,
     index: row['index'] as int?,
     rule: row['rule'] as String?,
     teamSize: row['team_size'] as int?,
   );
 
+  final Map<String, dynamic>? payment;
   final String? entryId, code, rule;
   final int? index, teamSize;
   bool get ok => entryId != null;

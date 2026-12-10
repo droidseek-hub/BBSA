@@ -1,9 +1,12 @@
+import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
+import 'net_image.dart';
+export 'net_image.dart';
 
 /// Status bar height used when laying out against the reference (iPhone, 47).
 double topInset(BuildContext context) => MediaQuery.paddingOf(context).top;
@@ -18,11 +21,13 @@ class BbsaImage extends StatelessWidget {
     super.key,
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
+    this.fallbackUrl,
   });
 
   final String? src;
   final BoxFit fit;
   final Alignment alignment;
+  final String? fallbackUrl;
 
   static String assetPath(String name) =>
       'assets/images/$name.${name.startsWith('logo') ? 'png' : 'jpg'}';
@@ -30,15 +35,12 @@ class BbsaImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = src;
-    if (s == null || s.isEmpty) return Container(color: C.surface2);
+    if (s == null || s.isEmpty) return Container(color: context.c.surface2);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
-        final height = constraints.hasBoundedHeight
-            ? imageCacheWidth(context, constraints.maxHeight)
-            : null;
         final pixels = imageCacheWidth(context, width);
         if (s.startsWith('asset:')) {
           final name = s.substring(6);
@@ -50,27 +52,11 @@ class BbsaImage extends StatelessWidget {
             filterQuality: FilterQuality.medium,
           );
         }
-        return Image(
-          image: ResizeImage(
-            NetworkImage(s),
-            width: pixels,
-            height: height,
-            policy: ResizeImagePolicy.fit,
-          ),
-          frameBuilder: (context, child, frame, sync) => sync
-              ? child
-              : ColoredBox(
-                  color: C.surface2,
-                  child: AnimatedOpacity(
-                    opacity: frame == null ? 0 : 1,
-                    duration: const Duration(milliseconds: 180),
-                    child: child,
-                  ),
-                ),
+        return NetImage(
+          s,
           fit: fit,
           alignment: alignment,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (_, _, _) => Container(color: C.surface2),
+          fallbackUrl: fallbackUrl,
         );
       },
     );
@@ -124,10 +110,10 @@ class BbsaHeader extends StatelessWidget {
               left: 1,
               child: IconButton(
                 onPressed: onBack ?? () => _back(context),
-                icon: const Icon(
+                icon: Icon(
                   Icons.arrow_back_ios_new_rounded,
                   size: 21,
-                  color: C.white,
+                  color: context.c.text,
                 ),
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
               ),
@@ -194,7 +180,11 @@ class RedButton extends StatelessWidget {
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
-                      style: roboto(size: fontSize, weight: FontWeight.w700),
+                      style: roboto(
+                        size: fontSize,
+                        weight: FontWeight.w700,
+                        color: C.white,
+                      ),
                     ),
                   ),
           ),
@@ -234,7 +224,7 @@ class PillTabs extends StatelessWidget {
               selected: i == index,
               button: true,
               child: Material(
-                color: i == index ? C.red : C.surface2,
+                color: i == index ? C.red : context.c.surface2,
                 borderRadius: BorderRadius.circular(height * 0.27),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(height * 0.27),
@@ -246,6 +236,7 @@ class PillTabs extends StatelessWidget {
                         labels[i],
                         style: roboto(
                           size: fontSize,
+                          color: i == index ? C.white : context.c.text,
                           weight: i == index
                               ? FontWeight.w700
                               : FontWeight.w500,
@@ -278,7 +269,11 @@ class AsyncView<T> extends StatefulWidget {
   });
 
   final Future<T> Function() load;
-  final Widget Function(BuildContext context, T data, VoidCallback reload)
+  final Widget Function(
+    BuildContext context,
+    T data,
+    Future<void> Function() reload,
+  )
   builder;
   final bool Function(T data)? isEmpty;
   final String emptyKey;
@@ -356,11 +351,16 @@ class _AsyncViewState<T> extends State<AsyncView<T>>
     super.dispose();
   }
 
-  void _reload() {
+  Future<void> _reload() async {
     final next = widget.load();
     setState(() {
       _future = next;
     });
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder displays the error.
+    }
   }
 
   Future<void> _refresh() async {
@@ -444,14 +444,14 @@ class MessageView extends StatelessWidget {
     required this.text,
     this.actionLabel,
     this.onAction,
-    this.color = C.grey,
+    this.color,
   });
 
   final IconData icon;
   final String text;
   final String? actionLabel;
   final VoidCallback? onAction;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -461,12 +461,12 @@ class MessageView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 44, color: color),
+            Icon(icon, size: 44, color: color ?? context.c.grey),
             const SizedBox(height: 12),
             Text(
               text,
               textAlign: TextAlign.center,
-              style: roboto(size: 15, color: C.white),
+              style: roboto(size: 15, color: context.c.text),
             ),
             if (actionLabel != null) ...[
               const SizedBox(height: 20),
@@ -547,11 +547,15 @@ class DarkField extends StatelessWidget {
             ? FloatingLabelBehavior.always
             : null,
         floatingLabelStyle: persistentLabel
-            ? roboto(size: 16, color: C.white)
+            ? roboto(size: 16, color: context.c.text)
             : null,
-        hintStyle: roboto(size: 18, weight: FontWeight.w500, color: C.grey),
+        hintStyle: roboto(
+          size: 18,
+          weight: FontWeight.w500,
+          color: context.c.grey,
+        ),
         filled: true,
-        fillColor: C.surface2,
+        fillColor: context.c.surface2,
         isDense: true,
         contentPadding: EdgeInsets.symmetric(
           vertical: (height - 22) / 2,
@@ -561,19 +565,25 @@ class DarkField extends StatelessWidget {
             ? null
             : Padding(
                 padding: const EdgeInsets.only(left: 20, right: 14),
-                child: Icon(icon, size: 25, color: C.white),
+                child: Icon(icon, size: 25, color: context.c.text),
               ),
         prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
         suffixIcon: suffix,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: C.border),
+          borderSide: BorderSide(color: context.c.border),
         ),
+        enabledBorder: context.isLight
+            ? OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: context.c.border),
+              )
+            : null,
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: C.red, width: 1.2),
         ),
-        errorStyle: roboto(size: 12.5, color: const Color(0xFFFF6B6B)),
+        errorStyle: roboto(size: 12.5, color: context.errorTextColor),
         errorMaxLines: 4,
       ),
     );
@@ -587,7 +597,8 @@ class InnerScaffold extends StatelessWidget {
     required this.title,
     required this.body,
     this.centerY = 30,
-    this.background = C.bg,
+    this.background,
+    this.showBrandStreak = false,
     this.action,
     this.showBack = true,
   });
@@ -595,25 +606,31 @@ class InnerScaffold extends StatelessWidget {
   final String title;
   final Widget body;
   final double centerY;
-  final Color background;
+  final Color? background;
+  final bool showBrandStreak;
   final Widget? action;
   final bool showBack;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: background,
-      body: Column(
-        children: [
-          SizedBox(height: topInset(context)),
-          BbsaHeader(
-            title: title,
-            centerY: centerY,
-            action: action,
-            showBack: showBack,
-          ),
-          Expanded(child: body),
-        ],
+    return AnnotatedRegion(
+      value: context.systemBars,
+      child: Scaffold(
+        backgroundColor: background ?? context.c.bg,
+        body: Column(
+          children: [
+            SizedBox(height: topInset(context)),
+            if (showBrandStreak && context.isLight)
+              const LightBrandStreak(child: SizedBox(height: 12)),
+            BbsaHeader(
+              title: title,
+              centerY: centerY,
+              action: action,
+              showBack: showBack,
+            ),
+            Expanded(child: body),
+          ],
+        ),
       ),
     );
   }
@@ -635,19 +652,21 @@ class SurfaceCard extends StatelessWidget {
     super.key,
     required this.child,
     this.onTap,
-    this.color = C.surface,
-    this.border = C.border,
+    this.color,
+    this.border,
   });
   final Widget child;
   final VoidCallback? onTap;
-  final Color color, border;
+  final Color? color, border;
 
   @override
   Widget build(BuildContext context) => Material(
-    color: color,
+    color: color ?? context.c.surface,
+    elevation: context.isLight ? 1.5 : 0,
+    shadowColor: Colors.black26,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(15),
-      side: BorderSide(color: border),
+      side: BorderSide(color: border ?? context.c.border),
     ),
     clipBehavior: Clip.antiAlias,
     child: onTap == null ? child : InkWell(onTap: onTap, child: child),
@@ -667,13 +686,16 @@ class FilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ChoiceChip(
-    label: Text(label),
+    label: Text(
+      label,
+      style: TextStyle(color: selected ? C.white : context.c.text),
+    ),
     selected: selected,
     onSelected: (_) => onTap(),
     showCheckmark: false,
     selectedColor: C.red,
-    backgroundColor: C.bg,
-    side: BorderSide(color: selected ? C.red : C.border),
+    backgroundColor: context.c.bg,
+    side: BorderSide(color: selected ? C.red : context.c.border),
     shape: const StadiumBorder(),
   );
 }
@@ -696,30 +718,76 @@ class SkeletonCards extends StatelessWidget {
   );
 }
 
-const brandStreak = BoxDecoration(
-  gradient: LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [
-      Color(0xFF3A1018),
-      Color(0xFF211118),
-      Color(0xFF351019),
-      C.bg,
-      C.bg,
-    ],
-    stops: [0, .32, .36, .39, 1],
-  ),
-);
+/// Keeps the light-mode stripe inside a band reserved for graphics.
+class LightBrandStreak extends StatelessWidget {
+  const LightBrandStreak({super.key, required this.child, this.darkBand = false});
+
+  final Widget child;
+  final bool darkBand;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.isLight) return child;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned.fill(
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.white, Colors.transparent],
+              stops: [0.65, 1],
+            ).createShader(bounds),
+            child: DecoratedBox(
+              decoration: brandStreak(context, darkBand: darkBand),
+            ),
+          ),
+        ),
+        SizedBox(width: double.infinity, child: Center(child: child)),
+      ],
+    );
+  }
+}
+
+BoxDecoration brandStreak(BuildContext context, {bool darkBand = false}) =>
+    BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: context.isLight && !darkBand
+            ? const [
+                Color(0xFFFBE5E6),
+                Color(0xFFF6BEC1),
+                C.red,
+                Color(0xFFF5F6F8),
+                Color(0xFFF5F6F8),
+              ]
+            : [
+                const Color(0xFF3A1018),
+                const Color(0xFF211118),
+                context.isLight ? C.red : const Color(0xFF351019),
+                AppColors.dark.bg,
+                AppColors.dark.bg,
+              ],
+        stops: const [0, .32, .36, .39, 1],
+      ),
+    );
 
 class SectionLabel extends StatelessWidget {
-  const SectionLabel(this.text, {super.key, this.color = C.grey});
+  const SectionLabel(this.text, {super.key, this.color});
   final String text;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: roboto(size: 13, weight: FontWeight.w800, color: color),
+    style: roboto(
+      size: 13,
+      weight: FontWeight.w800,
+      color: color ?? context.c.grey,
+    ),
   );
 }
 
@@ -733,7 +801,35 @@ class AccessBanner extends StatelessWidget {
     child: Text(
       context.t(offline ? 'access_offline' : 'access_connecting'),
       textAlign: TextAlign.center,
-      style: roboto(color: C.grey),
+      style: roboto(color: context.c.grey),
     ),
   );
+}
+
+class ThemeSetting extends StatelessWidget {
+  const ThemeSetting({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<AppSettings>();
+    return ListTile(
+      title: Text(context.t('theme')),
+      trailing: DropdownButton<ThemeMode>(
+        value: settings.themeMode,
+        onChanged: (mode) {
+          if (mode != null) settings.setThemeMode(mode);
+        },
+        items: [
+          for (final mode in [
+            ThemeMode.dark,
+            ThemeMode.light,
+            ThemeMode.system,
+          ])
+            DropdownMenuItem(
+              value: mode,
+              child: Text(context.t('theme_${mode.name}')),
+            ),
+        ],
+      ),
+    );
+  }
 }

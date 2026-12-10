@@ -254,6 +254,7 @@ class _ClubDetailState extends State<_ClubDetail> {
                         ? TextInputType.phone
                         : null,
                     decoration: filledFieldDecoration(
+                      context,
                       label: dialog.t(
                         field.key == 'name' ? 'club_name' : field.key,
                       ),
@@ -497,7 +498,7 @@ class _ClubLogoActionsState extends State<ClubLogoActions> {
         child: PopupMenuButton<bool>(
           enabled: !_busy,
           tooltip: context.t('change_logo'),
-          icon: const Icon(Icons.edit, size: 17, color: C.white),
+          icon: Icon(Icons.edit, size: 17, color: context.c.text),
           onSelected: (remove) => _change(remove: remove),
           itemBuilder: (context) => [
             PopupMenuItem(value: false, child: Text(context.tr('change_logo'))),
@@ -651,7 +652,7 @@ class _CreateClubScreenState extends State<CreateClubScreen> {
           const SizedBox(height: 12),
         ],
         if (_error != null)
-          Text(context.t(_error!), style: const TextStyle(color: C.red)),
+          Text(context.t(_error!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         RedButton(
           label: context.t('create_club'),
           loading: _busy,

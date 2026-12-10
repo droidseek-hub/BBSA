@@ -32,10 +32,10 @@ class ClubLogo extends StatelessWidget {
         .map((word) => word.characters.first.toUpperCase())
         .join();
     final fallback = CircleAvatar(
-      backgroundColor: C.surface2,
+      backgroundColor: context.c.surface2,
       child: Text(
         initials,
-        style: TextStyle(color: C.white, fontSize: size * .36),
+        style: TextStyle(color: context.c.text, fontSize: size * .36),
       ),
     );
     final url = path == null
@@ -48,12 +48,7 @@ class ClubLogo extends StatelessWidget {
             ? const BbsaImage('asset:logo', fit: BoxFit.contain)
             : url == null
             ? fallback
-            : Image.network(
-                url,
-                cacheWidth: imageCacheWidth(context, size),
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => fallback,
-              ),
+            : NetImage(url, width: size, height: size),
       ),
     );
   }

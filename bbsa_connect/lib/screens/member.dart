@@ -262,11 +262,11 @@ class _ScanScreenState extends State<ScanScreen> {
                     if (no != null) _verify(no);
                   },
                   errorBuilder: (context, error) => Container(
-                    color: C.surface,
+                    color: context.c.surface,
                     alignment: Alignment.center,
-                    child: const Icon(
+                    child: Icon(
                       Icons.no_photography_outlined,
-                      color: C.grey,
+                      color: context.c.grey,
                       size: 40,
                     ),
                   ),
@@ -277,7 +277,7 @@ class _ScanScreenState extends State<ScanScreen> {
             Text(
               context.t('scan_club_hint'),
               textAlign: TextAlign.center,
-              style: roboto(size: 14, color: C.grey),
+              style: roboto(size: 14, color: context.c.grey),
             ),
             const SizedBox(height: 22),
             Text(
@@ -304,7 +304,7 @@ class _ScanScreenState extends State<ScanScreen> {
             Text(
               _error!,
               textAlign: TextAlign.center,
-              style: roboto(size: 15, color: const Color(0xFFFF6B6B)),
+              style: roboto(size: 15, color: context.errorTextColor),
             ),
           ],
           if (_result != null) ...[

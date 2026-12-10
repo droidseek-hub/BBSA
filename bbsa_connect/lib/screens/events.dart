@@ -13,6 +13,8 @@ import '../widgets/common.dart';
 import '../widgets/photo_viewer.dart';
 import '../widgets/tournament_date_filter.dart';
 import '../widgets/tournament_info.dart';
+import 'entry_payment.dart';
+import 'public_registration.dart';
 
 // ---------------------------------------------------------------- list
 class EventsScreen extends StatefulWidget {
@@ -182,7 +184,7 @@ class EventCard extends StatelessWidget {
                         Expanded(
                           child: Text(
                             fmtRange(lang, t.startsOn, t.endsOn),
-                            style: roboto(size: 13, color: C.grey),
+                            style: roboto(size: 13, color: context.c.grey),
                           ),
                         ),
                         const Icon(Icons.arrow_forward, color: C.red, size: 19),
@@ -195,7 +197,7 @@ class EventCard extends StatelessWidget {
                         Expanded(
                           child: Text(
                             t.venueShort,
-                            style: roboto(size: 13, color: C.grey),
+                            style: roboto(size: 13, color: context.c.grey),
                           ),
                         ),
                       ],
@@ -205,7 +207,11 @@ class EventCard extends StatelessWidget {
                         spacing: 6,
                         children: [
                           const Icon(Icons.payments_outlined, color: C.red, size: 17),
-                          Expanded(child: Text(fee, style: roboto(size: 13, color: C.grey))),
+                          Expanded(child: Text(
+                            t.entryFee == 0 ? context.t('entry_fee_free')
+                                : context.t('entry_fee_paid', {'amount': fee}),
+                            style: roboto(size: 13, color: context.c.grey),
+                          )),
                         ],
                       ),
                     TournamentHost(tournament: t),
@@ -221,14 +227,14 @@ class EventCard extends StatelessWidget {
                     else if (t.completed && !t.cancelled)
                       Text(
                         context.t('results_pending'),
-                        style: roboto(color: C.grey),
+                        style: roboto(color: context.c.grey),
                       )
                     else if (t.registrationOpen && !full)
                       _RegistrationAction(tournament: t)
                     else
-                      Text(context.t(status), style: roboto(color: C.grey)),
+                      Text(context.t(status), style: roboto(color: context.c.grey)),
                     if (t.cancelled && t.cancelReason?.isNotEmpty == true)
-                      Text(t.cancelReason!, style: roboto(color: C.grey)),
+                      Text(t.cancelReason!, style: roboto(color: context.c.grey)),
                   ],
                 ),
               ),
@@ -263,7 +269,7 @@ class _RegistrationAction extends StatelessWidget {
       },
       placeholderFrame: (_) => const SizedBox(height: 44),
       builder: (context, full, reload) => full
-          ? Text(context.t('registration_full'), style: roboto(color: C.grey))
+          ? Text(context.t('registration_full'), style: roboto(color: context.c.grey))
           : _registerButton(context, reload),
     );
   }
@@ -275,11 +281,13 @@ class _RegistrationAction extends StatelessWidget {
         radius: 24,
         fontSize: 13,
         onPressed: () async {
-          final saved = await context.push<bool>(
+          final saved = await context.push<RegistrationResult>(
             '/events/${tournament.id}/daftar',
           );
-          if (saved == true && context.mounted) {
-            showSnack(context, context.tr('entry_saved'));
+          if (saved != null && context.mounted) {
+            if (saved == RegistrationResult.registered) {
+              showSnack(context, context.tr('entry_saved'));
+            }
             reload?.call();
           }
         },
@@ -297,7 +305,7 @@ class EventDetailScreen extends StatelessWidget {
     final repo = context.read<Session>().repo;
     return InnerScaffold(
       title: context.t('event_detail'),
-      body: AsyncView<(Tournament, List<PublicEntry>, String?)>(
+      body: AsyncView<(Tournament, List<PublicEntry>, String?, List<SavedEntry>)>(
         skeleton: true,
         refreshable: true,
         load: () async {
@@ -306,10 +314,10 @@ class EventDetailScreen extends StatelessWidget {
           final album = t.completed
               ? await repo.tournamentAlbum(id, t.startsOn.year)
               : null;
-          return (t, entries, album);
+          return (t, entries, album, await SavedEntry.forTournament(id));
         },
         builder: (context, data, reload) {
-          final (t, entries, album) = data;
+          final (t, entries, album, savedEntries) = data;
           final lang = context.lang;
           return CustomScrollView(
             slivers: [
@@ -383,7 +391,7 @@ class EventDetailScreen extends StatelessWidget {
                         t.description,
                         style: roboto(
                           size: 15,
-                          color: const Color(0xFFD0D0D0),
+                          color: context.isLight ? context.c.grey : const Color(0xFFD0D0D0),
                           height: 1.45,
                         ),
                       ),
@@ -397,7 +405,7 @@ class EventDetailScreen extends StatelessWidget {
                                 ? Icons.lock_open_rounded
                                 : Icons.lock_outline_rounded,
                             size: 18,
-                            color: t.registrationOpen ? C.green : C.grey,
+                            color: t.registrationOpen ? C.green : context.c.grey,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -414,11 +422,13 @@ class EventDetailScreen extends StatelessWidget {
                         height: 52,
                         onPressed: t.registrationOpen
                             ? () async {
-                                final saved = await context.push<bool>(
+                                final saved = await context.push<RegistrationResult>(
                                   '/events/${t.id}/daftar',
                                 );
-                                if (saved == true && context.mounted) {
-                                  showSnack(context, context.tr('entry_saved'));
+                                if (saved != null && context.mounted) {
+                                  if (saved == RegistrationResult.registered) {
+                                    showSnack(context, context.tr('entry_saved'));
+                                  }
                                   reload();
                                 }
                               }
@@ -426,6 +436,36 @@ class EventDetailScreen extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 16),
+                    if (savedEntries.isNotEmpty)
+                      SurfaceCard(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ListTile(title: Text(local(context, 'Pendaftaran saya', 'My registrations'))),
+                          for (final entry in savedEntries)
+                            ListTile(
+                              title: Text(entry.team),
+                              subtitle: AsyncView<String>(
+                                load: () async {
+                                  try {
+                                    final payment = await repo.entryPayment('entry_payment_details', entry.id, entry.code);
+                                    return payment['cancelled'] == true ? 'cancelled' : '';
+                                  } on AppException catch (error) {
+                                    if (error.code != 'not_found') rethrow;
+                                    await entry.remove();
+                                    return 'not_found';
+                                  }
+                                },
+                                builder: (context, status, _) => Text(switch (status) {
+                                  'cancelled' => cancelledRegistrationMessage(context),
+                                  'not_found' => paymentError(context, const AppException('not_found')),
+                                  _ => local(context, 'Bayar / Lihat status', 'Pay / View status'),
+                                }),
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => context.push(entry.route),
+                            ),
+                        ],
+                      )),
                     Text(
                       context.t('registered_teams'),
                       style: roboto(size: 18, weight: FontWeight.w700),
@@ -463,7 +503,7 @@ class EventDetailScreen extends StatelessWidget {
                       else
                         Text(
                           context.t('results_pending'),
-                          style: roboto(color: C.grey),
+                          style: roboto(color: context.c.grey),
                         ),
                     ],
                   ),
@@ -482,12 +522,12 @@ class _Info extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
-    this.iconColor = C.white,
+    this.iconColor,
   });
   final IconData icon;
   final String label;
   final String value;
-  final Color iconColor;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -496,11 +536,11 @@ class _Info extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: iconColor),
+          Icon(icon, size: 20, color: iconColor ?? context.c.text),
           const SizedBox(width: 12),
           SizedBox(
             width: 96,
-            child: Text(label, style: roboto(size: 15, color: C.grey)),
+            child: Text(label, style: roboto(size: 15, color: context.c.grey)),
           ),
           Expanded(
             child: Text(
@@ -539,7 +579,7 @@ class _Medal extends StatelessWidget {
         style: roboto(
           size: 15,
           weight: FontWeight.w800,
-          color: color == null ? C.white : const Color(0xFF3A2A06),
+          color: color == null ? context.c.text : const Color(0xFF3A2A06),
         ),
       ),
     );
@@ -599,7 +639,7 @@ class TournamentResultsScreen extends StatelessWidget {
                       Text(
                         t.title,
                         textAlign: TextAlign.center,
-                        style: roboto(size: 15, color: C.grey),
+                        style: roboto(size: 15, color: context.c.grey),
                       ),
                       if (rows.isEmpty)
                         Text(context.t('results_pending'))
@@ -616,7 +656,7 @@ class TournamentResultsScreen extends StatelessWidget {
                                     key: ValueKey('podium-$place'),
                                     color: Color.alphaBlend(
                                       _placeColor(place).withValues(alpha: .19),
-                                      C.surface,
+                                      context.c.surface,
                                     ),
                                     border: _placeColor(place),
                                     child: Padding(
@@ -666,7 +706,7 @@ class TournamentResultsScreen extends StatelessWidget {
                         ? context.t('result_place_${row.position}')
                         : context.t('result_place_n', {'n': row.position});
                     return ColoredBox(
-                      color: C.surface,
+                      color: context.c.surface,
                       child: Column(
                         children: [
                           ListTile(
@@ -682,14 +722,14 @@ class TournamentResultsScreen extends StatelessWidget {
                                   ),
                                   TextSpan(
                                     text: ' ($place)',
-                                    style: const TextStyle(color: C.grey),
+                                    style: TextStyle(color: context.c.grey),
                                   ),
                                 ],
                               ),
                             ),
                           ),
                           if (index < rows.length - 1)
-                            const Divider(height: 1, color: C.border),
+                            Divider(height: 1, color: context.c.border),
                         ],
                       ),
                     );

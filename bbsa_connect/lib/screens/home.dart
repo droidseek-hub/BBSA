@@ -12,8 +12,47 @@ import '../state/session.dart';
 import '../widgets/common.dart';
 import 'drawer.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  bool _posterPreloaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final width = MediaQuery.sizeOf(context).width - 28;
+      precacheImage(
+        ResizeImage(
+          const AssetImage('assets/images/home_banner.jpg'),
+          width: imageCacheWidth(context, width),
+        ),
+        context,
+        onError: (_, _) {},
+      );
+    });
+  }
+
+  void _preloadPoster(String? url) {
+    if (_posterPreloaded ||
+        url == null ||
+        url.isEmpty ||
+        url.startsWith('asset:')) {
+      return;
+    }
+    _posterPreloaded = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        NetImage.preload(context, url, MediaQuery.sizeOf(context).width - 78);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,13 +97,16 @@ class HomeScreen extends StatelessWidget {
             pending,
             offline,
           ),
-          builder: (context, list, _) => _frame(
-            context,
-            _Upcoming(tournament: list.firstOrNull),
-            notices,
-            pending,
-            offline,
-          ),
+          builder: (context, list, _) {
+            _preloadPoster(list.firstOrNull?.imageUrl);
+            return _frame(
+              context,
+              _Upcoming(tournament: list.firstOrNull),
+              notices,
+              pending,
+              offline,
+            );
+          },
         ),
       ),
     );
@@ -82,7 +124,10 @@ class HomeScreen extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
     children: [
       DecoratedBox(
-        decoration: brandStreak,
+        key: const ValueKey('home-header-streak'),
+        decoration: context.isLight
+            ? const BoxDecoration()
+            : brandStreak(context),
         child: Column(
           children: [
             Row(
@@ -117,9 +162,11 @@ class HomeScreen extends StatelessWidget {
               ],
             ),
             if (pending) AccessBanner(offline: offline),
-            const SizedBox.square(
-              dimension: 148,
-              child: BbsaImage('asset:logo', fit: BoxFit.contain),
+            const LightBrandStreak(
+              child: SizedBox.square(
+                dimension: 148,
+                child: BbsaImage('asset:logo', fit: BoxFit.contain),
+              ),
             ),
             const SizedBox(height: 10),
             const BrandTitle(size: 34),
@@ -129,10 +176,29 @@ class HomeScreen extends StatelessWidget {
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
-            Text(
-              context.t('brand_tagline'),
-              textAlign: TextAlign.center,
-              style: roboto(size: 17),
+            LayoutBuilder(
+              builder: (context, constraints) => AspectRatio(
+                aspectRatio: 16 / 9,
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: context.c.border),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.asset(
+                      'assets/images/home_banner.jpg',
+                      cacheWidth: imageCacheWidth(
+                        context,
+                        constraints.maxWidth,
+                      ),
+                      fit: BoxFit.cover,
+                      semanticLabel: context.t('home_banner_image'),
+                    ),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 22),
           ],
@@ -186,10 +252,18 @@ class _Upcoming extends StatelessWidget {
                   colors: [Colors.transparent, Colors.black],
                   stops: [.22, 1],
                 ).createShader(bounds),
-                child: BbsaImage(
-                  t.imageUrl?.isNotEmpty == true
-                      ? t.imageUrl
-                      : 'asset:featured',
+                child: ColorFiltered(
+                  colorFilter: ColorFilter.mode(
+                    context.isLight
+                        ? context.c.surface.withValues(alpha: .75)
+                        : Colors.transparent,
+                    BlendMode.srcOver,
+                  ),
+                  child: BbsaImage(
+                    t.imageUrl?.isNotEmpty == true
+                        ? t.imageUrl
+                        : 'asset:featured',
+                  ),
                 ),
               ),
             ),
@@ -212,7 +286,7 @@ class _Upcoming extends StatelessWidget {
                       onPressed: () => context.go('/kejohanan'),
                       child: Text(
                         '${context.t('see_all')} →',
-                        style: roboto(size: 12, color: C.grey),
+                        style: roboto(size: 12, color: context.c.grey),
                       ),
                     ),
                   ],
@@ -241,10 +315,11 @@ class _Upcoming extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _metadata(
+                              context,
                               Icons.calendar_today,
                               fmtRange(context.lang, t.startsOn, t.endsOn),
                             ),
-                            _metadata(Icons.location_on, t.venueShort),
+                            _metadata(context, Icons.location_on, t.venueShort),
                           ],
                         ),
                       ),
@@ -264,18 +339,22 @@ class _Upcoming extends StatelessWidget {
     );
   }
 
-  Widget _metadata(IconData icon, String value) => Padding(
-    padding: const EdgeInsets.only(top: 4),
-    child: Row(
-      children: [
-        Icon(icon, size: 16, color: C.red),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(value, style: roboto(size: 13, color: C.grey)),
+  Widget _metadata(BuildContext context, IconData icon, String value) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: C.red),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                value,
+                style: roboto(size: 13, color: context.c.grey),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 }
 
 class _Shortcuts extends StatelessWidget {
@@ -368,6 +447,7 @@ class _Shortcuts extends StatelessWidget {
   void _join(BuildContext context) {
     final repo = context.read<Session>().repo;
     showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       builder: (sheet) => SafeArea(
         child: Padding(

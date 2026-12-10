@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bbsa_connect/data/clubs_api.dart';
+import 'package:bbsa_connect/data/models.dart';
 import 'package:bbsa_connect/data/supabase_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -11,6 +12,7 @@ void main() {
   late SupabaseClient client;
   late List<String> requests;
   late Object reply;
+  late Map<String, Map<String, dynamic>> requestBodies;
   late Map<String, Object> repliesByPath;
   late Uri uri;
   late Map<String, dynamic> body;
@@ -18,6 +20,7 @@ void main() {
   setUp(() async {
     repliesByPath = {};
     requests = [];
+    requestBodies = {};
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     client = SupabaseClient(
       'http://127.0.0.1:${server.port}',
@@ -35,11 +38,48 @@ void main() {
       body = payload.isEmpty
           ? {}
           : (jsonDecode(payload) as Map<String, dynamic>?) ?? {};
+      requestBodies[uri.path] = body;
       request.response
         ..headers.contentType = ContentType.json
         ..write(jsonEncode(repliesByPath[uri.path] ?? reply));
       await request.response.close();
     });
+  });
+
+  test('gallery resolves thumbnails alongside legacy full photos', () async {
+    repliesByPath['/rest/v1/gallery_photos'] = [
+      {'path': 'album/full.jpg', 'thumb_path': 'album/full_t.jpg'},
+      {'path': 'album/legacy.jpg'},
+    ];
+    final photos = await repo.photos('album');
+    expect(photos.first.thumbUrl, endsWith('/album/full_t.jpg'));
+    expect(photos.first.url, endsWith('/album/full.jpg'));
+    expect(photos.last.thumbUrl ?? photos.last.url, endsWith('/album/legacy.jpg'));
+  });
+
+  test('album deletion removes every storage file including stray files', () async {
+    repliesByPath['/storage/v1/object/list/albums'] = [
+      {'name': 'full.jpg', 'id': 'full'},
+      {'name': 'full_t.jpg', 'id': 'thumb'},
+      {'name': 'stray.jpg', 'id': 'stray'},
+    ];
+    repliesByPath['/storage/v1/object/albums'] = [];
+    repliesByPath['/rest/v1/gallery_albums'] = [];
+    await repo.deleteAlbum('album');
+    expect(requestBodies['/storage/v1/object/albums']?['prefixes'],
+        ['album/full.jpg', 'album/full_t.jpg', 'album/stray.jpg']);
+  });
+
+  test('photo deletion also removes its thumbnail', () async {
+    repliesByPath['/storage/v1/object/albums'] = [];
+    repliesByPath['/rest/v1/gallery_albums'] = [];
+    repliesByPath['/rest/v1/gallery_photos'] = [];
+    await repo.deletePhoto(const AdminPhoto(
+      id: 'photo', path: 'album/full.jpg', url: '',
+      thumbPath: 'album/full_t.jpg',
+    ));
+    expect(requestBodies['/storage/v1/object/albums']?['prefixes'],
+        ['album/full.jpg', 'album/full_t.jpg']);
   });
 
   for (final hasSession in [true, false]) {
@@ -101,13 +141,15 @@ void main() {
         birthYear: 1990,
       ),
     ];
-    reply = {'ok': true, 'entry_id': 'entry'};
+    reply = {'ok': true, 'entry_id': 'entry', 'payment': {'pay_code': 'code', 'method': 'qr'}};
     final success = await repo.registerEntry(
       'event',
       'Team',
       '0123456789',
       players,
+      payMethod: 'qr',
     );
+    expect(success.payment?['pay_code'], 'code');
     expect(success.ok, isTrue);
     expect(success.entryId, 'entry');
     expect(uri.path, '/rest/v1/rpc/register_entry');
@@ -115,6 +157,7 @@ void main() {
       'p_tournament_id': 'event',
       'p_team_name': 'Team',
       'p_contact_phone': '0123456789',
+      'p_pay_method': 'qr',
       'p_players': [
         {'full_name': 'A', 'id_type': 'mykad', 'id_no': '900101-13-5671'},
         {
@@ -137,6 +180,7 @@ void main() {
     expect(failure.ok, isFalse);
     expect(failure.code, 'duplicate_player');
     expect(failure.index, 1);
+    expect(body['p_pay_method'], isNull);
   });
 
   test('takwim parses dates and podium results', () async {

@@ -151,15 +151,11 @@ void main() {
       () async {
         const storage = 'DELETE /storage/v1/object/albums';
         responses.addAll({
-          'GET /rest/v1/gallery_photos': (
+          'POST /storage/v1/object/list/albums': (
             200,
             [
-              {'path': 'album/photo.jpg'},
+              {'id': 'photo', 'name': 'photo.jpg'},
             ],
-          ),
-          'GET /rest/v1/gallery_albums': (
-            200,
-            {'cover_path': 'album/photo.jpg'},
           ),
           storage: (403, {'message': 'Denied'}),
         });
@@ -169,10 +165,7 @@ void main() {
             album ? repo.deleteAlbum('album') : repo.deletePhoto(photo);
         await expectLater(remove(), throwsA(isA<AppException>()));
         expect(requests, [
-          if (album) ...[
-            'GET /rest/v1/gallery_photos',
-            'GET /rest/v1/gallery_albums',
-          ],
+          if (album) 'POST /storage/v1/object/list/albums',
           storage,
         ]);
 

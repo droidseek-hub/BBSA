@@ -244,12 +244,11 @@ class _PaymentInfoFormState extends State<_PaymentInfoForm> {
               else if (widget.info.qrPath case final path?)
                 AsyncView<String>(
                   load: () => widget.repo.paymentQrUrl(path),
-                  builder: (context, url, _) => Image.network(
+                  builder: (context, url, _) => NetImage(
                     url,
-                    cacheWidth: imageCacheWidth(context, 140),
+                    width: 140,
                     height: 140,
-                    errorBuilder: (_, _, _) =>
-                        Text(context.t('photo_download_failed')),
+                    fit: BoxFit.contain,
                   ),
                 ),
               OutlinedButton(

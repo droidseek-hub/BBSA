@@ -17,21 +17,22 @@ Future<Uint8List?> cropPhoto(
   Uint8List bytes, {
   bool profile = false,
   bool lossless = false,
+  bool allowSkip = true,
 }) {
   return Navigator.of(context).push<Uint8List>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => _PhotoCropScreen(bytes: bytes, profile: profile, lossless: lossless),
+      builder: (_) => _PhotoCropScreen(bytes: bytes, profile: profile, lossless: lossless, allowSkip: allowSkip),
     ),
   );
 }
 
 class _PhotoCropScreen extends StatefulWidget {
-  const _PhotoCropScreen({required this.bytes, required this.profile, required this.lossless});
+  const _PhotoCropScreen({required this.bytes, required this.profile, required this.lossless, required this.allowSkip});
 
   final Uint8List bytes;
   final bool profile;
-  final bool lossless;
+  final bool lossless, allowSkip;
 
   @override
   State<_PhotoCropScreen> createState() => _PhotoCropScreenState();
@@ -133,7 +134,7 @@ class _PhotoCropScreenState extends State<_PhotoCropScreen> {
                   onPressed: () => Navigator.pop(context),
                   child: Text(context.t('cancel')),
                 ),
-                if (!widget.profile)
+                if (!widget.profile && widget.allowSkip)
                   TextButton(
                     onPressed: _saving
                         ? null

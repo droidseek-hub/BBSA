@@ -114,7 +114,7 @@ class _ContactEditorScreenState extends State<ContactEditorScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Material(
-                  color: C.surface,
+                  color: context.c.surface,
                   borderRadius: BorderRadius.circular(14),
                   child: ListTile(
                     leading: Icon(contactIcon(channel.kind), color: C.red),
@@ -228,6 +228,7 @@ class _ContactFormState extends State<_ContactForm> {
                 initialValue: _kind,
                 isExpanded: true,
                 decoration: filledFieldDecoration(
+                  context,
                   label: context.t('contact_kind'),
                 ),
                 items: [
@@ -246,6 +247,7 @@ class _ContactFormState extends State<_ContactForm> {
                 initialValue: widget.channel?.label,
                 enabled: !_saving,
                 decoration: filledFieldDecoration(
+                  context,
                   label: context.t('contact_label'),
                 ),
                 validator: (label) =>
@@ -257,6 +259,7 @@ class _ContactFormState extends State<_ContactForm> {
                 initialValue: widget.channel?.value,
                 enabled: !_saving,
                 decoration: filledFieldDecoration(
+                  context,
                   label: context.t('contact_value'),
                 ).copyWith(errorMaxLines: 3),
                 validator: (value) {
