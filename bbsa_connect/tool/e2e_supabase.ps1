@@ -603,7 +603,9 @@ Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Baru'; event_date = 
 $oid = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Album%20Lama' $null $null).data)[0].id
 $rid = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Album%20Baru' $null $null).data)[0].id
 Send-File $ajk 'albums' "$oid/lama.png" | Out-Null
-Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $oid; path = "$oid/lama.png"; sort = 1 } $ajk | Out-Null
+Send-File $ajk 'albums' "$oid/lama_t.png" | Out-Null
+Send-File $ajk 'albums' "$oid/sisa.png" | Out-Null
+Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $oid; path = "$oid/lama.png"; thumb_path = "$oid/lama_t.png"; sort = 1 } $ajk | Out-Null
 Send-File $ajk 'albums' "$rid/baru.png" | Out-Null
 Invoke-Api POST '/rest/v1/gallery_photos' @{ album_id = $rid; path = "$rid/baru.png"; sort = 1 } $ajk | Out-Null
 $r = Invoke-Retention $null
@@ -620,6 +622,7 @@ Test-Check 'retention reports failed albums' ($null -ne $r.data.failed_albums -a
 $n = @((Invoke-Api GET "/rest/v1/gallery_albums?select=id&id=eq.$oid" $null $null).data).Count
 Test-Check 'retention deletes old album' ($n -eq 0) $n
 Test-Check 'retention deletes old album files' ((Get-Public 'albums' "$oid/lama.png") -ge 400) 'old file'
+Test-Check 'retention deletes old album thumbnails and stray files' ((Get-Public 'albums' "$oid/lama_t.png") -ge 400 -and (Get-Public 'albums' "$oid/sisa.png") -ge 400) 'thumb, stray'
 $n = @((Invoke-Api GET "/rest/v1/gallery_albums?select=id&id=eq.$rid" $null $null).data).Count
 Test-Check 'retention keeps recent album' ($n -eq 1 -and (Get-Public 'albums' "$rid/baru.png") -eq 200) $n
 $r = Invoke-Api POST '/rest/v1/rpc/entry_list' @{ p_tournament_id = 'b0000000-0000-0000-0000-00000000000a' } $bnd
@@ -981,11 +984,28 @@ Test-Check 'one officer notice for receipts sent close together' ($n5.Count -ge 
 
 Invoke-Sql "update public.tournaments set starts_on = current_date - 40, ends_on = current_date - 40 where id = '$tp';" | Out-Null
 $r = Invoke-Retention 'ujian-cron-secret'
-$rq = @((Invoke-Api GET "/rest/v1/entry_payments?select=receipt_path,paid_at&entry_id=eq.$($qr.entry_id)" $null $bnd).data)[0]
-Test-Check 'retention deletes receipts 30 days after the tournament' ($r.data.ok -eq $true -and $r.data.receipts_deleted -ge 1 -and $null -eq $rq.receipt_path -and $rq.paid_at -and (Get-File $bnd 'entry_receipts' $rp) -ge 400) "$($r.data | ConvertTo-Json -Compress) $($rq | ConvertTo-Json -Compress)"
+$rq = @((Invoke-Api GET "/rest/v1/entry_payments?select=receipt_path,receipt_at,paid_at&entry_id=eq.$($qr.entry_id)" $null $bnd).data)[0]
+Test-Check 'retention deletes receipts 30 days after the tournament' ($r.data.ok -eq $true -and $r.data.receipts_deleted -ge 1 -and $null -eq $rq.receipt_path -and $null -eq $rq.receipt_at -and $rq.paid_at -and (Get-File $bnd 'entry_receipts' $rp) -ge 400) "$($r.data | ConvertTo-Json -Compress) $($rq | ConvertTo-Json -Compress)"
 Test-Check 'retention keeps receipts of recent tournaments' ((Get-File $bnd 'entry_receipts' "$($q5.entry_id)/$($q5.payment.pay_code)-r1.jpg") -eq 200) 'recent'
 $r = Invoke-Api POST '/rest/v1/rpc/expired_entry_receipts' @{} $bnd
 Test-Check 'officers cannot call expired_entry_receipts' ($r.code -ge 400) $r.code
+
+$c6 = (Register-Pay $t5 'Batal Bayar' @((New-Mykad 'C1' '870101135671'), (New-Mykad 'C2' '870202135672')) 'qr').data
+Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $c6.entry_id } $bnd | Out-Null
+$r = Invoke-Api POST '/rest/v1/rpc/entry_payment_details' @{ p_entry_id = $c6.entry_id; p_pay_code = $c6.payment.pay_code } $null
+Test-Check 'cancelled entry shows cancelled and no bank details' ($r.data.ok -eq $true -and $r.data.payment.cancelled -eq $true -and $null -eq $r.data.payment.bank) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/set_entry_payment_method' @{ p_entry_id = $c6.entry_id; p_pay_code = $c6.payment.pay_code; p_method = 'cash' } $null
+Test-Check 'cancelled entry cannot change payment' ($r.data.code -eq 'cancelled') ($r.data | ConvertTo-Json -Compress)
+$code6 = Send-Anon 'entry_receipts' "$($c6.entry_id)/$($c6.payment.pay_code)-batal.jpg"
+Test-Check 'cancelled entry cannot upload a receipt' ($code6 -ge 400) $code6
+$r = Invoke-Api POST '/rest/v1/rpc/entry_payment_details' @{ p_entry_id = $qr.entry_id; p_pay_code = $qr.payment.pay_code } $null
+Test-Check 'open entry is not cancelled' ($r.data.payment.cancelled -eq $false) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$f7 = (Register-Pay $tq 'Percuma B' @((New-Mykad 'F3' '860101135671'), (New-Mykad 'F4' '860202135672')) $null).data
+$r = Invoke-Api POST '/rest/v1/rpc/mark_entry_paid' @{ p_entry_id = $f7.entry_id; p_paid = $true } $bnd
+Test-Check 'no payment to mark without a contribution' ($r.data.code -eq 'no_contribution') ($r.data | ConvertTo-Json -Compress)
+$leak = Invoke-Sql "select count(*) from public.audit_log where table_name = 'entry_payments' and (coalesce(before::text, '') || coalesce(after::text, '')) like '%$($qr.payment.pay_code)%';"
+$rows = Invoke-Sql "select count(*) from public.audit_log where table_name = 'entry_payments' and row_id = '$($qr.entry_id)';"
+Test-Check 'payment audit keeps the team code out and names the entry' ([int]$leak -eq 0 -and [int]$rows -ge 2) "leak=$leak rows=$rows"
 
 $r = Invoke-Api GET '/rest/v1/about_page?select=id,leader_title_ms,leader_title_en' $null $null
 Test-Check 'public reads About Us' ($r.code -eq 200 -and @($r.data).Count -eq 1 -and $r.data[0].leader_title_ms -eq 'Presiden' -and $r.data[0].leader_title_en -eq 'President') ($r.data | ConvertTo-Json -Compress)

@@ -29,9 +29,42 @@ drop policy if exists "officers read entry payments" on public.entry_payments;
 create policy "officers read entry payments" on public.entry_payments
   for select to authenticated using (public.has_perm('tournaments.manage'));
 
+-- Audit: the team's pay_code and the receipt path stay out of the log.
+create or replace function public.audit_entry_payment() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  b jsonb;
+  a jsonb;
+begin
+  if tg_op <> 'INSERT' then
+    b := jsonb_build_object('method', old.method, 'amount', old.amount, 'paid_at', old.paid_at,
+                            'paid_by', old.paid_by, 'receipt_sent', old.receipt_path is not null);
+  end if;
+  if tg_op <> 'DELETE' then
+    a := jsonb_build_object('method', new.method, 'amount', new.amount, 'paid_at', new.paid_at,
+                            'paid_by', new.paid_by, 'receipt_sent', new.receipt_path is not null);
+  end if;
+  if tg_op = 'UPDATE' and a = b then return null; end if;
+  insert into public.audit_log (actor_id, action, table_name, row_id, before, after)
+  values (public.my_member_id(), lower(tg_op), tg_table_name,
+          coalesce(new.entry_id, old.entry_id)::text, b, a);
+  return null;
+end;
+$$;
+revoke execute on function public.audit_entry_payment() from public, anon, authenticated;
 drop trigger if exists audit_entry_payments on public.entry_payments;
 create trigger audit_entry_payments after insert or update or delete on public.entry_payments
-  for each row execute function public.audit_row();
+  for each row execute function public.audit_entry_payment();
+
+-- True when the entry or its tournament was cancelled: the team can no longer pay.
+create or replace function public.entry_cancelled(p_entry_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select e.status = 'cancelled' or t.status = 'cancelled'
+                     from public.tournament_entries e
+                     join public.tournaments t on t.id = e.tournament_id
+                    where e.id = p_entry_id), true);
+$$;
+revoke execute on function public.entry_cancelled(uuid) from public, anon, authenticated;
 
 -- Officers get a notice when a team sends a receipt; it opens the entries list.
 alter table public.notifications drop constraint if exists notifications_link_type_check;
@@ -48,7 +81,8 @@ language sql stable security definer set search_path = public as $$
            'reference', upper(left(p.entry_id::text, 8)),
            'paid', p.paid_at is not null,
            'receipt_sent', p.receipt_path is not null,
-           'bank', case when p.method = 'qr' then (
+           'cancelled', public.entry_cancelled(p.entry_id),
+           'bank', case when p.method = 'qr' and not public.entry_cancelled(p.entry_id) then (
               select jsonb_build_object('bank_name', i.bank_name, 'account_name', i.account_name,
                                         'account_no', i.account_no, 'qr_path', i.qr_path,
                                         'instructions', i.instructions)
@@ -122,6 +156,9 @@ begin
   if p.paid_at is not null then
     return jsonb_build_object('ok', false, 'code', 'already_paid');
   end if;
+  if public.entry_cancelled(p_entry_id) then
+    return jsonb_build_object('ok', false, 'code', 'cancelled');
+  end if;
   update public.entry_payments set method = v_method, updated_at = now()
    where entry_id = p_entry_id;
   return jsonb_build_object('ok', true, 'payment', public.entry_payment_json(p_entry_id));
@@ -144,6 +181,7 @@ begin
   return exists (select 1 from public.entry_payments
                   where entry_id = v_entry and pay_code = left(split_part(p_name, '/', 2), 32)
                     and method = 'qr' and paid_at is null)
+     and not public.entry_cancelled(v_entry)
      and (select count(*) from storage.objects
            where bucket_id = 'entry_receipts' and name like v_entry::text || '/%') < 5;
 exception when others then
@@ -196,6 +234,9 @@ begin
   if p.method <> 'qr' then
     return jsonb_build_object('ok', false, 'code', 'not_qr');
   end if;
+  if public.entry_cancelled(p_entry_id) then
+    return jsonb_build_object('ok', false, 'code', 'cancelled');
+  end if;
   if coalesce(p_path, '') not like p_entry_id::text || '/' || p.pay_code || '-%'
      or not exists (select 1 from storage.objects
                      where bucket_id = 'entry_receipts' and name = p_path) then
@@ -246,6 +287,10 @@ begin
     return jsonb_build_object('ok', false, 'code', 'not_found');
   end if;
   select method into v_old from public.entry_payments where entry_id = p_entry_id;
+  if v_old is null and coalesce(v_fee, 0) = 0 then
+    -- Nothing to pay: the tournament has no contribution and the team chose no method.
+    return jsonb_build_object('ok', false, 'code', 'no_contribution');
+  end if;
   v_method := lower(coalesce(nullif(trim(coalesce(p_method, '')), ''), v_old, 'cash'));
   if v_method not in ('cash', 'qr') then
     return jsonb_build_object('ok', false, 'code', 'bad_method');
@@ -288,8 +333,8 @@ language plpgsql security definer set search_path = public as $$
 declare
   n int;
 begin
-  update public.entry_payments set receipt_path = null, updated_at = now()
-   where entry_id = any (p_entry_ids) and receipt_path is not null;
+  update public.entry_payments set receipt_path = null, receipt_at = null, updated_at = now()
+   where entry_id = any (p_entry_ids) and (receipt_path is not null or receipt_at is not null);
   get diagnostics n = row_count;
   return n;
 end;
@@ -298,6 +343,31 @@ revoke execute on function public.expired_entry_receipts(), public.clear_entry_r
   from public, anon, authenticated;
 grant execute on function public.expired_entry_receipts(), public.clear_entry_receipts(uuid[])
   to service_role;
+
+-- ============================================================ 1b. gallery thumbnails
+-- The app uploads a small JPEG (about 480 px) beside each photo and cover, so lists
+-- load fast; the full photo opens on tap. Older photos have no thumbnail.
+alter table public.gallery_photos add column if not exists thumb_path text;
+alter table public.gallery_albums add column if not exists cover_thumb_path text;
+
+-- Albums whose event was more than a year ago, with every storage file under the
+-- album's folder (photos, thumbnails, covers) plus any path the rows still name.
+create or replace function public.expired_albums()
+returns table (album_id uuid, paths text[])
+language sql stable security definer set search_path = public as $$
+  select a.id,
+         array(select distinct x from unnest(
+                 array(select o.name from storage.objects o
+                        where o.bucket_id = 'albums' and o.name like a.id::text || '/%')
+                 || array(select p.path from public.gallery_photos p where p.album_id = a.id)
+                 || array(select p.thumb_path from public.gallery_photos p where p.album_id = a.id)
+                 || array[a.cover_path, a.cover_thumb_path]) x
+               where x is not null)
+    from public.gallery_albums a
+   where a.event_date < current_date - interval '1 year';
+$$;
+revoke execute on function public.expired_albums() from public, anon, authenticated;
+grant execute on function public.expired_albums() to service_role;
 
 -- ============================================================ 2. About Us page
 create table if not exists public.about_page (

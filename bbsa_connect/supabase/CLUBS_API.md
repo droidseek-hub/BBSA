@@ -660,7 +660,7 @@ when the contribution is above 0.
 
 ```json
 { "method": "qr", "amount": 20.00, "pay_code": "<32 hex, secret>", "reference": "1A2B3C4D",
-  "paid": false, "receipt_sent": false,
+  "paid": false, "receipt_sent": false, "cancelled": false,
   "bank": { "bank_name": "...", "account_name": "...", "account_no": "...",
             "qr_path": "duitnow.png", "instructions": "..." } }
 ```
@@ -668,6 +668,9 @@ when the contribution is above 0.
 - `bank` appears only for `qr`. `qr_path` is in the private `payment_qr` bucket, which anon
   may now read. Use `createSignedUrl`.
 - `reference` is a short code the team writes in its transfer reference.
+- `cancelled` is true when an officer cancelled the entry or the tournament. Then `bank` is
+  null and the team calls below refuse with `cancelled`: show "Pendaftaran dibatalkan" and no
+  payment actions.
 - **Keep `entry_id` and `pay_code` on the device for this registration.** They are the team's
   only key to its payment; the app shows no account.
 
@@ -679,9 +682,9 @@ still mark those teams paid (12.3).
 | Call | Result |
 |---|---|
 | `entry_payment_details(p_entry_id, p_pay_code)` | `{ok:true, payment}` or `{ok:false, code:'not_found'}` |
-| `set_entry_payment_method(p_entry_id, p_pay_code, p_method)` | Switch cash ↔ qr while unpaid. Codes `not_found`, `bad_method`, `already_paid`. |
-| Storage upload to bucket **`entry_receipts`** at `<entry_id>/<pay_code>-<file>` | Allowed only for an unpaid `qr` payment with the right code, **at most 5 files per entry**. File name `[A-Za-z0-9_.-]{1,80}`. Max 5 MB; JPEG, PNG, WebP or PDF. No upsert, so use a unique name such as `resit_<millis>.jpg`. |
-| `attach_entry_receipt(p_entry_id, p_pay_code, p_path)` | Call after the upload: `{ok:true, payment}` with `receipt_sent:true`. Codes `not_found`, `already_paid`, `not_qr`, `no_file`. Officers get a notice (at most one per entry every 10 minutes). |
+| `set_entry_payment_method(p_entry_id, p_pay_code, p_method)` | Switch cash ↔ qr while unpaid. Codes `not_found`, `bad_method`, `already_paid`, `cancelled`. |
+| Storage upload to bucket **`entry_receipts`** at `<entry_id>/<pay_code>-<file>` | Allowed only for an unpaid `qr` payment with the right code, not cancelled, **at most 5 files per entry**. File name `[A-Za-z0-9_.-]{1,80}`. Max 5 MB; JPEG, PNG, WebP or PDF. No upsert, so use a unique name such as `resit_<millis>.jpg`. |
+| `attach_entry_receipt(p_entry_id, p_pay_code, p_path)` | Call after the upload: `{ok:true, payment}` with `receipt_sent:true`. Codes `not_found`, `already_paid`, `not_qr`, `cancelled`, `no_file`. Officers get a notice (at most one per entry every 10 minutes). |
 
 **Officer notice:** title "Resit sumbangan baharu", body "<team> · <tournament>",
 `link_type: 'entries'` (new), `link_id: tournament_id`. The app should open
@@ -699,12 +702,33 @@ still mark those teams paid (12.3).
   - `p_method` (`cash`/`qr`) changes the method; null keeps it, or `cash` when there is no row
     yet;
   - `p_paid:false` undoes a payment;
-  - codes `not_authorized`, `not_found`, `bad_method`, and `bad_request` when `p_paid` is
-    missing.
+  - codes `not_authorized`, `not_found`, `bad_method`, `bad_request` when `p_paid` is
+    missing, and `no_contribution` when the entry has no payment row and the tournament has no
+    contribution;
+  - officers may still mark a cancelled entry (for example, cash taken before the cancel).
+
+**Audit.** The audit log records each payment change under the entry id, with method, amount,
+paid time, officer and whether a receipt was sent. It never stores `pay_code` or the receipt
+path.
 
 **Retention.** The daily `retention` job deletes receipt files 30 days after the tournament ends
-(as with player ID numbers) and clears `receipt_path`. The paid status and method stay. Its
+(as with player ID numbers) and clears `receipt_path` and `receipt_at`. The paid status and
+method stay. Use `receipt_path` (not `receipt_at`) to decide whether a receipt is waiting. Its
 result adds `receipts_deleted` and `failed_receipts`.
+
+### 12.3b Gallery thumbnails (faster lists)
+
+The server cannot resize images on this plan, so the app uploads a small copy itself.
+
+- New columns: `gallery_photos.thumb_path` and `gallery_albums.cover_thumb_path` (text,
+  nullable). Officers write them with the same policies as `path` and `cover_path`.
+- When uploading a photo or cover, also upload a JPEG about 480 px on the long side (quality
+  about 75) to the **same album folder**, for example `<album_id>/<uuid>_t.jpg`, and save its
+  path. Use `cacheControl: '31536000'`, since each path is new.
+- Lists and grids show the thumbnail and fall back to the full photo when it is null (older
+  photos). Opening, saving and downloading use the full photo.
+- Deleting a photo or album removes its thumbnails too. The yearly album retention now
+  deletes every file under `<album_id>/`, so thumbnails and stray files go with the album.
 
 ### 12.4 About Us page (`about_page`, one row, `id = 1`)
 
