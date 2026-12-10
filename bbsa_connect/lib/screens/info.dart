@@ -883,72 +883,14 @@ class CommitteeScreen extends StatelessWidget {
               onPressed: () => context.push('/admin/tentang'),
             )
           : null,
-      body: AsyncView<(Map<String, dynamic>, List<CommitteeMember>)>(
+      body: AsyncView<Map<String, dynamic>>(
         refreshable: true,
-        load: () async => (await repo.aboutPage(), await repo.committee()),
+        load: repo.aboutPage,
         skeleton: true,
-        builder: (context, data, _) {
-          final (about, list) = data;
-          return ListView.separated(
+        builder: (context, about, _) => ListView(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
-          itemCount: list.length + 1,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return AboutPortfolio(about: about);
-            }
-            final i = index - 1;
-            return Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: context.c.surface,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  ClipOval(
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: list[i].photoUrl == null
-                          ? Container(
-                              color: context.c.surface2,
-                              child: Icon(
-                                Icons.person,
-                                color: context.c.grey,
-                                size: 30,
-                              ),
-                            )
-                          : BbsaImage(list[i].photoUrl),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          list[i].name,
-                          style: roboto(size: 16.5, weight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          context.t('position_${list[i].role}'),
-                          style: roboto(
-                            size: 14,
-                            color: C.red,
-                            weight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-        },
+          children: [AboutPortfolio(about: about)],
+        ),
       ),
     );
   }

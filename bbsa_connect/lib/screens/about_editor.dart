@@ -100,11 +100,6 @@ class AboutPortfolio extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 14),
               child: Text(paragraph, style: roboto(size: 16, height: 1.55)),
             ),
-        const SizedBox(height: 12),
-        Text(
-          local(context, 'Barisan Pegawai', 'Officers'),
-          style: roboto(size: 20, weight: FontWeight.w700),
-        ),
       ],
     );
   }

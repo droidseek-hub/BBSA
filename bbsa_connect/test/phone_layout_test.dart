@@ -1665,7 +1665,68 @@ void _followup18Tests() {
     });
   }
 
+  _themeSettingTests();
   _updateTests();
+}
+
+void _themeSettingTests() {
+  for (final systemBrightness in [null, ...Brightness.values]) {
+    testWidgets('Theme toggle with saved system brightness $systemBrightness', (
+      tester,
+    ) async {
+      final usesSystem = systemBrightness != null;
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          systemBrightness ?? Brightness.light;
+      addTearDown(
+        tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+      );
+      SharedPreferences.setMockInitialValues({
+        'lang': usesSystem ? 'en' : 'ms',
+        if (usesSystem) 'theme': 'system',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final settings = AppSettings(prefs);
+      addTearDown(settings.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: settings,
+          child: Consumer<AppSettings>(
+            builder: (_, settings, _) => MaterialApp(
+              theme: ThemeData.light(),
+              darkTheme: ThemeData.dark(),
+              themeMode: settings.themeMode,
+              home: const Scaffold(body: ThemeSetting()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tile = find.byType(ThemeSetting);
+      Brightness brightness() => Theme.of(tester.element(tile)).brightness;
+      final startsDark = systemBrightness != Brightness.light;
+      final lightTooltip = usesSystem ? 'Switch to light mode' : 'Tukar ke mod cerah';
+      final darkTooltip = usesSystem ? 'Switch to dark mode' : 'Tukar ke mod gelap';
+      final firstButton = find.byTooltip(startsDark ? lightTooltip : darkTooltip);
+      expect(brightness(), startsDark ? Brightness.dark : Brightness.light);
+      expect(prefs.getString('theme'), usesSystem ? 'system' : isNull);
+      expect(find.byIcon(startsDark ? Icons.light_mode : Icons.dark_mode), findsOneWidget);
+      expect(find.byType(DropdownButton<ThemeMode>), findsNothing);
+
+      await tester.tap(firstButton);
+      await tester.pumpAndSettle();
+      expect(brightness(), startsDark ? Brightness.light : Brightness.dark);
+      expect(prefs.getString('theme'), startsDark ? 'light' : 'dark');
+      expect(find.byTooltip(startsDark ? darkTooltip : lightTooltip), findsOneWidget);
+      expect(find.byIcon(startsDark ? Icons.dark_mode : Icons.light_mode), findsOneWidget);
+
+      await tester.tap(find.text(usesSystem ? 'Theme' : 'Tema'));
+      await tester.pumpAndSettle();
+      expect(brightness(), startsDark ? Brightness.dark : Brightness.light);
+      expect(prefs.getString('theme'), startsDark ? 'dark' : 'light');
+      expect(firstButton, findsOneWidget);
+    });
+  }
 }
 
 void _updateTests() {
@@ -1678,7 +1739,7 @@ void _updateTests() {
     addTearDown(session.dispose);
     final release = Completer<AppRelease>();
     final updater = AppUpdateController(prefs,
-      readVersion: () async => '0.6.1',
+      readVersion: () async => '0.6.2',
       fetch: () => release.future,
     );
     await tester.pumpWidget(BbsaApp(settings: settings, session: session, updater: updater));
@@ -1695,12 +1756,12 @@ void _updateTests() {
       ),
     ));
     release.complete(AppRelease.fromJson({
-      'tag_name': '0.6.2',
+      'tag_name': '0.6.3',
       'assets': [
         {
           'name': 'BBSA.apk',
           'size': 1,
-          'browser_download_url': 'https://github.com/droidseek-hub/BBSA/releases/download/v0.6.2/BBSA.apk',
+          'browser_download_url': 'https://github.com/droidseek-hub/BBSA/releases/download/v0.6.3/BBSA.apk',
         },
       ],
     }));
@@ -1712,7 +1773,7 @@ void _updateTests() {
     expect(find.byType(AlertDialog), findsNothing);
     router.go('/home');
     await tester.pumpAndSettle();
-    expect(find.text('Versi baharu 0.6.2 tersedia'), findsOneWidget);
+    expect(find.text('Versi baharu 0.6.3 tersedia'), findsOneWidget);
     await tester.tap(find.text('Nanti'));
     await tester.pumpAndSettle();
   });
@@ -1730,18 +1791,18 @@ void _updateTests() {
       final updater = AppUpdateController(
         prefs,
         now: () => now,
-        readVersion: () async => '0.6.1',
+        readVersion: () async => '0.6.2',
         fetch: () async {
           calls++;
           if (scenario == 'offline') throw StateError('network error');
           return AppRelease.fromJson({
-            'tag_name': scenario == 'newer' ? '0.6.2' : '0.6.1',
+            'tag_name': scenario == 'newer' ? '0.6.3' : '0.6.2',
             'body': 'Release notes',
             'assets': [
               {
                 'name': 'BBSA.apk',
                 'size': 1,
-                'browser_download_url': 'https://github.com/droidseek-hub/BBSA/releases/download/v0.6.2/BBSA.apk',
+                'browser_download_url': 'https://github.com/droidseek-hub/BBSA/releases/download/v0.6.3/BBSA.apk',
               },
             ],
           });
@@ -1785,7 +1846,7 @@ void _updateTests() {
       await tester.tap(find.byIcon(Icons.menu));
       await tester.pumpAndSettle();
       expect(find.text('Semak kemas kini'), findsNothing);
-      final version = find.text('Versi 0.6.1');
+      final version = find.text('Versi 0.6.2');
       await tester.scrollUntilVisible(
         version,
         120,

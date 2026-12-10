@@ -175,7 +175,7 @@ class BbsaDrawer extends StatelessWidget {
             ListTile(
               dense: true,
               title: Text(
-                context.t('update_installed_version', {'version': '0.6.1'}),
+                context.t('update_installed_version', {'version': '0.6.2'}),
                 style: roboto(size: 12, color: context.c.grey),
               ),
               onTap: () {

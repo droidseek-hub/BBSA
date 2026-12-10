@@ -503,6 +503,9 @@ void main() {
         expect(find.text('Ali'), findsOneWidget);
         expect(find.text('Presiden'), findsOneWidget);
         expect(find.text('Tentang persatuan kami.'), findsOneWidget);
+        expect(find.text('Barisan Pegawai'), findsNothing);
+        expect(find.text('Committee officer'), findsNothing);
+        expect(repo.committeeCalls, 0);
         expect(find.byTooltip('Urus Tentang Kami'), findsNothing);
         expect(tester.takeException(), isNull);
         await _open(
@@ -544,6 +547,9 @@ void main() {
     final repo = _Repo()..englishAbout = 'About our association.';
     await _open(tester, repo, const CommitteeScreen(), lang: 'en');
     expect(find.text('About our association.'), findsOneWidget);
+    expect(find.text('Officers'), findsNothing);
+    expect(find.text('Committee officer'), findsNothing);
+    expect(repo.committeeCalls, 0);
   });
 
   testWidgets('host entries omit all payment data', (tester) async {
@@ -594,6 +600,7 @@ void main() {
 
 class _Repo implements Repository {
   int registrationCalls = 0, paymentReads = 0;
+  int committeeCalls = 0;
   bool detailsMissing = false, requiresMethod = false;
   num? paidAmount = 20;
   bool failAttach = false;
@@ -729,7 +736,10 @@ class _Repo implements Repository {
   };
 
   @override
-  Future<List<CommitteeMember>> committee() async => [];
+  Future<List<CommitteeMember>> committee() async {
+    committeeCalls++;
+    return const [CommitteeMember(name: 'Committee officer', role: 'pengerusi')];
+  }
 
   @override
   Future<List<Photo>> photos(String id) async => const [

@@ -810,25 +810,17 @@ class ThemeSetting extends StatelessWidget {
   const ThemeSetting({super.key});
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<AppSettings>();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final nextMode = isDark ? ThemeMode.light : ThemeMode.dark;
+    void toggle() => context.read<AppSettings>().setThemeMode(nextMode);
+
     return ListTile(
       title: Text(context.t('theme')),
-      trailing: DropdownButton<ThemeMode>(
-        value: settings.themeMode,
-        onChanged: (mode) {
-          if (mode != null) settings.setThemeMode(mode);
-        },
-        items: [
-          for (final mode in [
-            ThemeMode.dark,
-            ThemeMode.light,
-            ThemeMode.system,
-          ])
-            DropdownMenuItem(
-              value: mode,
-              child: Text(context.t('theme_${mode.name}')),
-            ),
-        ],
+      onTap: toggle,
+      trailing: IconButton(
+        icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
+        tooltip: context.t(isDark ? 'theme_switch_light' : 'theme_switch_dark'),
+        onPressed: toggle,
       ),
     );
   }

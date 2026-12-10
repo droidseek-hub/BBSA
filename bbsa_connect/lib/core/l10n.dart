@@ -67,9 +67,8 @@ extension L10nX on BuildContext {
 /// key: [Bahasa Melayu, English]
 const Map<String, List<String>> _strings = {
   'theme': ['Tema', 'Theme'],
-  'theme_dark': ['Gelap', 'Dark'],
-  'theme_light': ['Cerah', 'Light'],
-  'theme_system': ['Ikut sistem', 'Follow system'],
+  'theme_switch_light': ['Tukar ke mod cerah', 'Switch to light mode'],
+  'theme_switch_dark': ['Tukar ke mod gelap', 'Switch to dark mode'],
   'home_banner_image': ['BBSA dan Kelab Gabungan', 'BBSA and affiliated clubs'],
   'home_banner_title': ['Kejohanan Akan Datang', 'Upcoming Tournaments'],
   'home_banner_subtitle': [
