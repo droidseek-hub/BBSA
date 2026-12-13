@@ -248,6 +248,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         ? '/admin/kewangan'
                         : '/yuran',
                     'gallery' => '/galeri',
+                    'complaint' when n.linkId != null => Uri(path: '/aduan', queryParameters: {'id': n.linkId!}).toString(),
                     _ => null,
                   };
                   Object? item;
@@ -283,6 +284,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   IconData _icon(String? type) => switch (type) {
         'tournament' => Icons.emoji_events,
         'results' => Icons.leaderboard_outlined,
+        'complaint' => Icons.report_problem_outlined,
         'announcement' => Icons.campaign,
         'payment' => Icons.payment_rounded,
         'gallery' => Icons.image_outlined,

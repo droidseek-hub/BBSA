@@ -377,15 +377,7 @@ class _Shortcuts extends StatelessWidget {
       ),
       (Icons.emoji_events, 'tile_kejohanan', '/kejohanan'),
       (Icons.calendar_month, 'takwim', '/takwim'),
-      (
-        Icons.credit_card,
-        'tile_yuran',
-        club
-            ? '/yuran'
-            : officer
-            ? '/admin/kewangan'
-            : null,
-      ),
+      (Icons.report_problem, 'tile_aduan', '/aduan'),
       (Icons.campaign, 'tile_pengumuman', '/pengumuman'),
       (Icons.photo, 'tile_galeri', '/galeri'),
       (Icons.info, 'about_us', '/ajk'),

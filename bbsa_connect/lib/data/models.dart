@@ -389,11 +389,13 @@ class OfficerDashboard {
     required this.activeTournaments,
     required this.tournaments,
     required this.trend,
+    this.openComplaints,
   });
 
   factory OfficerDashboard.fromJson(Map<String, dynamic> row) =>
       OfficerDashboard(
         totalEntries: row['total_entries'] as int,
+        openComplaints: row['open_complaints'] as int?,
         activeTournaments: row['active_tournaments'] as int,
         tournaments: (row['tournaments'] as List)
             .cast<Map<String, dynamic>>()
@@ -410,6 +412,7 @@ class OfficerDashboard {
             .toList(growable: false),
       );
 
+  final int? openComplaints;
   final int totalEntries, activeTournaments;
   final List<DashboardTournament> tournaments;
   final List<({DateTime month, int entries})> trend;

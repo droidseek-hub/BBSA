@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show NetworkAssetBundle;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
+import 'complaints.dart';
 import 'photo_encoding.dart';
 import 'clubs_api.dart';
 import 'repository.dart';
@@ -22,6 +23,121 @@ class SupabaseRepository implements Repository {
     }, onError: (Object _) {});
   }
 
+
+  static const _complaintBucket = 'complaint_files';
+
+  Future<Map<String, dynamic>> _complaintRpc(
+    String name, [
+    Map<String, dynamic> params = const {},
+  ]) async {
+    try {
+      return await _mutation(name, params);
+    } on AppException catch (e) {
+      final code = switch (e.code) {
+        'not_found' when name == 'complaint_status' =>
+          'complaint_ticket_not_found',
+        'bad_body' when name == 'reply_complaint' => 'complaint_bad_reply',
+        'bad_name' ||
+        'bad_phone' ||
+        'bad_title' ||
+        'bad_body' ||
+        'bad_club' ||
+        'too_many' ||
+        'busy' ||
+        'not_found' ||
+        'closed' ||
+        'too_many_files' ||
+        'no_file' ||
+        'not_club' ||
+        'not_authorized' ||
+        'bad_status' => 'complaint_${e.code}',
+        _ => e.code,
+      };
+      throw AppException(code);
+    }
+  }
+
+  @override
+  Future<ComplaintSubmission> submitComplaint({
+    required String name, required String? phone, required String title,
+    required String body, String? clubId,
+  }) async {
+    final row = await _complaintRpc('submit_complaint', {
+      'p_sender_name': name, 'p_sender_phone': phone, 'p_title': title,
+      'p_body': body, 'p_club_id': clubId,
+    });
+    return (id: row['complaint_id'] as String, ticket: row['ticket'] as String,
+        uploadCode: row['upload_code'] as String);
+  }
+
+  @override
+  Future<void> attachComplaintFile(String id, String uploadCode, String path) async {
+    await _complaintRpc('attach_complaint_file', {
+      'p_complaint_id': id, 'p_upload_code': uploadCode, 'p_path': path,
+    });
+  }
+
+  @override
+  Future<String> uploadComplaintFile(String id, String uploadCode, String name, Uint8List bytes) => _guard(() async {
+    if (bytes.length > complaintFileLimit) throw const AppException('complaint_file_size');
+    final path = '$id/$uploadCode-$name';
+    await _sb.storage.from(_complaintBucket).uploadBinary(
+      path, bytes, fileOptions: FileOptions(contentType: _mime(name.split('.').last), upsert: false),
+    );
+    return path;
+  });
+
+  @override
+  Future<Complaint> complaintStatus(String ticket) async => Complaint.fromJson(
+    (await _complaintRpc('complaint_status', {'p_ticket': ticket}))['complaint'] as Map<String, dynamic>,
+  );
+
+  @override
+  Future<List<Complaint>> myClubComplaints() async =>
+    ((await _complaintRpc('my_club_complaints'))['complaints'] as List)
+        .cast<Map<String, dynamic>>().map(Complaint.fromJson).toList();
+
+  @override
+  Future<OfficerComplaints> officerComplaints() => _guard(() async {
+    final memberId = await _sb.rpc('my_member_id') as String?;
+    final complaints = <Complaint>[];
+    const pageSize = 250;
+    for (var offset = 0; ; offset += pageSize) {
+      final rows = await _sb.from('complaints')
+          .select('*,club:clubs(name),complaint_files(id,path,name,size),complaint_replies(id,body,author_member_id,created_at)')
+          .order('created_at', ascending: false).order('id').range(offset, offset + pageSize - 1);
+      complaints.addAll(rows.map(Complaint.fromJson));
+      if (rows.length < pageSize) break;
+    }
+    return (complaints: complaints, memberId: memberId);
+  });
+
+  @override
+  Future<void> replyComplaint(String id, String body) async {
+    await _complaintRpc('reply_complaint', {'p_complaint_id': id, 'p_body': body});
+  }
+
+  @override
+  Future<void> deleteComplaintReply(String id) => _guard(() async {
+    await _sb.from('complaint_replies').delete().eq('id', id);
+  });
+
+  @override
+  Future<void> setComplaintStatus(String id, ComplaintStatus status) async {
+    await _complaintRpc('set_complaint_status', {'p_complaint_id': id, 'p_status': status.name});
+  }
+
+  @override
+  Future<void> deleteComplaint(String id) => _guard(() async {
+    final bucket = _sb.storage.from(_complaintBucket);
+    final files = await bucket.list(path: id);
+    if (files.isNotEmpty) await bucket.remove([for (final file in files) '$id/${file.name}']);
+    await _sb.from('complaints').delete().eq('id', id);
+  });
+
+  @override
+  Future<String> complaintFileUrl(String path) =>
+      _guard(() => _sb.storage.from(_complaintBucket).createSignedUrl(path, 300));
 
   @override
   Future<void> updateClub(String number, Map<String, String?> fields) => _guard(() async {

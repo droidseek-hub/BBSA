@@ -521,6 +521,15 @@ class _DashboardOverview extends StatelessWidget {
           const SizedBox(height: 14),
           _DashboardPair(tiles: actions, heading: _actionsHeading(context)),
         ],
+        if (dashboard.openComplaints case final count?) ...[
+          const SizedBox(height: 10),
+          _DashboardTile(
+            label: context.t('complaint_open'),
+            value: '$count',
+            icon: Icons.report_problem_outlined,
+            onTap: () => context.push('/aduan'),
+          ),
+        ],
         const SizedBox(height: 14),
         Row(
           children: [

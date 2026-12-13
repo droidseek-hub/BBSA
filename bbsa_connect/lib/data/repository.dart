@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'models.dart';
+import 'complaints.dart';
 import 'clubs_api.dart';
 
 /// Error codes surfaced to the UI as translated messages.
@@ -14,6 +15,28 @@ class AppException implements Exception {
 
 /// Everything the app reads or writes. [SupabaseRepository] talks to the BBSA backend.
 abstract class Repository {
+  Future<ComplaintSubmission> submitComplaint({
+    required String name,
+    required String? phone,
+    required String title,
+    required String body,
+    String? clubId,
+  });
+  Future<void> attachComplaintFile(String id, String uploadCode, String path);
+  Future<String> uploadComplaintFile(
+    String id,
+    String uploadCode,
+    String name,
+    Uint8List bytes,
+  );
+  Future<Complaint> complaintStatus(String ticket);
+  Future<List<Complaint>> myClubComplaints();
+  Future<OfficerComplaints> officerComplaints();
+  Future<void> replyComplaint(String id, String body);
+  Future<void> deleteComplaintReply(String id);
+  Future<void> setComplaintStatus(String id, ComplaintStatus status);
+  Future<void> deleteComplaint(String id);
+  Future<String> complaintFileUrl(String path);
 
   Future<Map<String, dynamic>> entryPayment(String call, String id, String code, [Map<String, dynamic> fields = const {}]);
   Future<List<Map<String, dynamic>>> entryPayments(String tournamentId);

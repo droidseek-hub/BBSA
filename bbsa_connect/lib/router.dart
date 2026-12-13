@@ -17,6 +17,7 @@ import 'screens/member.dart';
 import 'screens/public_registration.dart';
 import 'screens/calendar.dart';
 import 'screens/clubs.dart';
+import 'screens/complaints.dart';
 import 'screens/shell.dart';
 import 'screens/profile.dart';
 import 'state/session.dart';
@@ -196,6 +197,7 @@ GoRouter buildRouter(Session session, AppSettings settings, {List<NavigatorObser
         path: '/tukar-kata-laluan',
         builder: (_, _) => const NewPasswordScreen(recovery: false),
       ),
+      GoRoute(path: '/aduan', builder: (_, s) => ComplaintsScreen(id: s.uri.queryParameters['id'])),
       GoRoute(path: '/yuran', builder: (_, _) => const FeesScreen()),
       GoRoute(
         path: '/pengumuman',

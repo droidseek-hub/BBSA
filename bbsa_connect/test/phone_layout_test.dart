@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:bbsa_connect/data/complaints.dart';
+import 'package:file_picker/file_picker.dart';
 
 import 'package:bbsa_connect/core/contact_channels.dart';
 import 'package:bbsa_connect/core/l10n.dart';
@@ -102,7 +107,319 @@ Future<Session> _openPendingHome(
   return session;
 }
 
+void _complaintTests() {
+  const size = Size(360, 690);
+
+  Future<GoRouter> start(
+    WidgetTester tester,
+    _LayoutRepository repo, {
+    bool signedIn = false,
+    Size viewport = size,
+    Brightness brightness = Brightness.dark,
+  }) async {
+    await _open(
+      tester,
+      viewport,
+      const HomeScreen(),
+      repo: repo,
+      routed: true,
+      signedIn: signedIn,
+      brightness: brightness,
+    );
+    return GoRouter.of(tester.element(find.byType(HomeScreen)));
+  }
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> enter(WidgetTester tester, String label, String value) async {
+    final field = find.widgetWithText(TextField, label);
+    await tester.ensureVisible(field);
+    await tester.enterText(field, value);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  for (final signedIn in [false, true]) {
+    testWidgets(
+      'Aduan replaces the fee tile and opens for ${signedIn ? 'officers' : 'the public'}',
+      (tester) async {
+        await start(tester, _LayoutRepository(), signedIn: signedIn);
+        final shortcuts = find.byKey(const ValueKey('home-shortcuts'));
+        await tester.scrollUntilVisible(
+          shortcuts,
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: shortcuts,
+            matching: find.text('Yuran\nKeahlian'),
+          ),
+          findsNothing,
+        );
+        await tap(
+          tester,
+          find.descendant(of: shortcuts, matching: find.text('Aduan')),
+        );
+        expect(
+          find.text(signedIn ? 'Pengurusan Aduan' : 'Hantar aduan baharu'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'Complaint form validates all limits and saves the public ticket',
+    (tester) async {
+      final repo = _LayoutRepository();
+      final router = await start(tester, repo);
+      router.push('/aduan');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Hantar aduan baharu'));
+      final send = find.widgetWithText(FilledButton, 'Hantar aduan');
+      const errors = [
+        'Nama mesti 2 hingga 80 aksara.',
+        'Masukkan nombor telefon yang sah.',
+        'Tajuk mesti 3 hingga 120 aksara.',
+        'Penerangan mesti 10 hingga 2000 aksara.',
+      ];
+      await tap(tester, send);
+      for (final error in errors) {
+        expect(find.text(error), findsOneWidget);
+      }
+      await enter(tester, 'Nama', 'A' * 81);
+      await enter(tester, 'No. telefon', '+' * 13 + '012345678');
+      await enter(tester, 'Tajuk', 'T' * 121);
+      await enter(tester, 'Penerangan', 'P' * 2001);
+      await tap(tester, send);
+      for (final error in errors) {
+        expect(find.text(error), findsOneWidget);
+      }
+      expect(repo.complaintSubmission, isNull);
+      await enter(tester, 'Nama', 'Nur Ali');
+      await enter(tester, 'No. telefon', '+60 12-3456789');
+      await enter(tester, 'Tajuk', 'Court surface');
+      await enter(tester, 'Penerangan', 'The court needs repair.');
+      await tap(tester, send);
+      expect(find.text(_LayoutRepository.ticket), findsOneWidget);
+      expect(repo.complaintSubmission, (
+        'Nur Ali',
+        '+60 12-3456789',
+        'Court surface',
+        'The court needs repair.',
+        null,
+      ));
+      final prefs = await SharedPreferences.getInstance();
+      final rows = jsonDecode(prefs.getString('my_complaints')!) as List;
+      expect(rows.single, containsPair('ticket', _LayoutRepository.ticket));
+      expect(rows.single, containsPair('title', 'Court surface'));
+      expect(DateTime.tryParse(rows.single['sent_at'] as String), isNotNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Court surface'), findsOneWidget);
+      await tap(tester, find.byTooltip('Buang tiket dari telefon'));
+      expect(prefs.getString('my_complaints'), '[]');
+    },
+  );
+
+  testWidgets(
+    'Club complaint has a fixed club, accepts a blank phone and stays off the device list',
+    (tester) async {
+      final repo = _LayoutRepository(kind: 'club')..clubState = 'ditamatkan';
+      final router = await start(tester, repo, signedIn: true);
+      router.push('/aduan');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Hantar aduan baharu'));
+      expect(find.text(_LayoutRepository.longHost), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+      expect(find.text('No. telefon (pilihan)'), findsOneWidget);
+      await enter(tester, 'Nama', 'Nur Ali');
+      await enter(tester, 'Tajuk', 'Court surface');
+      await enter(tester, 'Penerangan', 'The court needs repair.');
+      await tap(tester, find.widgetWithText(FilledButton, 'Hantar aduan'));
+      expect(repo.complaintSubmission, (
+        'Nur Ali',
+        null,
+        'Court surface',
+        'The court needs repair.',
+        null,
+      ));
+      expect(find.text(_LayoutRepository.ticket), findsOneWidget);
+      expect(
+        (await SharedPreferences.getInstance()).containsKey('my_complaints'),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'Complaint attachments enforce size and count and report failures with the ticket',
+    (tester) async {
+      final previous = FilePickerPlatform.instance;
+      final picker = _ComplaintFilePicker();
+      FilePickerPlatform.instance = picker;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      final repo = _LayoutRepository()..failComplaintAttachment = true;
+      final router = await start(tester, repo);
+      router.push('/aduan');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Hantar aduan baharu'));
+      Future<void> pick(String name, int size) async {
+        picker.file = _PickedComplaintFile(name, size);
+        await tap(tester, find.text('Tambah lampiran'));
+        await tap(tester, find.text('Pilih fail'));
+      }
+
+      await pick('too-large.pdf', complaintFileLimit + 1);
+      expect(
+        find.text('Saiz setiap lampiran mestilah tidak melebihi 3 MB.'),
+        findsOneWidget,
+      );
+      for (final name in ['first.pdf', 'second.pdf', 'third.pdf']) {
+        await pick(name, 100);
+      }
+      expect(find.text('Maksimum 3 lampiran.'), findsOneWidget);
+      expect(find.text('Tambah lampiran'), findsNothing);
+      await enter(tester, 'Nama', 'Nur Ali');
+      await enter(tester, 'No. telefon', '0123456789');
+      await enter(tester, 'Tajuk', 'Court surface');
+      await enter(tester, 'Penerangan', 'The court needs repair.');
+      await tap(tester, find.widgetWithText(FilledButton, 'Hantar aduan'));
+      expect(find.text(_LayoutRepository.ticket), findsOneWidget);
+      expect(
+        find.textContaining('second.pdf gagal dilampirkan'),
+        findsOneWidget,
+      );
+      expect(repo.complaintUploads, [
+        '1_first.pdf',
+        '2_second.pdf',
+        '3_third.pdf',
+      ]);
+      expect(repo.complaintAttachAttempts, [
+        'event/test-code-1_first.pdf',
+        'event/test-code-2_second.pdf',
+        'event/test-code-2_second.pdf',
+        'event/test-code-3_third.pdf',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'Semak tiket shows status and replies or the ticket not found message',
+    (tester) async {
+      final router = await start(tester, _LayoutRepository());
+      router.push('/aduan');
+      await tester.pumpAndSettle();
+      await tap(tester, find.widgetWithText(OutlinedButton, 'Semak tiket'));
+      await enter(tester, 'Nombor tiket', 'missing');
+      final check = find.widgetWithText(FilledButton, 'Semak tiket');
+      await tap(tester, check);
+      expect(
+        find.text('Tiket tidak dijumpai. Semak semula nombor tiket.'),
+        findsOneWidget,
+      );
+      await enter(tester, 'Nombor tiket', _LayoutRepository.ticket);
+      await tap(tester, check);
+      expect(find.textContaining('Baru diterima'), findsOneWidget);
+      expect(find.text('Reply from BBSA'), findsOneWidget);
+      expect(find.text('Nur Ali'), findsNothing);
+      expect(find.text('court.pdf'), findsNothing);
+    },
+  );
+
+  testWidgets('Officer counts, expansion, reply and status changes', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository();
+    final router = await start(tester, repo, signedIn: true);
+    router.push('/aduan');
+    await tester.pumpAndSettle();
+    expect(find.text('Baru diterima (1)'), findsOneWidget);
+    expect(find.text('Dalam siasatan (0)'), findsOneWidget);
+    await tap(tester, find.text(_LayoutRepository.ticket));
+    expect(find.text('Nur Ali'), findsOneWidget);
+    expect(find.text('court.pdf'), findsOneWidget);
+    expect(find.text('Reply from BBSA'), findsOneWidget);
+    await enter(
+      tester,
+      'Tulis maklum balas / tindakan di sini…',
+      'We will inspect it.',
+    );
+    await tap(tester, find.widgetWithText(FilledButton, 'Hantar Maklum Balas'));
+    expect(repo.complaintReply, ('event', 'We will inspect it.'));
+    final save = find.widgetWithText(OutlinedButton, 'Simpan Status');
+    await tester.ensureVisible(save);
+    expect(tester.widget<OutlinedButton>(save).onPressed, isNull);
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Dalam siasatan'));
+    expect(tester.widget<OutlinedButton>(save).onPressed, isNotNull);
+    await tap(tester, save);
+    expect(repo.complaintChange, ('event', ComplaintStatus.siasatan));
+    expect(find.text('Baru diterima (0)'), findsOneWidget);
+    expect(find.text('Dalam siasatan (1)'), findsOneWidget);
+  });
+
+  for (final kind in ['officer', 'club']) {
+    testWidgets('Complaint notice opens the linked $kind complaint', (
+      tester,
+    ) async {
+      final repo = _LayoutRepository(kind: kind)..noticeType = 'complaint';
+      final router = await start(tester, repo, signedIn: true);
+      router.push('/notifikasi');
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Notice 0'));
+      expect(router.state.uri.toString(), '/aduan?id=event');
+      expect(find.text('The court needs repair.'), findsOneWidget);
+      expect(find.text('court.pdf'), findsOneWidget);
+    });
+  }
+
+  for (final viewport in [const Size(343, 740), size]) {
+    for (final brightness in Brightness.values) {
+      testWidgets('Complaint views fit at $viewport in ${brightness.name}', (
+        tester,
+      ) async {
+        final router = await start(
+          tester,
+          _LayoutRepository(),
+          signedIn: true,
+          viewport: viewport,
+          brightness: brightness,
+        );
+        router.push('/aduan?id=event');
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Simpan Status'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+      testWidgets('Sender form fits at $viewport in ${brightness.name}', (
+        tester,
+      ) async {
+        final router = await start(
+          tester,
+          _LayoutRepository(),
+          viewport: viewport,
+          brightness: brightness,
+        );
+        router.push('/aduan');
+        await tester.pumpAndSettle();
+        await tap(tester, find.text('Hantar aduan baharu'));
+        await tester.ensureVisible(find.text('Hantar aduan'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+}
+
 void main() {
+  _complaintTests();
   final dispatcher = TestWidgetsFlutterBinding.ensureInitialized()
       .platformDispatcher;
   setUp(() {
@@ -1330,7 +1647,7 @@ void main() {
           'Keahlian',
           'Kejohanan',
           'Takwim',
-          'Yuran\nKeahlian',
+          'Aduan',
           'Pengumuman',
           'Galeri',
           'Tentang Kami',
@@ -1343,7 +1660,7 @@ void main() {
           'Membership',
           'Tournaments',
           'Event Calendar',
-          'Membership\nFees',
+          'Complaints',
           'Announcements',
           'Gallery',
           'About Us',
@@ -1881,7 +2198,150 @@ EntryRow _entry(
   ],
 });
 
+class _ComplaintFilePicker extends FilePickerPlatform {
+  PlatformFile? file;
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => file;
+}
+
+final class _PickedComplaintFile extends PlatformFile {
+  _PickedComplaintFile(this.name, this.size);
+  @override
+  final String name;
+  final int size;
+
+  @override
+  Future<int> length() async => size;
+
+  @override
+  Future<Uint8List> readAsBytes() async => Uint8List(size);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _LayoutRepository implements Repository {
+  static const ticket = 'AD-2026-7K3QX9MP';
+  (String, String?, String, String, String?)? complaintSubmission;
+  (String, String)? complaintReply;
+  (String, ComplaintStatus)? complaintChange;
+  bool failComplaintAttachment = false;
+  final complaintUploads = <String>[];
+  final complaintAttachAttempts = <String>[];
+  bool complaintDeleted = false;
+  bool complaintReplyDeleted = false;
+
+  Complaint _complaint({bool private = true}) => Complaint.fromJson({
+    'ticket': ticket,
+    'title': 'Court surface',
+    'status': complaintChange?.$2.name ?? 'baru',
+    'created_at': '2026-12-12T06:30:00Z',
+    if (private) ...{
+      'id': 'event',
+      'sender_name': 'Nur Ali',
+      'sender_phone': '0123456789',
+      'club': {'name': longHost},
+      'from_club': true,
+      'body': 'The court needs repair.',
+      'files': [
+        {'path': 'event/court.pdf', 'name': 'court.pdf', 'size': 100},
+      ],
+    },
+    'replies': [
+      if (!complaintReplyDeleted)
+        {
+          'id': 'reply',
+          'author_member_id': 'member',
+          'body': 'Reply from BBSA',
+          'created_at': '2026-12-12T07:30:00Z',
+        },
+      if (complaintReply case (_, final body))
+        {'body': body, 'created_at': '2026-12-12T08:30:00Z'},
+    ],
+  });
+
+  @override
+  Future<ComplaintSubmission> submitComplaint({
+    required String name,
+    required String? phone,
+    required String title,
+    required String body,
+    String? clubId,
+  }) async {
+    complaintSubmission = (name, phone, title, body, clubId);
+    return (id: 'event', ticket: ticket, uploadCode: 'test-code');
+  }
+
+  @override
+  Future<String> uploadComplaintFile(
+    String id,
+    String uploadCode,
+    String name,
+    Uint8List bytes,
+  ) async {
+    complaintUploads.add(name);
+    return '$id/$uploadCode-$name';
+  }
+
+  @override
+  Future<void> attachComplaintFile(
+    String id,
+    String uploadCode,
+    String path,
+  ) async {
+    complaintAttachAttempts.add(path);
+    if (failComplaintAttachment && path.endsWith('second.pdf')) {
+      throw const AppException('complaint_no_file');
+    }
+  }
+
+  @override
+  Future<Complaint> complaintStatus(String value) async {
+    if (value != ticket) throw const AppException('complaint_ticket_not_found');
+    return _complaint(private: false);
+  }
+
+  @override
+  Future<List<Complaint>> myClubComplaints() async => [_complaint()];
+
+  @override
+  Future<OfficerComplaints> officerComplaints() async =>
+      (complaints: [if (!complaintDeleted) _complaint()], memberId: 'member');
+
+  @override
+  Future<void> replyComplaint(String id, String body) async {
+    complaintReply = (id, body);
+  }
+
+  @override
+  Future<void> setComplaintStatus(String id, ComplaintStatus status) async {
+    complaintChange = (id, status);
+  }
+
+  @override
+  Future<void> deleteComplaint(String id) async => complaintDeleted = true;
+
+  @override
+  Future<void> deleteComplaintReply(String id) async =>
+      complaintReplyDeleted = true;
+
+  @override
+  Future<String> complaintFileUrl(String path) async =>
+      'https://example.test/$path';
+
   _LayoutRepository({
     this.kind = 'officer',
     this.cancelled = false,
@@ -2084,6 +2544,7 @@ class _LayoutRepository implements Repository {
               'results.publish',
               'gallery.upload',
               'gallery.delete',
+              'complaints.manage',
             }
           : {},
     );
