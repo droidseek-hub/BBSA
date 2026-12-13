@@ -2,12 +2,13 @@
 //
 //   POST, header x-cron-secret: <CRON_SECRET>
 //   -> { ok, albums_deleted, files_deleted, ids_cleared, receipts_deleted,
-//        failed_albums, failed_receipts }
-//   ok is false when any album or receipt could not be removed (listed).
+//        complaints_deleted, orphan_files_deleted, failed_albums, failed_receipts,
+//        failed_complaints }
+//   ok is false when any album, receipt or aduan could not be removed (listed).
 //
 // Deletes gallery albums (rows and storage files) 1 year after the event, and
 // clears players' ID numbers and teams' payment receipts (v0.6.1) 30 days after
-// the tournament ends.
+// the tournament ends, and aduan (v0.7) 1 year after they were closed (Selesai).
 import { admin, cors, json } from "../_shared/common.ts";
 
 Deno.serve(async (req) => {
@@ -63,13 +64,41 @@ Deno.serve(async (req) => {
     if (delErr) failed.push(a.album_id); else albumsDeleted++;
   }
 
+  // Aduan closed more than a year ago: files first, then the row (replies cascade).
+  let complaintsDeleted = 0;
+  const failedComplaints: string[] = [];
+  const { data: complaints, error: cErr } = await db.rpc("expired_complaints");
+  if (cErr) failedComplaints.push("expired_complaints");
+  for (const c of (complaints ?? []) as { complaint_id: string; paths: string[] | null }[]) {
+    const paths = c.paths ?? [];
+    if (paths.length) {
+      const { error: rmErr } = await db.storage.from("complaint_files").remove(paths);
+      if (rmErr) { failedComplaints.push(c.complaint_id); continue; } // next run retries
+    }
+    const { error: delErr } = await db.from("complaints").delete().eq("id", c.complaint_id);
+    if (delErr) failedComplaints.push(c.complaint_id); else complaintsDeleted++;
+  }
+
+  // Evidence files whose aduan was deleted (kept a day, so a fresh upload is never lost).
+  let orphanFilesDeleted = 0;
+  const { data: orphans, error: oErr } = await db.rpc("orphan_complaint_files");
+  if (oErr) failedComplaints.push("orphan_complaint_files");
+  else if ((orphans as string[] | null)?.length) {
+    const { data: removed, error: rmErr } = await db.storage.from("complaint_files").remove(orphans as string[]);
+    if (rmErr) failedComplaints.push("orphan_complaint_files");
+    else orphanFilesDeleted = removed?.length ?? 0;
+  }
+
   return json({
-    ok: failed.length === 0 && failedReceipts.length === 0,
+    ok: failed.length === 0 && failedReceipts.length === 0 && failedComplaints.length === 0,
     albums_deleted: albumsDeleted,
     files_deleted: filesDeleted,
     ids_cleared: cleared ?? 0,
     receipts_deleted: receiptsDeleted,
     failed_albums: failed,
+    complaints_deleted: complaintsDeleted,
+    orphan_files_deleted: orphanFilesDeleted,
     failed_receipts: failedReceipts,
+    failed_complaints: failedComplaints,
   });
 });

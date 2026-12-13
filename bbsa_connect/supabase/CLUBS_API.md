@@ -745,3 +745,143 @@ The server cannot resize images on this plan, so the app uploads a small copy it
   upload, replace or delete photos in the `about` bucket.
 - **The app shows** the BM or EN text by the user's language, falling back to the other
   language when one is empty.
+
+## 13. Aduan (complaints) (v0.7)
+
+Migration `20261214000000_complaints.sql`. Design:
+`docs/superpowers/specs/2026-12-13-aduan-design.md`. Nothing here breaks v0.6.2 apps.
+
+Clubs and the public send an aduan. Officers read it, reply and set its status. A club
+follows its own aduan under its login. The public follows it by **ticket number**.
+
+### 13.1 Statuses
+
+| `status` | BM | EN |
+|---|---|---|
+| `baru` | Baru diterima | Received |
+| `siasatan` | Dalam siasatan | Under investigation |
+| `menunggu` | Menunggu tindakan | Awaiting action |
+| `selesai` | Selesai | Resolved |
+
+Any status can move to any other. `selesai` sets `closed_at`; leaving `selesai` clears it.
+
+### 13.2 Sending an aduan (anon or club)
+
+**`submit_complaint(p_sender_name, p_sender_phone, p_title, p_body, p_club_id default null)`**
+returns `{ok:true, complaint_id, ticket, upload_code}`.
+
+- `p_sender_name`: 2–80 characters. A club login still gives the name of the person writing.
+- `p_sender_phone`: **required for the public**, optional for a club. 8–15 digits once spaces,
+  dashes and `+` are removed (foreign numbers allowed), at most 20 characters as typed.
+- `p_title`: 3–120. `p_body`: 10–2000. Text is trimmed.
+- `p_club_id`: optional for the public: the club the aduan is about or from (pick from
+  `public_clubs()`). **Ignored for a club login**: the server uses the club's own id.
+- `ticket` looks like `AD-2026-7K3QX9MP` (the year, then 8 random characters from
+  `23456789ABCDEFGHJKMNPQRSTUVWXYZ`). Show it after sending, large, with a copy button.
+  Keep `{ticket, title, sent_at}` on the phone in an "Aduan saya" list (shared_preferences),
+  so the public sender does not need to write it down.
+- `upload_code` is a secret used only for the evidence upload right after sending. Do not
+  show it or store it after the uploads finish.
+
+| Code | BM | EN |
+|---|---|---|
+| `bad_name` | Nama mesti 2 hingga 80 aksara. | Name must be 2 to 80 characters. |
+| `bad_phone` | Masukkan nombor telefon yang sah. | Enter a valid phone number. |
+| `bad_title` | Tajuk mesti 3 hingga 120 aksara. | Title must be 3 to 120 characters. |
+| `bad_body` | Penerangan mesti 10 hingga 2000 aksara. | Description must be 10 to 2000 characters. |
+| `bad_club` | Kelab tidak dijumpai. | Club not found. |
+| `too_many` | Had aduan untuk hari ini telah dicapai. Cuba esok atau hubungi BBSA. | You have reached today's limit. Try tomorrow or contact BBSA. |
+| `busy` | Terlalu banyak aduan hari ini. Sila hubungi BBSA terus. | Too many complaints today. Please contact BBSA directly. |
+
+Limits per Malaysia day: 3 per phone number for the public (`+60…` and `0…` count as the
+same number), 5 per club login, 30 from the public in total. On `busy`, show the Hubungi
+Kami screen link.
+
+A terminated club can still send aduan under its login (it may be complaining about the
+termination).
+
+### 13.3 Evidence files (up to 3)
+
+1. Upload to the private bucket **`complaint_files`** at
+   `<complaint_id>/<upload_code>-<file>`. File name `[A-Za-z0-9_.-]{1,80}`, unique (for
+   example `bukti_<millis>.jpg`). JPEG, PNG, WebP or PDF, **max 3 MB**. No upsert. Compress
+   photos as for receipts.
+2. Then call **`attach_complaint_file(p_complaint_id, p_upload_code, p_path)`**
+   → `{ok:true, files:<count>}`.
+
+Uploads are allowed only while the status is `baru` and the bucket holds fewer than 3 files
+for the aduan. An uploaded file counts even if `attach_complaint_file` then fails, so retry
+the attach call rather than uploading again.
+
+| Code | BM | EN |
+|---|---|---|
+| `not_found` | Aduan tidak dijumpai. | Complaint not found. |
+| `closed` | Aduan ini sudah diproses; lampiran tidak boleh ditambah. | This complaint is being handled; no more attachments. |
+| `too_many_files` | Maksimum 3 lampiran. | At most 3 attachments. |
+| `no_file` | Fail tidak dimuat naik. Cuba lagi. | The file did not upload. Try again. |
+
+If an upload fails, the aduan is still sent: tell the sender and show the ticket anyway.
+
+### 13.4 Following up
+
+**`complaint_status(p_ticket)`** (anon allowed). Case, spaces and dashes are ignored.
+Returns:
+
+```json
+{ "ok": true, "complaint": {
+  "ticket": "AD-2026-7K3QX9MP", "title": "...", "status": "siasatan",
+  "created_at": "...", "updated_at": "...",
+  "replies": [ { "body": "...", "created_at": "..." } ] } }
+```
+
+or `{ok:false, code:"not_found"}` ("Tiket tidak dijumpai. Semak semula nombor tiket." /
+"Ticket not found. Check the number."). The ticket view **never** includes the sender's name,
+phone, description or files.
+
+**`my_club_complaints()`** (club login) → `{ok:true, complaints:[…]}`, newest first. Each item
+is the ticket view above plus `id`, `sender_name`, `body` and
+`files:[{path, name, size}]`. Only aduan the club sent itself, not those where a public
+sender picked the club. Open files with a signed URL from `complaint_files`. Anyone else
+gets `{ok:false, code:"not_club"}`.
+
+### 13.5 Officers (`complaints.manage`: the 4 officers and the admin)
+
+- **List:** `complaints` with `select=*,club:clubs(name),complaint_files(id,path,name,size),complaint_replies(id,body,author_member_id,created_at)`,
+  ordered by `created_at.desc`. Filter by `status`. Search by ticket, sender name, club name
+  or title on the device, or with `or=(ticket.ilike.*x*,sender_name.ilike.*x*,title.ilike.*x*)`.
+  `from_club` tells whether a club login sent it; `club` may be a club named by the public.
+- **Counts per status** for the tabs: count the loaded rows, or one `head` count per status.
+- **Attachments:** signed URL from `complaint_files/<path>`; PDF opens outside the app.
+- **`reply_complaint(p_complaint_id, p_body)`** → `{ok:true, reply_id}`. Codes
+  `not_authorized`, `not_found`, `bad_body` (1–2000 characters). Replies cannot be edited.
+  An officer can delete their own reply: `delete from complaint_replies where id = …`.
+- **`set_complaint_status(p_complaint_id, p_status)`** → `{ok:true, status}`. Codes
+  `not_authorized`, `not_found`, `bad_status`. Setting the same status again is OK and
+  sends no notice.
+- **Delete (spam):** first remove the files under `<id>/` from `complaint_files`, then
+  `delete from complaints where id = …`. Replies and notices go with it. Ask to confirm.
+- **Warn in the reply box:** "Balasan boleh dibaca oleh sesiapa yang ada nombor tiket.
+  Jangan tulis maklumat peribadi." / "Anyone with the ticket can read replies. Do not write
+  personal details."
+- **`officer_dashboard()`** adds `open_complaints` (every aduan not `selesai`).
+
+### 13.6 Notices (`link_type: 'complaint'`, `link_id`: the aduan id)
+
+| Title | To | When |
+|---|---|---|
+| Aduan baharu | officers | a new aduan arrives (at most one every 10 minutes); body "<ticket> · <title>" |
+| Aduan <ticket> dikemas kini | the club that sent it | an officer replies ("Maklum balas baharu daripada BBSA") or changes the status ("Status: Dalam siasatan") |
+
+The public gets no notices. Tapping a `complaint` notice opens Pengurusan Aduan at that aduan
+(officers) or the club's aduan (club).
+
+### 13.7 Audit and retention
+
+- The audit log records the ticket, status, club and `closed_at` of each change, and who
+  added or deleted each reply and its length. It never stores the phone number,
+  `upload_code`, title or any text, so nothing personal outlives the retention.
+- The daily `retention` job deletes an aduan, its replies and its files **1 year after
+  `closed_at`**. It also removes evidence files more than a day old whose aduan was deleted.
+  Its result adds `complaints_deleted`, `orphan_files_deleted` and `failed_complaints`.
+- **Older apps:** v0.6.2 officers get "Aduan baharu" notices that open nothing until they
+  update. Mention it in the release notes.

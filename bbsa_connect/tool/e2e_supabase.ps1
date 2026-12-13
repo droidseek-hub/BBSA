@@ -1022,5 +1022,147 @@ Test-Check 'officer uploads the leader photo' ((Send-File $bnd 'about' 'leader_1
 Test-Check 'anyone sees the leader photo' ((Get-Public 'about' 'leader_1.jpg') -eq 200) 'public'
 Test-Check 'club cannot upload a leader photo' ((Send-File $club 'about' 'leader_2.jpg' 'image/jpeg') -ge 400) 'club'
 
+# --- v0.7: Aduan (complaints) from clubs and the public --------------------
+function Send-Aduan($name, $phone, $title, $body, $clubId, $token = $null) {
+  Invoke-Api POST '/rest/v1/rpc/submit_complaint' @{ p_sender_name = $name; p_sender_phone = $phone; p_title = $title; p_body = $body; p_club_id = $clubId } $token
+}
+$k1 = 'd0000000-0000-0000-0000-000000000901'; $k2 = 'd0000000-0000-0000-0000-000000000902'
+$a1 = (Send-Aduan 'Khairul Azhar' '013-345 6789' 'Gelanggang rosak' 'Permukaan Lane 4 retak selepas hujan.' $k2).data
+Test-Check 'public sends an aduan and gets a ticket' ($a1.ok -eq $true -and $a1.ticket -cmatch '^AD-\d{4}-[2-9A-HJKMNP-Z]{8}$' -and $a1.upload_code -match '^[0-9a-f]{32}$' -and $a1.complaint_id) ($a1 | ConvertTo-Json -Compress)
+$loose = ($a1.ticket.ToLower() -replace '-', ' ')
+$r = Invoke-Api POST '/rest/v1/rpc/complaint_status' @{ p_ticket = $loose } $null
+$props = $r.data.complaint.PSObject.Properties.Name
+Test-Check 'ticket lookup ignores case, spaces and dashes' ($r.data.ok -eq $true -and $r.data.complaint.ticket -eq $a1.ticket -and $r.data.complaint.status -eq 'baru' -and $r.data.complaint.title -eq 'Gelanggang rosak') ($r.data | ConvertTo-Json -Compress -Depth 4)
+Test-Check 'ticket view hides name, phone, body and files' (-not ($props -match 'sender|phone|body|files|upload|club')) ($props -join ',')
+$r = Invoke-Api POST '/rest/v1/rpc/complaint_status' @{ p_ticket = 'AD-2026-ZZZZZZZZ' } $null
+Test-Check 'unknown ticket not found' ($r.data.code -eq 'not_found') ($r.data | ConvertTo-Json -Compress)
+$bad = @(
+  (Send-Aduan 'K' '0133456789' 'Tajuk' 'Penerangan cukup panjang.' $null).data.code,
+  (Send-Aduan 'Khairul' '12' 'Tajuk' 'Penerangan cukup panjang.' $null).data.code,
+  (Send-Aduan 'Khairul' $null 'Tajuk' 'Penerangan cukup panjang.' $null).data.code,
+  (Send-Aduan 'Khairul' '0133456789' 'Ta' 'Penerangan cukup panjang.' $null).data.code,
+  (Send-Aduan 'Khairul' '0133456789' 'Tajuk' 'Pendek' $null).data.code,
+  (Send-Aduan 'Khairul' '0133456789' 'Tajuk' 'Penerangan cukup panjang.' '00000000-0000-0000-0000-000000000000').data.code)
+Test-Check 'bad aduan inputs refused with codes' (($bad -join ',') -eq 'bad_name,bad_phone,bad_phone,bad_title,bad_body,bad_club') ($bad -join ',')
+Send-Aduan 'Ali' '0199990001' 'Satu' 'Penerangan cukup panjang.' $null | Out-Null
+Send-Aduan 'Ali' '019-999 0001' 'Dua' 'Penerangan cukup panjang.' $null | Out-Null
+$r3 = (Send-Aduan 'Ali' '+60199990001' 'Tiga' 'Penerangan cukup panjang.' $null).data
+$r4 = (Send-Aduan 'Ali' '0199990001' 'Empat' 'Penerangan cukup panjang.' $null).data
+Test-Check 'at most 3 aduan a day per phone' ($r3.ok -eq $true -and $r4.code -eq 'too_many') "$($r3.ok) $($r4.code)"
+$c1 = (Send-Aduan 'Ketua Satu' $null 'Isu kelab' 'Penerangan cukup panjang dari kelab.' $k2 $club).data
+$row = @((Invoke-Api GET "/rest/v1/complaints?select=club_id,from_club,sender_phone&id=eq.$($c1.complaint_id)" $null $bnd).data)[0]
+Test-Check 'club aduan is tied to its own club' ($c1.ok -eq $true -and $row.club_id -eq $k1 -and $row.from_club -eq $true) ($row | ConvertTo-Json -Compress)
+$r = Invoke-Api GET '/rest/v1/complaints?select=id' $null $null
+$r2 = Invoke-Api GET '/rest/v1/complaints?select=id' $null $club
+Test-Check 'public and clubs cannot list aduan' (($r.code -ge 400 -or @($r.data).Count -eq 0) -and ($r2.code -ge 400 -or @($r2.data).Count -eq 0)) "$($r.code) $(@($r2.data).Count)"
+$r = Invoke-Api GET '/rest/v1/complaints?select=id,ticket,sender_name,sender_phone,status' $null $bnd
+Test-Check 'officers list every aduan' ($r.code -eq 200 -and @($r.data).Count -ge 5) @($r.data).Count
+$na = @((Invoke-Api GET "/rest/v1/notifications?select=member_id,link_type,link_id,body&title=eq.$([uri]::EscapeDataString('Aduan baharu'))" $null $bnd).data)
+$dup = @($na | Group-Object member_id | Where-Object { $_.Count -gt 1 }).Count
+Test-Check 'officers told once about new aduan close together' ($na.Count -ge 1 -and $dup -eq 0 -and @($na | Select-Object -ExpandProperty link_id -Unique).Count -eq 1 -and $na[0].link_type -eq 'complaint' -and $na[0].link_id -eq $a1.complaint_id -and $na[0].body -like "$($a1.ticket)*") ($na | ConvertTo-Json -Compress)
+$nc = @((Invoke-Api GET "/rest/v1/notifications?select=id&title=eq.$([uri]::EscapeDataString('Aduan baharu'))" $null $club).data)
+Test-Check 'clubs not told about other aduan' ($nc.Count -eq 0) $nc.Count
+
+$fp = "$($a1.complaint_id)/$($a1.upload_code)-bukti.jpg"
+Test-Check 'public uploads aduan evidence' ((Send-Anon 'complaint_files' $fp) -eq 200) $fp
+Test-Check 'evidence upload needs the right code' ((Send-Anon 'complaint_files' "$($a1.complaint_id)/$('0' * 32)-x.jpg") -ge 400) 'wrong code'
+$r = Invoke-Api POST '/rest/v1/rpc/attach_complaint_file' @{ p_complaint_id = $a1.complaint_id; p_upload_code = $a1.upload_code; p_path = "$($a1.complaint_id)/$($a1.upload_code)-tiada.jpg" } $null
+Test-Check 'evidence link needs an uploaded file' ($r.data.code -eq 'no_file') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/attach_complaint_file' @{ p_complaint_id = $a1.complaint_id; p_upload_code = $a1.upload_code; p_path = $fp } $null
+Test-Check 'public links its evidence' ($r.data.ok -eq $true -and $r.data.files -eq 1) ($r.data | ConvertTo-Json -Compress)
+$codes = foreach ($i in 2..4) { Send-Anon 'complaint_files' "$($a1.complaint_id)/$($a1.upload_code)-b$i.jpg" }
+Test-Check 'at most 3 evidence files per aduan' ($codes[0] -eq 200 -and $codes[1] -eq 200 -and $codes[2] -ge 400) ($codes -join ',')
+Test-Check 'officer opens the evidence' ((Get-File $bnd 'complaint_files' $fp) -eq 200) 'officer'
+Test-Check 'club cannot open public evidence' ((Get-File $club 'complaint_files' $fp) -ge 400) 'club'
+$cp = "$($c1.complaint_id)/$($c1.upload_code)-kelab.jpg"
+Test-Check 'club uploads evidence' ((Send-File $club 'complaint_files' $cp 'image/jpeg') -eq 200) $cp
+Invoke-Api POST '/rest/v1/rpc/attach_complaint_file' @{ p_complaint_id = $c1.complaint_id; p_upload_code = $c1.upload_code; p_path = $cp } $club | Out-Null
+Test-Check 'club opens its own evidence' ((Get-File $club 'complaint_files' $cp) -eq 200) 'own'
+Test-Check 'other club cannot open it' ((Get-File $club2 'complaint_files' $cp) -ge 400) 'club2'
+
+$r = Invoke-Api POST '/rest/v1/rpc/reply_complaint' @{ p_complaint_id = $a1.complaint_id; p_body = 'Kami akan periksa.' } $club
+Test-Check 'club cannot reply' ($r.code -ge 400 -or $r.data.code -eq 'not_authorized') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/set_complaint_status' @{ p_complaint_id = $a1.complaint_id; p_status = 'selesai' } $null
+Test-Check 'public cannot set status' ($r.code -ge 400 -or $r.data.code -eq 'not_authorized') $r.code
+$r = Invoke-Api POST '/rest/v1/rpc/reply_complaint' @{ p_complaint_id = $a1.complaint_id; p_body = '  ' } $bnd
+Test-Check 'empty reply refused' ($r.data.code -eq 'bad_body') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/reply_complaint' @{ p_complaint_id = $a1.complaint_id; p_body = 'Kami akan periksa Lane 4.' } $bnd
+$s = Invoke-Api POST '/rest/v1/rpc/set_complaint_status' @{ p_complaint_id = $a1.complaint_id; p_status = 'siasatan' } $bnd
+Test-Check 'officer replies and sets status' ($r.data.ok -eq $true -and $r.data.reply_id -and $s.data.ok -eq $true -and $s.data.status -eq 'siasatan') "$($r.data | ConvertTo-Json -Compress) $($s.data | ConvertTo-Json -Compress)"
+$r = Invoke-Api POST '/rest/v1/rpc/set_complaint_status' @{ p_complaint_id = $a1.complaint_id; p_status = 'hilang' } $bnd
+Test-Check 'unknown status refused' ($r.data.code -eq 'bad_status') ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/complaint_status' @{ p_ticket = $a1.ticket } $null
+Test-Check 'ticket shows status and reply' ($r.data.complaint.status -eq 'siasatan' -and @($r.data.complaint.replies).Count -eq 1 -and $r.data.complaint.replies[0].body -eq 'Kami akan periksa Lane 4.' -and -not ($r.data.complaint.replies[0].PSObject.Properties.Name -match 'author')) ($r.data | ConvertTo-Json -Compress -Depth 4)
+Test-Check 'no evidence upload after investigation starts' ((Send-Anon 'complaint_files' "$($a1.complaint_id)/$($a1.upload_code)-lewat.jpg") -ge 400) 'late'
+
+Invoke-Api POST '/rest/v1/rpc/reply_complaint' @{ p_complaint_id = $c1.complaint_id; p_body = 'Diterima.' } $bnd | Out-Null
+Invoke-Api POST '/rest/v1/rpc/set_complaint_status' @{ p_complaint_id = $c1.complaint_id; p_status = 'menunggu' } $bnd | Out-Null
+$r = Invoke-Api POST '/rest/v1/rpc/my_club_complaints' @{} $club
+$mine = @($r.data.complaints)
+Test-Check 'club sees its own aduan with replies' ($r.data.ok -eq $true -and $mine.Count -eq 1 -and $mine[0].ticket -eq $c1.ticket -and $mine[0].status -eq 'menunggu' -and @($mine[0].replies).Count -eq 1 -and @($mine[0].files).Count -eq 1) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/my_club_complaints' @{} $club2
+Test-Check 'club named by the public does not see that aduan' ($r.data.ok -eq $true -and @($r.data.complaints).Count -eq 0) ($r.data | ConvertTo-Json -Compress -Depth 5)
+$r = Invoke-Api POST '/rest/v1/rpc/my_club_complaints' @{} $null
+Test-Check 'my_club_complaints needs a club login' ($r.code -ge 400 -or $r.data.code -eq 'not_club') $r.code
+$nk = @((Invoke-Api GET "/rest/v1/notifications?select=link_type,link_id&title=eq.$([uri]::EscapeDataString("Aduan $($c1.ticket) dikemas kini"))" $null $club).data)
+Test-Check 'club told about reply and status change' ($nk.Count -eq 2 -and $nk[0].link_type -eq 'complaint' -and $nk[0].link_id -eq $c1.complaint_id) ($nk | ConvertTo-Json -Compress)
+
+Invoke-Api POST '/rest/v1/rpc/set_complaint_status' @{ p_complaint_id = $a1.complaint_id; p_status = 'selesai' } $bnd | Out-Null
+$cl = @((Invoke-Api GET "/rest/v1/complaints?select=closed_at&id=eq.$($a1.complaint_id)" $null $bnd).data)[0].closed_at
+Invoke-Api POST '/rest/v1/rpc/set_complaint_status' @{ p_complaint_id = $a1.complaint_id; p_status = 'menunggu' } $bnd | Out-Null
+$re = @((Invoke-Api GET "/rest/v1/complaints?select=closed_at&id=eq.$($a1.complaint_id)" $null $bnd).data)[0].closed_at
+Test-Check 'Selesai sets closed_at and reopening clears it' ($cl -and $null -eq $re) "$cl / $re"
+$d = Invoke-Api POST '/rest/v1/rpc/officer_dashboard' @{} $bnd
+Test-Check 'officer dashboard counts open aduan' ($d.data.ok -eq $true -and [int]$d.data.open_complaints -ge 5) ($d.data.open_complaints)
+$perms = (Invoke-Api POST '/rest/v1/rpc/my_access' @{} $bnd).data.perms
+Test-Check 'officers hold complaints.manage' ($perms -contains 'complaints.manage') ($perms -join ',')
+
+$leak = Invoke-Sql "select count(*) from public.audit_log where table_name like 'complaint%' and (coalesce(before::text, '') || coalesce(after::text, '')) ~ '($($a1.upload_code)|sender_phone|345 6789)';"
+$rows = Invoke-Sql "select count(*) from public.audit_log where table_name = 'complaints' and row_id = '$($a1.complaint_id)';"
+Test-Check 'aduan audit keeps phone and upload code out' ([int]$leak -eq 0 -and [int]$rows -ge 2) "leak=$leak rows=$rows"
+$rb = Invoke-Sql "select count(*) from public.audit_log where table_name = 'complaint_replies' and (coalesce(before::text, '') || coalesce(after::text, '')) like '%periksa Lane 4%';"
+$rt = Invoke-Sql "select count(*) from public.audit_log where table_name = 'complaints' and (coalesce(before::text, '') || coalesce(after::text, '')) like '%Gelanggang rosak%';"
+Test-Check 'aduan audit keeps reply text and title out' ([int]$rb -eq 0 -and [int]$rt -eq 0) "replies=$rb titles=$rt"
+$u0 = @((Invoke-Api GET "/rest/v1/complaints?select=updated_at&id=eq.$($c1.complaint_id)" $null $bnd).data)[0].updated_at
+$rid = @((Invoke-Api GET "/rest/v1/complaint_replies?select=id&complaint_id=eq.$($c1.complaint_id)" $null $bnd).data)[0].id
+$r = Invoke-Api DELETE "/rest/v1/complaint_replies?id=eq.$rid" $null $bnd
+$u1 = @((Invoke-Api GET "/rest/v1/complaints?select=updated_at&id=eq.$($c1.complaint_id)" $null $bnd).data)[0].updated_at
+$nr = @((Invoke-Api GET "/rest/v1/complaint_replies?select=id&complaint_id=eq.$($c1.complaint_id)" $null $bnd).data).Count
+Test-Check 'officer deletes own reply and the aduan is marked updated' ($r.code -lt 300 -and $nr -eq 0 -and $u1 -ne $u0) "code=$($r.code) n=$nr $u0 / $u1"
+
+$x = (Send-Aduan 'Spam' '0177770001' 'Spam' 'Penerangan cukup panjang.' $null).data
+$r = Invoke-Api DELETE "/rest/v1/complaints?id=eq.$($x.complaint_id)" $null $club
+$still = @((Invoke-Api GET "/rest/v1/complaints?select=id&id=eq.$($x.complaint_id)" $null $bnd).data).Count
+Test-Check 'club cannot delete aduan' ($still -eq 1) $still
+Invoke-Api POST '/rest/v1/rpc/reply_complaint' @{ p_complaint_id = $x.complaint_id; p_body = 'Spam.' } $bnd | Out-Null
+$xp = "$($x.complaint_id)/$($x.upload_code)-spam.jpg"
+Send-Anon 'complaint_files' $xp | Out-Null
+$r = Invoke-Api DELETE "/rest/v1/complaints?id=eq.$($x.complaint_id)" $null $bnd
+$left = Invoke-Sql "select (select count(*) from public.complaints where id = '$($x.complaint_id)') + (select count(*) from public.complaint_replies where complaint_id = '$($x.complaint_id)') + (select count(*) from public.notifications where link_id = '$($x.complaint_id)');"
+Test-Check 'officer deletes spam with its replies and notices' ($r.code -lt 300 -and [int]$left -eq 0) "code=$($r.code) left=$left"
+
+Invoke-Sql "insert into public.complaints (ticket, sender_name, sender_phone, title, body) select 'AD-2000-B' || lpad(g::text, 5, '0'), 'Banjir', '01' || lpad(g::text, 8, '0'), 'Banjir', 'Penerangan cukup panjang.' from generate_series(1, 30) g;" | Out-Null
+$r = (Send-Aduan 'Banjir' '0188880001' 'Banjir' 'Penerangan cukup panjang.' $null).data
+$k = (Send-Aduan 'Ketua Satu' $null 'Kelab masih boleh' 'Penerangan cukup panjang dari kelab.' $null $club).data
+Test-Check 'public aduan stop at 30 a day, clubs still send' ($r.code -eq 'busy' -and $k.ok -eq $true) "$($r.code) $($k.ok)"
+Invoke-Sql "delete from public.complaints where ticket like 'AD-2000-B%';" | Out-Null
+
+$o = (Send-Aduan 'Lama' '0166660001' 'Lama' 'Penerangan cukup panjang.' $null).data
+$op = "$($o.complaint_id)/$($o.upload_code)-lama.jpg"
+Send-Anon 'complaint_files' $op | Out-Null
+$n = (Send-Aduan 'Baru' '0166660002' 'Baru' 'Penerangan cukup panjang.' $null).data
+Invoke-Sql "update public.complaints set status = 'selesai', closed_at = now() - interval '366 days' where id = '$($o.complaint_id)'; update public.complaints set status = 'selesai', closed_at = now() - interval '300 days' where id = '$($n.complaint_id)';" | Out-Null
+$r = Invoke-Retention 'ujian-cron-secret'
+$gone = Invoke-Sql "select count(*) from public.complaints where id = '$($o.complaint_id)';"
+$kept = Invoke-Sql "select count(*) from public.complaints where id = '$($n.complaint_id)';"
+Test-Check 'retention deletes aduan 1 year after Selesai' ($r.data.ok -eq $true -and $r.data.complaints_deleted -ge 1 -and [int]$gone -eq 0 -and (Get-File $bnd 'complaint_files' $op) -ge 400) "$($r.data | ConvertTo-Json -Compress) gone=$gone"
+Test-Check 'retention keeps aduan closed under a year' ([int]$kept -eq 1) $kept
+Test-Check 'retention keeps a fresh orphan file' ((Get-File $bnd 'complaint_files' $xp) -eq 200) 'fresh orphan'
+Invoke-Sql "update storage.objects set created_at = now() - interval '2 days' where bucket_id = 'complaint_files' and name = '$xp';" | Out-Null
+$r = Invoke-Retention 'ujian-cron-secret'
+Test-Check 'retention sweeps files left by a deleted aduan' ($r.data.ok -eq $true -and $r.data.orphan_files_deleted -ge 1 -and (Get-File $bnd 'complaint_files' $xp) -ge 400) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/expired_complaints' @{} $bnd
+Test-Check 'officers cannot call expired_complaints' ($r.code -ge 400) $r.code
+
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }
