@@ -419,6 +419,7 @@ void _complaintTests() {
 }
 
 void main() {
+  _clubDetailTests();
   _complaintTests();
   final dispatcher = TestWidgetsFlutterBinding.ensureInitialized()
       .platformDispatcher;
@@ -3309,6 +3310,155 @@ void _mockupTests() {
       await _open(tester, size, const LoginScreen(), textScale: 1.3);
       expect(find.byType(TextField), findsNWidgets(2));
       expect(find.text('Daftar Kejohanan'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}
+
+class _DetailRepository extends _LayoutRepository {
+  _DetailRepository({this.terminated = false, bool canDelete = true}) {
+    access = Future.value(
+      MemberAccess(
+        kind: 'officer',
+        perms: {
+          'members.view',
+          'members.edit',
+          if (canDelete) 'members.delete',
+        },
+      ),
+    );
+  }
+
+  final bool terminated;
+  final pending = Completer<void>();
+  final reasons = <String>[];
+  final reinstated = <String>[];
+  int loads = 0;
+
+  @override
+  Future<List<Club>> listClubs(String query) async {
+    loads++;
+    return [
+      Club.fromJson({
+        'club_no': 'TEST-K001',
+        'name': 'Kelab Ujian Sukan Boules Cawangan Bahagian Utara dan Selatan',
+        'contact1_name': 'Wakil A',
+        'contact1_phone': '000-000-A',
+        'contact2_name': 'Wakil B',
+        'contact2_phone': '000-000-B',
+        'state': terminated ? 'ditamatkan' : 'tidak_aktif',
+        if (terminated) 'terminate_reason': 'Sebab ujian',
+      }),
+    ];
+  }
+
+  @override
+  Future<void> terminateClub(String number, String reason) async {
+    reasons.add(reason);
+  }
+
+  @override
+  Future<void> reinstateClub(String number) {
+    reinstated.add(number);
+    return pending.future;
+  }
+}
+
+void _clubDetailTests() {
+  Future<void> open(
+    WidgetTester tester,
+    _DetailRepository repo, {
+    String lang = 'en',
+    bool narrow = false,
+  }) async {
+    await _open(
+      tester,
+      narrow ? const Size(320, 640) : const Size(400, 850),
+      const ClubsScreen(),
+      repo: repo,
+      signedIn: true,
+      lang: lang,
+      brightness: lang == 'ms' ? Brightness.light : Brightness.dark,
+      textScale: narrow ? 2 : 1,
+    );
+    final row = tester.getRect(find.byType(ListTile).first);
+    await tester.tapAt(row.topLeft + const Offset(32, 24));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+  }
+
+  testWidgets('Club detail edit-only officer cannot delete', (tester) async {
+    await open(tester, _DetailRepository(canDelete: false));
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Termination reason'), findsNothing);
+    expect(
+      tester.widget<ClubLogoActions>(find.byType(ClubLogoActions)).compact,
+      isTrue,
+    );
+  });
+
+  testWidgets('Club detail termination requires and sends one reason', (
+    tester,
+  ) async {
+    final repo = _DetailRepository();
+    await open(tester, repo);
+    final initialLoads = repo.loads;
+    await tester.ensureVisible(find.text('Terminate'));
+    await tester.tap(find.text('Terminate'));
+    await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(FilledButton, 'Terminate');
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a reason.'), findsOneWidget);
+    expect(repo.reasons, isEmpty);
+    await tester.enterText(find.byType(TextFormField).last, '  Test reason  ');
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(repo.reasons, ['Test reason']);
+    expect(repo.loads, initialLoads + 1);
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('Club detail blocks repeated reinstatement and back while busy', (
+    tester,
+  ) async {
+    final repo = _DetailRepository(terminated: true);
+    await open(tester, repo);
+    final initialLoads = repo.loads;
+    expect(find.text('Sebab ujian'), findsOneWidget);
+    final button = find.text('Reinstate');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    await tester.tap(button);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(repo.reinstated, ['TEST-K001']);
+    repo.pending.complete();
+    await tester.pumpAndSettle();
+    expect(repo.loads, initialLoads + 1);
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  for (final lang in ['ms', 'en']) {
+    testWidgets('Club detail fits 320px at double text scale in $lang', (
+      tester,
+    ) async {
+      await open(tester, _DetailRepository(), lang: lang, narrow: true);
+      for (final text in [
+        'Wakil A',
+        '000-000-A',
+        'Wakil B',
+        '000-000-B',
+        lang == 'ms' ? 'Belum bayar' : 'Not paid yet',
+        lang == 'ms' ? 'Padam' : 'Delete',
+      ]) {
+        expect(find.text(text), findsOneWidget);
+        await tester.ensureVisible(find.text(text));
+        await tester.pumpAndSettle();
+      }
       expect(tester.takeException(), isNull);
     });
   }
