@@ -136,6 +136,151 @@ Future<void> _fillRegistration(WidgetTester tester) async {
 }
 
 void main() {
+  test(
+    'saved registrations retain the first pay code after twenty more',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      await _saved.save();
+      for (var i = 0; i < 20; i++) {
+        await SavedEntry(
+          'id$i',
+          'code$i',
+          'event',
+          'Event',
+          'Team $i',
+          '2026-12-10',
+        ).save();
+      }
+      final rows = await SavedEntry.forTournament('event');
+      expect(rows.last.code, _saved.code);
+      expect(rows, hasLength(21));
+    },
+  );
+
+  for (final lang in ['ms', 'en']) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'Four presidents fit at 320 with large text $lang $brightness',
+        (tester) async {
+          final repo = _Repo();
+          for (final i in [3, 1, 4, 2]) {
+            repo.people.add({
+              'id': '$i',
+              'sort': i ~/ 3,
+              'name': 'Presiden Ujian Cawangan Nombor $i',
+              'club_name': 'Kelab Ujian Sukan Cawangan Bahagian Utara $i',
+            });
+          }
+          await _open(
+            tester,
+            repo,
+            const CommitteeScreen(),
+            lang: lang,
+            brightness: brightness,
+            size: const Size(320, 700),
+          );
+          double y(String text) => tester.getTopLeft(find.text(text)).dy;
+          final heading = lang == 'ms'
+              ? 'Presiden Kelab Gabungan'
+              : 'Affiliated Club Presidents';
+          final items = [
+            lang == 'ms' ? 'Presiden' : 'President',
+            heading,
+            for (var i = 1; i <= 4; i++) ...[
+              'Presiden Ujian Cawangan Nombor $i',
+              'Kelab Ujian Sukan Cawangan Bahagian Utara $i',
+            ],
+            'Tentang persatuan kami.',
+          ];
+          for (var i = 1; i < items.length; i++) {
+            expect(y(items[i]), greaterThan(y(items[i - 1])));
+          }
+          expect(
+            find.text(lang == 'ms' ? 'Pengerusi' : 'Chairperson'),
+            findsNWidgets(4),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+  for (final fails in [false, true]) {
+    testWidgets('About hides missing presidents, failure=$fails', (
+      tester,
+    ) async {
+      final repo = _Repo()..failPeople = fails;
+      await _open(tester, repo, const CommitteeScreen());
+      expect(find.text('Presiden Kelab Gabungan'), findsNothing);
+      expect(find.text('Tentang persatuan kami.'), findsOneWidget);
+      repo.failPeople = false;
+      repo.people.add({
+        'name': 'Presiden Ujian',
+        'club_name': 'Kelab Ujian',
+        'sort': 0,
+      });
+      await tester.drag(find.byType(ListView), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(find.text('Presiden Ujian'), findsOneWidget);
+      expect(repo.aboutLoads, 2);
+    });
+  }
+  testWidgets('Officer manages presidents without losing the About draft', (
+    tester,
+  ) async {
+    final repo = _Repo();
+    repo.people.add({
+      'id': 'one',
+      'name': 'Presiden Ujian Satu',
+      'club_name': 'Kelab Ujian Satu',
+      'sort': 8,
+    });
+    await _open(
+      tester,
+      repo,
+      const CommitteeScreen(),
+      officer: true,
+      route: '/admin/tentang',
+      destination: const AboutEditorScreen(),
+      size: const Size(390, 850),
+    );
+    Future<void> tap(Finder f) async {
+      await _scrollTo(tester, f);
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('Urus Tentang Kami'));
+    await tester.enterText(find.byType(TextFormField).first, 'Draf Ujian');
+    await tap(find.text('Presiden Kelab Gabungan'));
+    await tap(find.text('Tambah'));
+    await tap(find.text('Simpan'));
+    expect(find.text('Nama mesti 2 hingga 120 aksara.'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'Presiden Ujian Dua',
+    );
+    await tester.enterText(find.byType(TextFormField).last, 'Kelab Ujian Dua');
+    await tap(find.text('Simpan'));
+    expect(repo.people.last['sort'], 9);
+    await tap(find.byTooltip('Naik').last);
+    expect(repo.people.first['name'], 'Presiden Ujian Dua');
+    await tap(find.byTooltip('Sunting').first);
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'Presiden Ujian Tiga',
+    );
+    await tap(find.text('Simpan'));
+    await tap(find.byTooltip('Padam').last);
+    expect(repo.people, hasLength(2));
+    await tap(find.widgetWithText(TextButton, 'Padam'));
+    expect(repo.people.single['name'], 'Presiden Ujian Tiga');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Simpan'));
+    expect(repo.savedAbout?['leader_name'], 'Draf Ujian');
+    expect(find.text('Presiden Ujian Tiga'), findsOneWidget);
+  });
+
   testWidgets('album grid prefers thumbnails and supports legacy photos', (
     tester,
   ) async {
@@ -185,14 +330,14 @@ void main() {
     );
     final status = find.text('Sudah bayar · QR');
     await _scrollTo(tester, status);
-    await tester.tap(status);
+    final row = find.ancestor(of: status, matching: find.byType(ListTile));
+    await tester.tap(row);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tandakan sudah bayar (Tunai)'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Sahkan').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    final row = find.ancestor(of: status, matching: find.byType(ListTile));
     expect(tester.widget<ListTile>(row).onTap, isNull);
     expect(
       find.descendant(
@@ -478,8 +623,7 @@ void main() {
             await _scrollTo(tester, finder);
             expect(finder, findsOneWidget);
           }
-          final status = find.text('Sudah bayar · QR');
-          await tester.tap(status);
+          await tester.tap(find.widgetWithText(ListTile, 'Sudah bayar · QR'));
           await tester.pumpAndSettle();
           expect(find.text('Batal tanda bayar'), findsOneWidget);
           await tester.tap(find.text('Tandakan sudah bayar (Tunai)'));
@@ -727,7 +871,49 @@ class _Repo implements Repository {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> clubPresidents() async {
+    if (failPeople) throw const AppException('error_generic');
+    people.sort((a, b) {
+      final order = (a['sort'] as int).compareTo(b['sort'] as int);
+      return order != 0
+          ? order
+          : (a['name'] as String).compareTo(b['name'] as String);
+    });
+    return [
+      for (final row in people) {...row},
+    ];
+  }
+
+  final people = <Map<String, dynamic>>[];
+  bool failPeople = false;
+  int aboutLoads = 0;
+  @override
+  Future<void> saveClubPresident(
+    String? id,
+    Map<String, dynamic> fields,
+    Uint8List? photo,
+    String? oldPhoto,
+  ) async {
+    if (id == null) {
+      people.add({'id': 'new', ...fields});
+    } else {
+      people.singleWhere((r) => r['id'] == id).addAll(fields);
+    }
+  }
+
+  @override
+  Future<void> moveClubPresident(String id, int sort) async {
+    people.singleWhere((r) => r['id'] == id)['sort'] = sort;
+  }
+
+  @override
+  Future<void> deleteClubPresident(String id, String? oldPhoto) async {
+    people.removeWhere((r) => r['id'] == id);
+  }
+
+  @override
   Future<Map<String, dynamic>> aboutPage() async => {
+    'load': ++aboutLoads,
     'leader_name': 'Ali',
     'leader_title_ms': 'Presiden',
     'leader_title_en': 'President',

@@ -188,15 +188,17 @@ class _PositionsScreenState extends State<PositionsScreen> {
           _memberNo(values),
           position.isEmpty ? null : position,
         );
-        if (!mounted) return null;
-        final message = replaced == null
-            ? null
-            : context.tr('position_replaced', {'no': replaced});
-        await session.refreshAccess();
-        return message;
+        await session.refreshAccess(afterAssignment: true);
+        if (!mounted || !session.allows('positions.assign') || replaced == null) return null;
+        return context.tr('position_replaced', {'no': replaced});
       },
     );
-    if (saved && mounted) setState(() => _version++);
+    if (!saved || !mounted) return;
+    if (!session.allows('positions.assign')) {
+      context.go('/home');
+      return;
+    }
+    setState(() => _version++);
   }
 
   @override
@@ -520,6 +522,13 @@ class _AuditScreenState extends State<AuditScreen> {
     'members',
     'applications',
     'tournaments',
+    'clubs',
+    'payment_info',
+    'about_page',
+    'entry_payments',
+    'complaints',
+    'complaint_replies',
+    'club_presidents',
   ];
 
   @override
@@ -532,6 +541,7 @@ class _AuditScreenState extends State<AuditScreen> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _table ?? '',
               decoration: filledFieldDecoration(context),
               items: [

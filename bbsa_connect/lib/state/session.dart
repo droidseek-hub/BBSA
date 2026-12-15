@@ -69,10 +69,13 @@ class Session extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> refreshAccess() async {
+  int? _handoverRequest;
+
+  Future<void> refreshAccess({bool afterAssignment = false}) async {
     if (!_signedIn || _disposed) return;
     _accessRetry?.cancel();
     final request = ++_accessRequest;
+    if (afterAssignment) _handoverRequest = request;
     if (_accessRetriesExhausted) {
       _accessRetriesExhausted = false;
       notifyListeners();
@@ -92,7 +95,7 @@ class Session extends ChangeNotifier {
       if (request != _accessRequest) return;
       if (error.code == 'access_expired') {
         await _endInvalidSession();
-      } else if (error.code == 'error_network') {
+      } else {
         _retryAccess(request, attempt);
       }
       return;
@@ -105,7 +108,7 @@ class Session extends ChangeNotifier {
     if (access.kind != 'club' &&
         access.kind != 'officer' &&
         access.perms.isEmpty) {
-      accessError.value = 'no_account_access';
+      if (request != _handoverRequest) accessError.value = 'no_account_access';
       await _endInvalidSession();
       return;
     }

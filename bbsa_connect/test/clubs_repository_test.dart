@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bbsa_connect/data/clubs_api.dart';
 import 'package:bbsa_connect/data/models.dart';
+import 'package:bbsa_connect/data/repository.dart';
 import 'package:bbsa_connect/data/supabase_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -12,12 +14,14 @@ void main() {
   late SupabaseClient client;
   late List<String> requests;
   late Object reply;
+  int status = 200;
   late Map<String, Map<String, dynamic>> requestBodies;
   late Map<String, Object> repliesByPath;
   late Uri uri;
   late Map<String, dynamic> body;
 
   setUp(() async {
+    status = 200;
     repliesByPath = {};
     requests = [];
     requestBodies = {};
@@ -34,17 +38,66 @@ void main() {
     server.listen((request) async {
       uri = request.uri;
       requests.add(uri.path);
+      if (uri.path.startsWith('/storage/v1/object/about/')) {
+        await request.drain<void>();
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'Key': uri.pathSegments.last}));
+        await request.response.close();
+        return;
+      }
       final payload = await utf8.decoder.bind(request).join();
       body = payload.isEmpty
           ? {}
           : (jsonDecode(payload) as Map<String, dynamic>?) ?? {};
       requestBodies[uri.path] = body;
       request.response
+        ..statusCode = status
         ..headers.contentType = ContentType.json
         ..write(jsonEncode(repliesByPath[uri.path] ?? reply));
       await request.response.close();
     });
   });
+
+  test('presidents are requested in sort then name order', () async {
+    reply = [];
+    await repo.clubPresidents();
+    expect(uri.queryParameters['order'], 'sort.asc.nullslast,name.asc.nullslast');
+  });
+
+  for (final code in ['invalid_phone', 'bad_name', 'bad_club_name']) {
+    test('REST validation preserves $code', () async {
+      status = 400;
+      reply = {'message': code, 'code': '22023'};
+      await expectLater(
+        code == 'invalid_phone'
+            ? repo.updateClub('test', {'phone': '123'})
+            : repo.saveClubPresident(null, {}, null, null),
+        throwsA(isA<AppException>().having((e) => e.code, 'code', code)),
+      );
+    });
+  }
+
+  for (final success in [true, false]) {
+    test('president photo cleanup after row write, success=$success', () async {
+      const table = '/rest/v1/club_presidents';
+      const bucket = '/storage/v1/object/about';
+      repliesByPath[table] = [if (success) {'id': 'test'}];
+      repliesByPath[bucket] = [];
+      final save = repo.saveClubPresident('test', {'name': 'Presiden Ujian'},
+          Uint8List(12), 'old.jpg');
+      if (success) {
+        await save;
+      } else {
+        await expectLater(save, throwsA(isA<AppException>()
+            .having((e) => e.code, 'code', 'not_authorized')));
+      }
+      final uploaded = requestBodies[table]!['photo_path'] as String;
+      expect(uploaded, startsWith('president_'));
+      expect(requests, ['$bucket/$uploaded', table, bucket]);
+      expect(requestBodies[bucket]!['prefixes'], [success ? 'old.jpg' : uploaded]);
+    });
+  }
 
   test('gallery resolves thumbnails alongside legacy full photos', () async {
     repliesByPath['/rest/v1/gallery_photos'] = [

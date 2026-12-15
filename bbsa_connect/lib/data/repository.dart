@@ -44,6 +44,10 @@ abstract class Repository {
   Future<String> paymentFileUrl(String bucket, String path);
   Future<void> uploadEntryReceipt(String path, Uint8List bytes, String type);
   Future<Map<String, dynamic>> aboutPage();
+  Future<List<Map<String, dynamic>>> clubPresidents();
+  Future<void> saveClubPresident(String? id, Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto);
+  Future<void> deleteClubPresident(String id, String? oldPhoto);
+  Future<void> moveClubPresident(String id, int sort);
   Future<void> saveAbout(Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto);
 
   Future<Club?> myClub();

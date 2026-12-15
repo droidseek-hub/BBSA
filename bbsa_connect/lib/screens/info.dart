@@ -885,13 +885,21 @@ class CommitteeScreen extends StatelessWidget {
               onPressed: () => context.push('/admin/tentang'),
             )
           : null,
-      body: AsyncView<Map<String, dynamic>>(
+      body: AsyncView<(Map<String, dynamic>, List<Map<String, dynamic>>)>(
         refreshable: true,
-        load: repo.aboutPage,
+        load: () async {
+          final about = await repo.aboutPage();
+          try {
+            return (about, await repo.clubPresidents());
+          } catch (_) {
+            return (about, <Map<String, dynamic>>[]);
+          }
+        },
         skeleton: true,
         builder: (context, about, _) => ListView(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
-          children: [AboutPortfolio(about: about)],
+          physics: alwaysScrollablePhysics(context),
+          children: [AboutPortfolio(about: about.$1, presidents: about.$2)],
         ),
       ),
     );

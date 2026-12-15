@@ -812,6 +812,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
   String? _category;
   bool _completed = false;
   bool _cancelled = false;
+  bool _resultsPublished = false;
   bool _wasUpcoming = false;
   String? _cancelReason;
   String? _hostId;
@@ -834,10 +835,10 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool refresh = false}) async {
     try {
       final repo = _repo(context);
-      _clubs = await repo.publicClubs();
+      if (!refresh) _clubs = await repo.publicClubs();
       if (!mounted) return;
       if (_isNew) {
         setState(() {
@@ -849,12 +850,22 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       final t = await repo.tournament(widget.id!);
       final entries = await repo.tournamentEntries(widget.id!);
       if (!mounted) return;
-      _hostId = t.hostClubId;
-      _hostName = t.hostName;
+      final previousCompleted = !_wasUpcoming && !_cancelled;
+      if (!refresh || previousCompleted != t.completed || _resultsPublished != t.resultsPublished) {
+        _completed = t.completed;
+      }
+      _resultsPublished = t.resultsPublished;
+      _entries = entries.where((entry) => entry.status == 'confirmed').length;
       _cancelled = t.cancelled;
       _wasUpcoming = !t.completed && !t.cancelled;
       _cancelReason = t.cancelReason;
       _canSave = true;
+      if (refresh) {
+        setState(() => _loading = false);
+        return;
+      }
+      _hostId = t.hostClubId;
+      _hostName = t.hostName;
       _title.text = t.title;
       _venue.text = t.venue;
       _venueShort.text = t.venueShort;
@@ -864,10 +875,8 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _start = t.startsOn;
       _end = t.endsOn;
       _closes = t.registrationCloses?.toUtc().add(const Duration(hours: 8));
-      _completed = t.completed;
       _category = t.category;
       _imageUrl = t.imageUrl;
-      _entries = entries.where((entry) => entry.status == 'confirmed').length;
     } on AppException catch (e) {
       if (mounted) _error = context.tr(e.code);
     }
@@ -937,7 +946,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _canSave = false;
       _error = null;
     });
-    if (mounted) await _load();
+    await _load(refresh: true);
   }
 
   Future<void> _pickImage() async {
@@ -1059,7 +1068,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
               key: _form,
               child: _FormBody(
                 error: _error,
-                action: RedButton(label: context.t('save'), onPressed: _canSave ? _save : null, loading: _busy),
+                action: RedButton(label: context.t('save'), onPressed: _canSave && !_uploading ? _save : null, loading: _busy),
                 children: [
                   _ImagePickerBox(url: _imageUrl, uploading: _uploading, onPick: _pickImage, onClear: () => setState(() => _imageUrl = null)),
                   const SizedBox(height: 14),
@@ -1134,7 +1143,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                     _Tile(
                       icon: Icons.leaderboard_rounded,
                       title: context.t('results_title'),
-                      subtitle: context.t('results_sub'),
+                      subtitle: context.t(_resultsPublished ? 'results_published' : 'results_sub'),
                       onTap: () => _openAndReload('/admin/kejohanan/${widget.id}/keputusan'),
                     ),
                     if (_canSave && _wasUpcoming) TextButton.icon(

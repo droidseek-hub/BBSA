@@ -742,6 +742,70 @@ void main() {
     expect(find.text(offline), findsNothing);
   });
 
+  testWidgets('Generic access failures retry and leave connecting', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository()..accessFailures = ['error_generic'];
+    final session = await _openPendingHome(tester, repo);
+    await tester.pump(const Duration(seconds: 3));
+    expect(session.signedIn, isTrue);
+    expect(repo.accessCalls, 2);
+  });
+
+  testWidgets('Handover returns home without an access error', (tester) async {
+    final repo = _LayoutRepository()
+      ..access = Future.value(
+        const MemberAccess(kind: 'officer', perms: {'positions.assign'}),
+      );
+    await _open(
+      tester,
+      const Size(390, 800),
+      const HomeScreen(),
+      repo: repo,
+      signedIn: true,
+      routed: true,
+      lang: 'en',
+    );
+    final context = tester.element(find.byType(HomeScreen));
+    final session = context.read<Session>();
+    GoRouter.of(context).push('/admin/jawatan');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assign Position'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'TEST-2');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(session.signedIn, isFalse);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(session.accessError.value, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Audit filter translates all new tables', (tester) async {
+    await _open(
+      tester,
+      const Size(360, 700),
+      const AuditScreen(),
+      signedIn: true,
+      lang: 'en',
+    );
+    final items = tester
+        .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+        .items!;
+    for (final table in [
+      'clubs',
+      'payment_info',
+      'about_page',
+      'entry_payments',
+      'complaints',
+      'complaint_replies',
+      'club_presidents',
+    ]) {
+      final item = items.singleWhere((item) => item.value == table);
+      expect((item.child as Text).data, isNot('audit_$table'));
+    }
+  });
+
   testWidgets('Sign-out cancels a scheduled network retry', (tester) async {
     final repo = _LayoutRepository()..accessFailures = ['error_network'];
     final session = await _openPendingHome(tester, repo);
@@ -1074,6 +1138,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(launchedUrls, ['tel:0123456789']);
     expect(find.text('Tidak dapat membuka pautan.'), findsOneWidget);
+  });
+
+  testWidgets('Poster picker disables tournament Save until it returns', (
+    tester,
+  ) async {
+    const channel = MethodChannel('plugins.flutter.io/image_picker');
+    final picker = Completer<String?>();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) => picker.future);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await _open(
+      tester,
+      const Size(360, 690),
+      const TournamentEditorScreen(id: 'event'),
+      signedIn: true,
+    );
+    await tester.tap(find.byIcon(Icons.add_photo_alternate_outlined));
+    await tester.pump();
+    expect(tester.widget<RedButton>(find.byType(RedButton)).onPressed, isNull);
+    picker.complete(null);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<RedButton>(find.byType(RedButton)).onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('Entries return keeps draft and uses newly published status', (
+    tester,
+  ) async {
+    final repo = _LayoutRepository();
+    await _open(
+      tester,
+      const Size(390, 800),
+      const HomeScreen(),
+      repo: repo,
+      lang: 'en',
+      signedIn: true,
+      routed: true,
+    );
+    final router = GoRouter.of(tester.element(find.byType(HomeScreen)));
+    router.push('/admin/kejohanan/event');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Draft event');
+    await tester.scrollUntilVisible(
+      find.text('Entries'),
+      240,
+      scrollable: find
+          .descendant(
+            of: find.byType(TournamentEditorScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(find.text('Entries'));
+    await tester.pumpAndSettle();
+    repo.completed = repo.published = true;
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RedButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(repo.savedTournament?['title'], 'Draft event');
+    expect(repo.savedTournament?['status'], 'completed');
   });
 
   testWidgets('Tournament deadline displays and saves the Malaysian date', (
@@ -2471,6 +2598,15 @@ class _LayoutRepository implements Repository {
     resultLoads++;
     return publicResults;
   }
+
+  @override
+  Future<String?> assignPosition(String memberNo, String? position) async {
+    access = Future.value(const MemberAccess(kind: 'member'));
+    return 'TEST-1';
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> auditEntries(String? table) async => [];
 
   @override
   Future<List<Map<String, dynamic>>> positionHolders() async => [];

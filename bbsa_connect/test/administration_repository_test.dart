@@ -102,7 +102,7 @@ void main() {
         'contact2_name': null,
         'contact2_phone': null,
       };
-      response = {'club_no': 'BBSA-K001'};
+      response = [{'club_no': 'BBSA-K001'}];
       await repo.updateClub('BBSA-K001', fields);
       expect(method, 'PATCH');
       expect(requestUri.path, '/rest/v1/clubs');

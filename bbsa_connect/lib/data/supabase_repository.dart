@@ -142,10 +142,13 @@ class SupabaseRepository implements Repository {
   @override
   Future<void> updateClub(String number, Map<String, String?> fields) => _guard(() async {
     try {
-      final row = await _sb.from('clubs').update(fields)
-          .eq('club_no', number).select('club_no').maybeSingle();
-      if (row == null) throw const AppException('not_authorized');
+      final rows = await _sb.from('clubs').update(fields)
+          .eq('club_no', number).select('club_no');
+      if (rows.isEmpty) throw const AppException('not_authorized');
     } on PostgrestException catch (error) {
+      if (error.code == '22023' && error.message == 'invalid_phone') {
+        throw const AppException('invalid_phone');
+      }
       if (error.code == '23505') throw const AppException('phone_taken');
       rethrow;
     }
@@ -270,36 +273,79 @@ class SupabaseRepository implements Repository {
   });
 
   @override
+  Future<List<Map<String, dynamic>>> clubPresidents() => _guard(() async {
+    final rows = await _sb.from('club_presidents').select('id,name,club_name,photo_path,sort')
+        .order('sort', ascending: true).order('name', ascending: true);
+    for (final row in rows) {
+      if (row['photo_path'] case final String path when path.isNotEmpty) {
+        row['photo_url'] = _sb.storage.from('about').getPublicUrl(path);
+      }
+    }
+    return rows;
+  });
+
+  @override
+  Future<void> moveClubPresident(String id, int sort) => _guard(() async {
+    final rows = await _sb.from('club_presidents').update({'sort': sort}).eq('id', id).select('id');
+    if (rows.isEmpty) throw const AppException('not_authorized');
+  });
+
+  @override
+  Future<void> deleteClubPresident(String id, String? oldPhoto) => _guard(() async {
+    final rows = await _sb.from('club_presidents').delete().eq('id', id).select('id');
+    if (rows.isEmpty) throw const AppException('not_authorized');
+    if (oldPhoto != null) await _removeAboutPhoto(oldPhoto);
+  });
+
+  Future<void> _removeAboutPhoto(String path) async {
+    try {
+      await _sb.storage.from('about').remove([path]);
+    } catch (_) {
+      // Cleanup must not change the outcome of the row write.
+    }
+  }
+
+  @override
+  Future<void> saveClubPresident(String? id, Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto) =>
+      _savePortrait('president', photo, oldPhoto, (path) async {
+        final table = _sb.from('club_presidents');
+        final data = {...fields, 'photo_path': ?path};
+        final write = id == null ? table.insert(data) : table.update(data).eq('id', id);
+        final rows = await write.select('id');
+        if (rows.isEmpty) throw const AppException('not_authorized');
+      });
+
+  @override
   Future<void> saveAbout(Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto) =>
+      _savePortrait('leader', photo, oldPhoto, (path) async {
+        final row = await _sb.from('about_page')
+            .update({...fields, 'photo_path': ?path})
+            .eq('id', 1).select('id').maybeSingle();
+        if (row == null) throw const AppException('not_authorized');
+      });
+
+  Future<void> _savePortrait(String prefix, Uint8List? photo, String? oldPhoto,
+      Future<void> Function(String?) save) =>
       _guard(() async {
         final bucket = _sb.storage.from('about');
-        final path = photo == null ? null : 'leader_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        final path = photo == null ? null : '${prefix}_${DateTime.now().microsecondsSinceEpoch}.jpg';
         if (path != null) {
           await bucket.uploadBinary(path, photo!,
               fileOptions: const FileOptions(contentType: 'image/jpeg', cacheControl: '31536000'));
         }
         try {
-          final row = await _sb.from('about_page')
-              .update({...fields, 'photo_path': ?path})
-              .eq('id', 1).select('id').maybeSingle();
-          if (row == null) throw const AppException('not_authorized');
+          await save(path);
         } catch (error) {
-          if (path != null) {
-            try {
-              await bucket.remove([path]);
-            } catch (_) {
-              // Preserve the row update error.
-            }
+          if (path != null) await _removeAboutPhoto(path);
+          if (error is PostgrestException && error.code == '22023' &&
+              const {'bad_name', 'bad_club_name'}.contains(error.message)) {
+            throw AppException(error.message);
           }
           if (error is PostgrestException && error.code == '22001') throw const AppException('about_too_long');
           rethrow;
         }
         if (path != null && oldPhoto != null && oldPhoto != path) {
-          try {
-            await bucket.remove([oldPhoto]);
-          } on StorageException {
-            // Old images can be cleaned up independently of the saved page.
-          }
+          await _removeAboutPhoto(oldPhoto);
         }
       });
 

@@ -142,7 +142,7 @@ class SavedEntry {
     final rows = [this, ..._read(prefs).where((entry) => entry.id != id)];
     if (!await prefs.setString(
       _key,
-      jsonEncode(rows.take(20).map((entry) => entry.toJson()).toList()),
+      jsonEncode(rows.map((entry) => entry.toJson()).toList()),
     )) {
       throw const AppException('error_generic');
     }
