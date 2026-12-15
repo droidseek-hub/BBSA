@@ -1276,6 +1276,11 @@ class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
     );
   }
 
+  String _reference(BuildContext context, String id) {
+    final ref = id.substring(0, id.length.clamp(0, 8)).toUpperCase();
+    return local(context, 'Rujukan: $ref', 'Reference: $ref');
+  }
+
   Future<void> _openEntry(BuildContext context, EntryRow entry,
       Map<String, dynamic>? payment, double? fee, Future<void> Function() reload) async {
     if (_busyEntries.contains(entry.id)) return;
@@ -1291,6 +1296,7 @@ class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(entry.teamName, style: roboto(size: 21, weight: FontWeight.w700)),
+            Text(_reference(sheet, entry.id)),
             if (entry.phone != null) Text(entry.phone!),
             for (final player in entry.players) ...[
               Text([player.name, ?player.id, ?player.country].join(' · ')),
@@ -1459,6 +1465,7 @@ class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
                           )
                         else
                           Text(e.teamName, style: roboto(size: 16, weight: FontWeight.w700)),
+                        if (showPayments) Text(_reference(context, e.id)),
                         if (e.phone != null) Text(e.phone!),
 for (final player in e.players) ...[
   Text([player.name, ?player.id, ?player.country].join(' · ')),
@@ -1532,7 +1539,9 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
   bool _busy = false;
   String? _error;
   String _title = '';
-  List<EntryRow> _teams = [];
+  final _labels = <String, String>{};
+  final _teamIds = <String, String>{};
+  final _options = <DropdownMenuItem<String>>[];
   int _revision = 0;
 
   @override
@@ -1558,7 +1567,26 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
       if (!mounted) return;
       _title = t.title;
       _cancelled = t.cancelled;
-      _teams = entries.where((entry) => entry.status == 'confirmed').toList();
+      final teams = entries.where((entry) => entry.status == 'confirmed');
+      final counts = <String, int>{};
+      for (final team in teams) {
+        counts.update(team.teamName.trim().toLowerCase(), (n) => n + 1, ifAbsent: () => 1);
+      }
+      _labels.clear();
+      _teamIds.clear();
+      _options.clear();
+      for (final team in teams) {
+        final name = team.teamName.trim();
+        final label = counts[name.toLowerCase()] == 1
+            ? name
+            : '$name (${team.players.map((player) => player.name).join(', ')})';
+        _labels[team.id] = label;
+        _teamIds[label] = team.id;
+        _options.add(DropdownMenuItem(
+          value: team.id,
+          child: Text(label, overflow: TextOverflow.ellipsis),
+        ));
+      }
       _revision = t.resultsRev;
       for (final row in _rows) {
         row.dispose();
@@ -1579,32 +1607,21 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
   }
 
   Widget _teamPicker(_RowCtl row) {
-    final matching = _teams.where((entry) => entry.teamName == row.label.text);
     final savedLabel = row.label.text;
     final initial = row.entryId ??
-        (matching.length == 1 ? matching.single.id : savedLabel.isEmpty ? null : '');
+        (savedLabel.isEmpty ? null : _teamIds[savedLabel] ?? '');
     return DropdownButtonFormField<String>(
       initialValue: initial,
       isExpanded: true,
       decoration: filledFieldDecoration(context, label: context.t('f_result_label')),
-      items: [
-        for (final team in _teams)
-          DropdownMenuItem(
-            value: team.id,
-            child: Text(
-              _teams.where((other) => other.teamName == team.teamName).length > 1
-                  ? '${team.teamName} (${team.players.map((player) => player.name).join(', ')})'
-                  : team.teamName,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        if (initial == '') DropdownMenuItem(value: '', child: Text(savedLabel)),
-      ],
+      items: initial == ''
+          ? [..._options, DropdownMenuItem(value: '', child: Text(savedLabel))]
+          : _options,
       onChanged: _busy ? null : (id) {
         if (id == null || id.isEmpty) return;
         setState(() {
           row.entryId = id;
-          row.label.text = _teams.firstWhere((team) => team.id == id).teamName;
+          row.label.text = _labels[id]!;
         });
       },
     );
@@ -1640,6 +1657,10 @@ class _ResultsEditorScreenState extends State<ResultsEditorScreen> {
         memberIdsByNo: r.memberIdsByNo,
         memberNos: r.members.text.split(RegExp(r'[,\s]+')).where((s) => s.isNotEmpty).toList(),
       ));
+    }
+    if (_publish && rows.isEmpty) {
+      setState(() => _error = context.tr('no_results'));
+      return;
     }
     setState(() {
       _busy = true;

@@ -10,6 +10,7 @@ import 'package:bbsa_connect/data/repository.dart';
 import 'package:bbsa_connect/screens/about_editor.dart';
 import 'package:bbsa_connect/screens/admin.dart';
 import 'package:bbsa_connect/screens/entry_payment.dart';
+import 'package:bbsa_connect/screens/events.dart';
 import 'package:bbsa_connect/screens/info.dart';
 import 'package:bbsa_connect/screens/public_registration.dart';
 import 'package:bbsa_connect/state/session.dart';
@@ -36,6 +37,7 @@ Future<void> _open(
   Size size = const Size(343, 740),
   Brightness brightness = Brightness.light,
   String lang = 'ms',
+  int? savedCount,
   bool officer = false,
   String? route,
   Widget? destination,
@@ -46,7 +48,11 @@ Future<void> _open(
   addTearDown(tester.view.resetPhysicalSize);
   SharedPreferences.setMockInitialValues({
     'lang': lang,
-    'my_entries': jsonEncode([_saved.toJson()]),
+    'my_entries': jsonEncode([
+      if (savedCount == null) _saved.toJson() else
+        for (var i = 0; i < savedCount; i++)
+          {..._saved.toJson(), 'entry_id': '$i', 'team_name': 'Team $i'},
+    ]),
   });
   final prefs = await SharedPreferences.getInstance();
   final session = Session(repo);
@@ -317,6 +323,34 @@ void main() {
       expect(await retry.attach(repo, _saved), isFalse);
     },
   );
+
+  test('missing receipt clears retry so another file can be picked', () async {
+    final repo = _Repo()..missingReceipt = true;
+    final retry = EntryReceiptRetry();
+    await expectLater(submitEntryReceipt(repo, _saved, Uint8List(12), 'pdf', retry: retry),
+        throwsA(isA<AppException>()));
+    expect(await retry.attach(repo, _saved), isFalse);
+  });
+
+  testWidgets('190 saved teams load only nearby payment details', (tester) async {
+    final repo = _Repo();
+    await _open(tester, repo, const EventDetailScreen(id: 'event'), savedCount: 190);
+    expect((await SavedEntry.forTournament('event')), hasLength(190));
+    await _scrollTo(tester, find.text('Team 0'));
+    expect(repo.detailLoads, inInclusiveRange(1, 20));
+    expect(find.text('Team 189'), findsNothing);
+  });
+
+  testWidgets('officer sees matching reference on card and sheet', (tester) async {
+    final repo = _Repo()..firstId = 'abcd4321-0000';
+    await _open(tester, repo, const TournamentEntriesScreen(id: 'event'), officer: true);
+    final ref = find.text('Rujukan: ABCD4321');
+    await _scrollTo(tester, ref);
+    expect(ref, findsOneWidget);
+    await tester.tap(find.text('Team 1'));
+    await tester.pumpAndSettle();
+    expect(ref, findsNWidgets(2));
+  });
 
   testWidgets('busy officer entry cannot reopen until its refresh completes', (
     tester,
@@ -749,6 +783,11 @@ class _Repo implements Repository {
   int committeeCalls = 0;
   bool detailsMissing = false, requiresMethod = false;
   num? paidAmount = 20;
+  bool missingReceipt = false;
+  int detailLoads = 0;
+  String firstId = '1';
+  @override
+  Future<List<PublicEntry>> publicEntries(String id) async => [];
   bool failAttach = false;
   Completer<void>? markGate, refreshGate;
   String malayAbout = 'Tentang persatuan kami.';
@@ -794,6 +833,8 @@ class _Repo implements Repository {
     String code, [
     Map<String, dynamic> fields = const {},
   ]) async {
+    if (call == 'entry_payment_details') detailLoads++;
+    if (call == 'attach_entry_receipt' && missingReceipt) throw const AppException('no_file');
     if (call == 'entry_payment_details' && detailsMissing) {
       throw const AppException('not_found');
     }
@@ -838,7 +879,7 @@ class _Repo implements Repository {
   Future<List<EntryRow>> tournamentEntries(String id) async => [
     for (var i = 1; i <= 5; i++)
       EntryRow.fromJson({
-        'entry_id': '$i',
+        'entry_id': i == 1 ? firstId : '$i',
         'team_name': 'Team $i',
         'status': 'confirmed',
         'players': [],
@@ -905,8 +946,10 @@ class _Repo implements Repository {
   }
 
   @override
-  Future<void> moveClubPresident(String id, int sort) async {
-    people.singleWhere((r) => r['id'] == id)['sort'] = sort;
+  Future<void> orderClubPresidents(List<String> ids) async {
+    for (final row in people) {
+      row['sort'] = ids.indexOf(row['id'] as String);
+    }
   }
 
   @override

@@ -435,16 +435,7 @@ class _PresidentsState extends State<_Presidents> {
   Future<void> _move(List<_President> rows, int i, int j) async {
     final ordered = [...rows];
     ordered.insert(j, ordered.removeAt(i));
-    // Equal sort values are legal. Give tied rows distinct positions.
-    final sorts = rows.map((row) => row['sort'] as int).toList();
-    for (var k = 1; k < sorts.length; k++) {
-      if (sorts[k] <= sorts[k - 1]) sorts[k] = sorts[k - 1] + 1;
-    }
-    for (var k = 0; k < ordered.length; k++) {
-      if (ordered[k]['sort'] != sorts[k]) {
-        await repo.moveClubPresident(ordered[k]['id'] as String, sorts[k]);
-      }
-    }
+    await repo.orderClubPresidents([for (final row in ordered) row['id'] as String]);
   }
 
   bool _confirming = false;

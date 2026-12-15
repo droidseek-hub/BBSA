@@ -194,6 +194,22 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  bool _marking = false;
+
+  Future<void> _markAll(List<String> ids) async {
+    if (_marking) return;
+    setState(() => _marking = true);
+    final session = context.read<Session>();
+    try {
+      await session.repo.markRead(ids);
+      if (mounted) setState(() => _v++);
+    } catch (_) {
+      if (mounted) showSnack(context, context.tr('error_generic'));
+    } finally {
+      if (mounted) setState(() => _marking = false);
+    }
+  }
+
   int _v = 0;
 
   @override
@@ -204,79 +220,88 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: AsyncView<List<AppNotification>>(
         refreshable: true,
         key: ValueKey(_v),
-        load: repo.notifications,
+        load: context.read<Session>().loadNotices,
         isEmpty: (l) => l.isEmpty,
         emptyKey: 'no_notif',
-        builder: (context, list, _) => ListView.separated(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
-          itemCount: list.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, i) {
-            final n = list[i];
-            return Material(
-              color: n.read ? context.c.surface : (context.isLight ? const Color(0xFFFFEBEB) : const Color(0xFF221214)),
-              borderRadius: BorderRadius.circular(14),
-              child: ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                contentPadding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
-                leading: Icon(_icon(n.linkType), color: C.red, size: 28),
-                title: Text(n.title, style: roboto(size: 16, weight: n.read ? FontWeight.w500 : FontWeight.w700)),
-                subtitle: Text('${n.body}\n${fmtDateShort(context.lang, n.createdAt)}',
-                    style: roboto(size: 13.5, color: context.isLight ? context.c.grey : const Color(0xFFBDBDBD), height: 1.4)),
-                isThreeLine: true,
-                trailing: Icon(Icons.chevron_right_rounded, color: context.c.text),
-                onTap: () async {
-                  var readFailed = false;
-                  if (!n.read) {
-                    try {
-                      await repo.markRead(n.id);
-                    } catch (_) {
-                      readFailed = true;
-                    }
-                  }
-                  if (!context.mounted) return;
-                  final route = switch (n.linkType) {
-                    'tournament' => '/events/${n.linkId}',
-                    'entries' => context.read<Session>().allows('tournaments.manage')
-                        ? '/admin/kejohanan/${n.linkId}/penyertaan'
-                        : null,
-                    'results' => context.read<Session>().allows('results.publish')
-                        ? '/admin/kejohanan/${n.linkId}/keputusan'
-                        : '/events/${n.linkId}/keputusan',
-                    'announcement' => '/pengumuman/${n.linkId}',
-                    'payment' => context.read<Session>().allows('payments.confirm')
-                        ? '/admin/kewangan'
-                        : '/yuran',
-                    'gallery' => '/galeri',
-                    'complaint' when n.linkId != null => Uri(path: '/aduan', queryParameters: {'id': n.linkId!}).toString(),
-                    _ => null,
-                  };
-                  Object? item;
-                  if (!readFailed && (n.linkType == 'tournament' || n.linkType == 'announcement')) {
-                    try {
-                      final id = n.linkId;
-                      if (id != null && id.isNotEmpty) {
-                        item = n.linkType == 'tournament'
-                            ? await repo.tournament(id)
-                            : await repo.announcement(id);
+        builder: (context, list, _) {
+          final unread = [for (final n in list) if (!n.read) n.id];
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 24),
+            itemCount: list.length + (unread.isEmpty ? 0 : 1),
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, i) {
+              if (unread.isNotEmpty && i == 0) {
+                return TextButton(
+                  onPressed: _marking ? null : () => _markAll(unread),
+                  child: Text(context.t('mark_all_read')),
+                );
+              }
+              final n = list[unread.isEmpty ? i : i - 1];
+              return Material(
+                color: n.read ? context.c.surface : (context.isLight ? const Color(0xFFFFEBEB) : const Color(0xFF221214)),
+                borderRadius: BorderRadius.circular(14),
+                child: ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  contentPadding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                  leading: Icon(_icon(n.linkType), color: C.red, size: 28),
+                  title: Text(n.title, style: roboto(size: 16, weight: n.read ? FontWeight.w500 : FontWeight.w700)),
+                  subtitle: Text('${n.body}\n${fmtDateShort(context.lang, n.createdAt)}',
+                      style: roboto(size: 13.5, color: context.isLight ? context.c.grey : const Color(0xFFBDBDBD), height: 1.4)),
+                  isThreeLine: true,
+                  trailing: Icon(Icons.chevron_right_rounded, color: context.c.text),
+                  onTap: () async {
+                    var readFailed = false;
+                    if (!n.read) {
+                      try {
+                        await repo.markRead([n.id]);
+                      } catch (_) {
+                        readFailed = true;
                       }
-                    } catch (_) {
-                      // A missing or unreachable target is handled below.
                     }
                     if (!context.mounted) return;
-                    if (item == null) {
-                      showSnack(context, context.tr('notice_deleted'));
-                      setState(() => _v++);
-                      return;
+                    final route = switch (n.linkType) {
+                      'tournament' => '/events/${n.linkId}',
+                      'entries' => context.read<Session>().allows('tournaments.manage')
+                          ? '/admin/kejohanan/${n.linkId}/penyertaan'
+                          : null,
+                      'results' => context.read<Session>().allows('results.publish')
+                          ? '/admin/kejohanan/${n.linkId}/keputusan'
+                          : '/events/${n.linkId}/keputusan',
+                      'announcement' => '/pengumuman/${n.linkId}',
+                      'payment' => context.read<Session>().allows('payments.confirm')
+                          ? '/admin/kewangan'
+                          : '/yuran',
+                      'gallery' => '/galeri',
+                      'complaint' when n.linkId != null => Uri(path: '/aduan', queryParameters: {'id': n.linkId!}).toString(),
+                      _ => null,
+                    };
+                    Object? item;
+                    if (!readFailed && (n.linkType == 'tournament' || n.linkType == 'announcement')) {
+                      try {
+                        final id = n.linkId;
+                        if (id != null && id.isNotEmpty) {
+                          item = n.linkType == 'tournament'
+                              ? await repo.tournament(id)
+                              : await repo.announcement(id);
+                        }
+                      } catch (_) {
+                        // A missing or unreachable target is handled below.
+                      }
+                      if (!context.mounted) return;
+                      if (item == null) {
+                        showSnack(context, context.tr('notice_deleted'));
+                        setState(() => _v++);
+                        return;
+                      }
                     }
-                  }
-                  if (route != null) await context.push(route, extra: item);
-                  if (mounted && !readFailed) setState(() => _v++);
-                },
-              ),
-            );
-          },
-        ),
+                    if (route != null) await context.push(route, extra: item);
+                    if (mounted && !readFailed) setState(() => _v++);
+                  },
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

@@ -183,9 +183,14 @@ class EntryReceiptRetry {
   Future<bool> attach(Repository repo, SavedEntry entry) async {
     final path = _path;
     if (path == null) return false;
-    await repo.entryPayment('attach_entry_receipt', entry.id, entry.code, {
-      'p_path': path,
-    });
+    try {
+      await repo.entryPayment('attach_entry_receipt', entry.id, entry.code, {
+        'p_path': path,
+      });
+    } on AppException catch (error) {
+      if (error.code == 'no_file') _path = null;
+      rethrow;
+    }
     _path = null;
     return true;
   }

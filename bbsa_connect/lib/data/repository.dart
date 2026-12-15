@@ -47,7 +47,7 @@ abstract class Repository {
   Future<List<Map<String, dynamic>>> clubPresidents();
   Future<void> saveClubPresident(String? id, Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto);
   Future<void> deleteClubPresident(String id, String? oldPhoto);
-  Future<void> moveClubPresident(String id, int sort);
+  Future<void> orderClubPresidents(List<String> ids);
   Future<void> saveAbout(Map<String, dynamic> fields, Uint8List? photo, String? oldPhoto);
 
   Future<Club?> myClub();
@@ -123,7 +123,7 @@ abstract class Repository {
   Future<List<Announcement>> announcements();
   Future<Announcement> announcement(String id);
   Future<List<AppNotification>> notifications();
-  Future<void> markRead(String notificationId);
+  Future<void> markRead(List<String> ids);
   Future<List<Album>> albums();
   Future<List<Photo>> photos(String albumId);
   Future<Uint8List> downloadPhoto(String path);

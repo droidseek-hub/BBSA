@@ -295,10 +295,18 @@ class _RegistrationAction extends StatelessWidget {
 }
 
 // --------------------------------------------------------------- detail
-class EventDetailScreen extends StatelessWidget {
+class EventDetailScreen extends StatefulWidget {
   const EventDetailScreen({super.key, required this.id, this.initial});
   final String id;
   final Tournament? initial;
+
+  @override
+  State<EventDetailScreen> createState() => _EventDetailScreenState();
+}
+
+class _EventDetailScreenState extends State<EventDetailScreen> {
+  bool _first = true;
+  String get id => widget.id;
 
   @override
   Widget build(BuildContext context) {
@@ -309,6 +317,8 @@ class EventDetailScreen extends StatelessWidget {
         skeleton: true,
         refreshable: true,
         load: () async {
+          final initial = _first ? widget.initial : null;
+          _first = false;
           final t = initial ?? await repo.tournament(id);
           final entries = await repo.publicEntries(id);
           final album = t.completed
@@ -408,11 +418,13 @@ class EventDetailScreen extends StatelessWidget {
                             color: t.registrationOpen ? C.green : context.c.grey,
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            context.t(
-                              t.registrationOpen ? 'reg_open' : 'reg_closed',
+                          Expanded(
+                            child: Text(
+                              context.t(
+                                t.registrationOpen ? 'reg_open' : 'reg_closed',
+                              ),
+                              style: roboto(size: 15, weight: FontWeight.w600),
                             ),
-                            style: roboto(size: 15, weight: FontWeight.w600),
                           ),
                         ],
                       ),
@@ -436,36 +448,56 @@ class EventDetailScreen extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    if (savedEntries.isNotEmpty)
-                      SurfaceCard(child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ListTile(title: Text(local(context, 'Pendaftaran saya', 'My registrations'))),
-                          for (final entry in savedEntries)
-                            ListTile(
-                              title: Text(entry.team),
-                              subtitle: AsyncView<String>(
-                                load: () async {
-                                  try {
-                                    final payment = await repo.entryPayment('entry_payment_details', entry.id, entry.code);
-                                    return payment['cancelled'] == true ? 'cancelled' : '';
-                                  } on AppException catch (error) {
-                                    if (error.code != 'not_found') rethrow;
-                                    await entry.remove();
-                                    return 'not_found';
-                                  }
-                                },
-                                builder: (context, status, _) => Text(switch (status) {
-                                  'cancelled' => cancelledRegistrationMessage(context),
-                                  'not_found' => paymentError(context, const AppException('not_found')),
-                                  _ => local(context, 'Bayar / Lihat status', 'Pay / View status'),
-                                }),
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => context.push(entry.route),
-                            ),
-                        ],
-                      )),
+                  ],
+                ),
+              ),
+              if (savedEntries.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  sliver: DecoratedSliver(
+                    decoration: BoxDecoration(
+                      color: context.c.surface,
+                      border: Border.all(color: context.c.border),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    sliver: SliverList.builder(
+                      itemCount: savedEntries.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return ListTile(title: Text(local(context, 'Pendaftaran saya', 'My registrations')));
+                        }
+                        final entry = savedEntries[index - 1];
+                        return ListTile(
+                          key: ValueKey(entry.id),
+                          title: Text(entry.team),
+                          subtitle: AsyncView<String>(
+                            load: () async {
+                              try {
+                                final payment = await repo.entryPayment('entry_payment_details', entry.id, entry.code);
+                                return payment['cancelled'] == true ? 'cancelled' : '';
+                              } on AppException catch (error) {
+                                if (error.code != 'not_found') rethrow;
+                                await entry.remove();
+                                return 'not_found';
+                              }
+                            },
+                            builder: (context, status, _) => Text(switch (status) {
+                              'cancelled' => cancelledRegistrationMessage(context),
+                              'not_found' => paymentError(context, const AppException('not_found')),
+                              _ => local(context, 'Bayar / Lihat status', 'Pay / View status'),
+                            }),
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => context.push(entry.route),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                sliver: SliverList.list(
+                  children: [
                     Text(
                       context.t('registered_teams'),
                       style: roboto(size: 18, weight: FontWeight.w700),

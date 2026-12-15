@@ -675,6 +675,8 @@ const Map<String, List<String>> _strings = {
   'audit_update': ['{actor} mengemas kini rekod dalam {table}', '{actor} updated a record in {table}'],
   'audit_delete': ['{actor} memadam rekod dalam {table}', '{actor} deleted a record in {table}'],
   'system_actor': ['Sistem', 'System'],
+  'no_results': ['Masukkan sekurang-kurangnya satu pemenang sebelum terbitkan.', 'Enter at least one winner before publishing.'],
+  'mark_all_read': ['Tandai semua dibaca', 'Mark all as read'],
   'duplicate_result': ['Kedudukan dan nama keputusan berulang.', 'A result has the same place and label as another row.'],
   'not_member': ['Akaun ini tiada rekod keahlian.', 'This account has no membership record.'],
 

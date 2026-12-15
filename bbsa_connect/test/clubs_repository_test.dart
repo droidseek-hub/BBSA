@@ -15,6 +15,7 @@ void main() {
   late List<String> requests;
   late Object reply;
   int status = 200;
+  bool dropWrite = false;
   late Map<String, Map<String, dynamic>> requestBodies;
   late Map<String, Object> repliesByPath;
   late Uri uri;
@@ -22,6 +23,7 @@ void main() {
 
   setUp(() async {
     status = 200;
+    dropWrite = false;
     repliesByPath = {};
     requests = [];
     requestBodies = {};
@@ -51,12 +53,51 @@ void main() {
           ? {}
           : (jsonDecode(payload) as Map<String, dynamic>?) ?? {};
       requestBodies[uri.path] = body;
+      if (dropWrite && uri.path == '/rest/v1/club_presidents') {
+        (await request.response.detachSocket(writeHeaders: false)).destroy();
+        return;
+      }
       request.response
         ..statusCode = status
         ..headers.contentType = ContentType.json
         ..write(jsonEncode(repliesByPath[uri.path] ?? reply));
       await request.response.close();
     });
+  });
+
+  test('lost portrait write response retains both photos', () async {
+    dropWrite = true;
+    reply = [];
+    await expectLater(repo.saveClubPresident('test', {}, Uint8List(12), 'old.jpg'),
+        throwsA(isA<AppException>()));
+    expect(requests.last, '/rest/v1/club_presidents');
+    expect(requests, hasLength(2));
+  });
+
+  test('server refusal to empty published results preserves no_results', () async {
+    reply = {'ok': false, 'code': 'no_results'};
+    await expectLater(repo.saveResults('event', [], publish: null, expectedRev: 1),
+        throwsA(isA<AppException>().having((e) => e.code, 'code', 'no_results')));
+  });
+
+  test('president ordering sends one complete ordered array', () async {
+    reply = {'ok': true};
+    await repo.orderClubPresidents(['b', 'a', 'c']);
+    expect(requests, ['/rest/v1/rpc/order_club_presidents']);
+    expect(body['p_ids'], ['b', 'a', 'c']);
+  });
+
+  test('newest 300 notices embed read status in one request', () async {
+    reply = [
+      for (var i = 0; i < 2; i++)
+        {'id': '$i', 'title': 'Notice', 'created_at': '2026-01-01',
+         'notification_reads': [if (i == 1) {'notification_id': '1'}]},
+    ];
+    expect((await repo.notifications()).map((n) => n.read), [false, true]);
+    expect(requests, ['/rest/v1/notifications']);
+    expect(uri.queryParameters['select'], contains('notification_reads(notification_id)'));
+    expect(uri.queryParameters['order'], startsWith('created_at.desc'));
+    expect(uri.queryParameters['limit'], '300');
   });
 
   test('presidents are requested in sort then name order', () async {

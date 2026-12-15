@@ -285,10 +285,9 @@ class SupabaseRepository implements Repository {
   });
 
   @override
-  Future<void> moveClubPresident(String id, int sort) => _guard(() async {
-    final rows = await _sb.from('club_presidents').update({'sort': sort}).eq('id', id).select('id');
-    if (rows.isEmpty) throw const AppException('not_authorized');
-  });
+  Future<void> orderClubPresidents(List<String> ids) async {
+    await _mutation('order_club_presidents', {'p_ids': ids});
+  }
 
   @override
   Future<void> deleteClubPresident(String id, String? oldPhoto) => _guard(() async {
@@ -336,7 +335,10 @@ class SupabaseRepository implements Repository {
         try {
           await save(path);
         } catch (error) {
-          if (path != null) await _removeAboutPhoto(path);
+          if (path != null && (error is PostgrestException ||
+              (error is AppException && error.code == 'not_authorized'))) {
+            await _removeAboutPhoto(path);
+          }
           if (error is PostgrestException && error.code == '22023' &&
               const {'bad_name', 'bad_club_name'}.contains(error.message)) {
             throw AppException(error.message);
@@ -831,9 +833,9 @@ class SupabaseRepository implements Repository {
 
   @override
   Future<List<AppNotification>> notifications() => _guard(() async {
-        final rows = await _sb.from('notifications').select().order('created_at', ascending: false);
-        final reads = await _sb.from('notification_reads').select('notification_id');
-        final readIds = {for (final r in reads) r['notification_id'] as String};
+        final rows = await _sb.from('notifications')
+            .select('*,notification_reads(notification_id)')
+            .order('created_at', ascending: false).limit(300);
         return [
           for (final r in rows)
             AppNotification(
@@ -843,14 +845,14 @@ class SupabaseRepository implements Repository {
               linkType: r['link_type'] as String?,
               linkId: r['link_id'] as String?,
               createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
-              read: readIds.contains(r['id']),
+              read: (r['notification_reads'] as List).isNotEmpty,
             ),
         ];
       });
 
   @override
-  Future<void> markRead(String notificationId) => _guard(() async {
-        await _sb.rpc('mark_notifications_read', params: {'p_ids': [notificationId]});
+  Future<void> markRead(List<String> ids) => _guard(() async {
+        await _sb.rpc('mark_notifications_read', params: {'p_ids': ids});
       });
 
   @override

@@ -939,6 +939,145 @@ void main() {
     },
   );
 
+  testWidgets('handover hides stale controls only after a failed check', (tester) async {
+    final repo = _LayoutRepository();
+    final session = Session(repo);
+    addTearDown(session.dispose);
+    await session.signIn('officer', 'test');
+    final pending = <bool>[];
+    session.addListener(() => pending.add(session.accessPending));
+    await session.refreshAccess(afterAssignment: true);
+    expect(pending, [false]);
+    repo.accessFailures = List.filled(7, 'error_network');
+    await session.refreshAccess(afterAssignment: true);
+    expect(session.accessPending, isTrue);
+    expect(session.hasAdminAccess, isFalse);
+    expect(session.perms, isEmpty);
+    for (final seconds in [3, 6, 12, 24]) {
+      await tester.pump(Duration(seconds: seconds));
+    }
+    expect(session.accessOffline, isTrue);
+    await session.refreshAccess();
+    expect(session.hasAdminAccess, isTrue);
+  });
+
+  testWidgets('mark all sends 190 unread IDs once and clears the bell', (tester) async {
+    final repo = _LayoutRepository(unread: 190);
+    await _open(tester, const Size(360, 690), const NotificationsScreen(),
+        repo: repo, signedIn: true);
+    final action = find.text('Tandai semua dibaca');
+    final session = tester.element(action).read<Session>();
+    expect(session.unreadNotices.value, 190);
+    final press = tester.widget<TextButton>(find.widgetWithText(TextButton,
+        'Tandai semua dibaca')).onPressed!;
+    press();
+    press();
+    await tester.pumpAndSettle();
+    expect(repo.markedBatches.single, List.generate(190, (i) => '$i'));
+    expect(session.unreadNotices.value, 0);
+    expect(action, findsNothing);
+  });
+
+  testWidgets('pull replaces initial event and removes cancelled registration', (tester) async {
+    final repo = _LayoutRepository(cancelled: true)..startsOn = '2099-12-19';
+    final initial = repo._tournament('event', cancelled: false);
+    await _open(tester, const Size(360, 900),
+        EventDetailScreen(id: 'event', initial: initial), repo: repo);
+    expect(find.text('Daftar Pasukan'), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 360));
+    await tester.pumpAndSettle();
+    expect(find.text('Daftar Pasukan'), findsNothing);
+    expect(find.textContaining('Hujan lebat'), findsOneWidget);
+  });
+
+  testWidgets('returning to an event replaces its initial registration state', (tester) async {
+    final repo = _LayoutRepository(cancelled: true)..startsOn = '2099-12-19';
+    await _open(tester, const Size(360, 900), EventDetailScreen(
+      id: 'event', initial: repo._tournament('event', cancelled: false),
+    ), repo: repo);
+    expect(find.text('Daftar Pasukan'), findsOneWidget);
+    final navigator = Navigator.of(tester.element(find.byType(EventDetailScreen)));
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Daftar Pasukan'), findsNothing);
+    expect(find.textContaining('Hujan lebat'), findsOneWidget);
+  });
+
+  testWidgets('empty publication stops before save', (tester) async {
+    final repo = _LayoutRepository()..draftRows = [];
+    await _open(tester, const Size(360, 900), const ResultsEditorScreen(id: 'event'),
+        repo: repo, signedIn: true);
+    await tester.scrollUntilVisible(find.byType(SwitchListTile), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RedButton, 'Simpan'));
+    await tester.pumpAndSettle();
+    expect(repo.savedRevisions, isEmpty);
+    expect(find.text('Masukkan sekurang-kurangnya satu pemenang sebelum terbitkan.'), findsOneWidget);
+  });
+
+  const winner = 'Aurora (Pemain Awan Perak, Pemain Bintang Jingga)';
+  testWidgets('190 teams preserve duplicate winners and legacy labels', (tester) async {
+    final repo = _LayoutRepository()
+      ..draftRows = [ResultRow(position: 1, label: 'Aurora')]
+      ..entryRows = [
+        for (var i = 0; i < 190; i++)
+          EntryRow.fromJson({
+            'entry_id': '$i',
+            'team_name': i == 0 ? 'Aurora' : i == 1 ? ' aurora ' : 'Team $i',
+            'status': 'confirmed',
+            'players': [
+              for (final name in ['Pemain Awan Perak', 'Pemain Bintang Jingga'])
+                {'full_name': i == 0 ? name : '$name $i', 'id_type': 'other'},
+            ],
+          }),
+      ];
+    await _open(tester, const Size(360, 690), const HomeScreen(),
+        repo: repo, signedIn: true, routed: true);
+    final router = GoRouter.of(tester.element(find.byType(HomeScreen)));
+    const route = '/admin/kejohanan/event/keputusan';
+    router.push(route);
+    await tester.pumpAndSettle();
+    final picker = find.byType(DropdownButtonFormField<String>);
+    expect(find.text('Aurora'), findsOneWidget);
+    tester.widget<DropdownButtonFormField<String>>(picker).onChanged!('0');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RedButton, 'Simpan'));
+    await tester.pumpAndSettle();
+    expect(repo.savedRows.single.label, winner);
+    repo.draftRows = repo.savedRows;
+    router.push(route);
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButtonFormField<String>>(picker).initialValue, '0');
+  });
+
+  for (final calendar in [false, true]) {
+    testWidgets('long public winner fits at 320 and 1.3x, calendar=$calendar', (tester) async {
+      final repo = _LayoutRepository()
+        ..published = true
+        ..publicResults = [for (var i = 1; i <= 3; i++) TournamentResult(i, winner)];
+      await _open(tester, const Size(320, 740),
+          calendar ? const CalendarScreen() : const TournamentResultsScreen(id: 'event'),
+          repo: repo, textScale: 1.3);
+      if (calendar) {
+        await tester.tap(find.text('Selesai'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(winner), findsOneWidget);
+      } else {
+        expect(find.text(winner), findsNWidgets(3));
+        await tester.scrollUntilVisible(find.textContaining(winner, findRichText: true).last,
+            250, scrollable: find.byType(Scrollable).first);
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('(Johan)', findRichText: true), findsWidgets);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Public detail never fetches draft results for an officer', (
     tester,
   ) async {
@@ -1274,7 +1413,7 @@ void main() {
   });
 
   testWidgets(
-    'Duplicate names are selectable by entry ID and save the team name',
+    'Duplicate names are selectable by entry ID and save the displayed label',
     (tester) async {
       final repo = _LayoutRepository()
         ..draftRows = [ResultRow(position: 1, label: '')]
@@ -1303,7 +1442,7 @@ void main() {
       await tester.ensureVisible(save);
       await tester.tap(save);
       await tester.pumpAndSettle();
-      expect(repo.savedRows.single.label, 'Club team');
+      expect(repo.savedRows.single.label, 'Club team (Siti)');
     },
   );
 
@@ -2584,6 +2723,7 @@ class _LayoutRepository implements Repository {
       'venue_short': 'Bintulu',
       'status': 'completed',
       'host_name': longHost,
+      'winners': [for (final r in publicResults) {'position': r.position, 'entry_label': r.label}],
       'album_id': 'album',
     }),
   ];
@@ -2728,10 +2868,16 @@ class _LayoutRepository implements Repository {
       ),
   ];
 
+  final markedBatches = <List<String>>[];
   @override
-  Future<void> markRead(String notificationId) async {
+  Future<void> markRead(List<String> ids) async {
     if (readFails) throw const AppException('error_network');
-    markedNotice = notificationId;
+    markedBatches.add(ids);
+    if (ids.length > 1) {
+      unread = 0;
+    } else {
+      markedNotice = ids.single;
+    }
   }
 
   @override

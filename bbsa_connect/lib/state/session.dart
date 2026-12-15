@@ -36,14 +36,19 @@ class Session extends ChangeNotifier {
   final unreadNotices = ValueNotifier<int>(0);
   int _noticeRequest = 0;
 
+  Future<List<AppNotification>> loadNotices() async {
+    final request = ++_noticeRequest;
+    final notices = await repo.notifications();
+    if (request == _noticeRequest && hasNotifications) {
+      unreadNotices.value = notices.where((notice) => !notice.read).length;
+    }
+    return notices;
+  }
+
   Future<void> refreshNotices() async {
     if (!hasNotifications) return;
-    final request = ++_noticeRequest;
     try {
-      final notices = await repo.notifications();
-      if (request == _noticeRequest && hasNotifications) {
-        unreadNotices.value = notices.where((notice) => !notice.read).length;
-      }
+      await loadNotices();
     } catch (_) {
       // Keep the last known count while offline.
     }
@@ -75,7 +80,7 @@ class Session extends ChangeNotifier {
     if (!_signedIn || _disposed) return;
     _accessRetry?.cancel();
     final request = ++_accessRequest;
-    if (afterAssignment) _handoverRequest = request;
+    if (afterAssignment || _handoverRequest != null) _handoverRequest = request;
     if (_accessRetriesExhausted) {
       _accessRetriesExhausted = false;
       notifyListeners();
@@ -112,6 +117,7 @@ class Session extends ChangeNotifier {
       await _endInvalidSession();
       return;
     }
+    _handoverRequest = null;
     _access = access;
     _accessLoaded = true;
     notifyListeners();
@@ -119,6 +125,11 @@ class Session extends ChangeNotifier {
 
   void _retryAccess(int request, int attempt) {
     if (request != _accessRequest) return;
+    if (request == _handoverRequest && _accessLoaded) {
+      _access = const MemberAccess();
+      _accessLoaded = false;
+      notifyListeners();
+    }
     if (attempt == _retryDelays.length) {
       _accessRetriesExhausted = true;
       notifyListeners();
@@ -203,6 +214,7 @@ class Session extends ChangeNotifier {
   }
 
   void _clearSession() {
+    _handoverRequest = null;
     if (_disposed) return;
     if (_signedIn || _recovering) _signOutVersion++;
     _signedIn = false;
