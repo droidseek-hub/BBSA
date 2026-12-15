@@ -89,15 +89,6 @@ class AboutPortfolio extends StatelessWidget {
         if (title.isNotEmpty && (name.isNotEmpty || photo.isNotEmpty))
           Text(title, textAlign: TextAlign.center),
         const SizedBox(height: 16),
-        if (presidents.isNotEmpty) ...[
-          Text(
-            context.t('club_presidents'),
-            style: roboto(size: 18, weight: FontWeight.w700),
-          ),
-          const SizedBox(height: 10),
-          for (final row in presidents) _PresidentCard(row),
-          const SizedBox(height: 10),
-        ],
         if (presidents.isEmpty && name.isEmpty && photo.isEmpty && body.isEmpty)
           Text(
             local(
@@ -111,9 +102,18 @@ class AboutPortfolio extends StatelessWidget {
             RegExp(r'\r?\n[ \t]*\r?\n(?:[ \t]*\r?\n)*'),
           ))
             Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.only(bottom: 16),
               child: Text(paragraph, style: roboto(size: 16, height: 1.55)),
             ),
+        if (presidents.isNotEmpty) ...[
+          Text(
+            context.t('club_presidents'),
+            style: roboto(size: 18, weight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          for (final row in presidents) _PresidentCard(row),
+          const SizedBox(height: 10),
+        ],
       ],
     );
   }

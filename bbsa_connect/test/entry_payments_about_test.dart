@@ -162,7 +162,8 @@ void main() {
       testWidgets(
         'Four presidents fit at 320 with large text $lang $brightness',
         (tester) async {
-          final repo = _Repo();
+          final repo = _Repo()
+            ..malayAbout = 'Tentang persatuan kami.\n\nAktiviti kami.';
           for (final i in [3, 1, 4, 2]) {
             repo.people.add({
               'id': '$i',
@@ -185,12 +186,13 @@ void main() {
               : 'Affiliated Club Presidents';
           final items = [
             lang == 'ms' ? 'Presiden' : 'President',
+            'Tentang persatuan kami.',
+            'Aktiviti kami.',
             heading,
             for (var i = 1; i <= 4; i++) ...[
               'Presiden Ujian Cawangan Nombor $i',
               'Kelab Ujian Sukan Cawangan Bahagian Utara $i',
             ],
-            'Tentang persatuan kami.',
           ];
           for (var i = 1; i < items.length; i++) {
             expect(y(items[i]), greaterThan(y(items[i - 1])));
@@ -749,6 +751,7 @@ class _Repo implements Repository {
   num? paidAmount = 20;
   bool failAttach = false;
   Completer<void>? markGate, refreshGate;
+  String malayAbout = 'Tentang persatuan kami.';
   String? method, uploadPath, attachedPath, englishAbout;
   (String, bool, String?)? marked;
   Map<String, dynamic>? savedAbout;
@@ -917,7 +920,7 @@ class _Repo implements Repository {
     'leader_name': 'Ali',
     'leader_title_ms': 'Presiden',
     'leader_title_en': 'President',
-    'body_ms': 'Tentang persatuan kami.',
+    'body_ms': malayAbout,
     'body_en': englishAbout,
   };
 
