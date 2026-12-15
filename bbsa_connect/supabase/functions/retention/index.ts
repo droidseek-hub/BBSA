@@ -45,6 +45,15 @@ Deno.serve(async (req) => {
     if (clrErr) failedReceipts.push(...doneEntries);
   }
 
+  // Receipts whose tournament was deleted (v0.7.1; kept a day, like aduan files).
+  const { data: lost, error: lostErr } = await db.rpc("orphan_entry_receipts");
+  if (lostErr) failedReceipts.push("orphan_entry_receipts");
+  else if ((lost as string[] | null)?.length) {
+    const { data: removed, error: rmErr } = await db.storage.from("entry_receipts").remove(lost as string[]);
+    if (rmErr) failedReceipts.push("orphan_entry_receipts");
+    else receiptsDeleted += removed?.length ?? 0;
+  }
+
   const { data: albums, error } = await db.rpc("expired_albums");
   if (error) {
     return json({ ok: false, code: "failed", step: "expired_albums", ids_cleared: cleared ?? 0 }, 500);

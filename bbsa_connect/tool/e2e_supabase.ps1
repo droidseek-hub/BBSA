@@ -1022,6 +1022,28 @@ Test-Check 'officer uploads the leader photo' ((Send-File $bnd 'about' 'leader_1
 Test-Check 'anyone sees the leader photo' ((Get-Public 'about' 'leader_1.jpg') -eq 200) 'public'
 Test-Check 'club cannot upload a leader photo' ((Send-File $club 'about' 'leader_2.jpg' 'image/jpeg') -ge 400) 'club'
 
+# --- v0.7.1: Presiden Kelab Gabungan on About Us ----------------------------
+$cp = '/rest/v1/club_presidents'
+Invoke-Api POST $cp @{ name = 'Kelab Cuba'; club_name = 'Kelab Cuba' } $club | Out-Null
+Invoke-Api POST $cp @{ name = 'Awam Cuba'; club_name = 'Awam Cuba' } $null | Out-Null
+$r = Invoke-Api GET "${cp}?select=id" $null $null
+Test-Check 'clubs and public cannot add a club president' ($r.code -eq 200 -and @($r.data | Where-Object { $_ }).Count -eq 0) ($r | ConvertTo-Json -Compress)
+$r1 = Invoke-Api POST $cp @{ name = 'Presiden  Dua '; club_name = ' Kelab Dua'; sort = 2 } $bnd
+$r2 = Invoke-Api POST $cp @{ name = 'Presiden Satu'; club_name = 'Kelab Satu'; sort = 1; photo_path = 'leader_1.jpg' } $bnd
+$ps = @((Invoke-Api GET "${cp}?select=id,name,club_name,photo_path,updated_by&order=sort,name" $null $null).data | ForEach-Object { $_ })
+Test-Check 'officer adds club presidents, public reads them in order' ($r1.code -eq 201 -and $r2.code -eq 201 -and $ps.Count -eq 2 -and $ps[0].name -eq 'Presiden Satu' -and $ps[1].name -eq 'Presiden Dua' -and $ps[1].club_name -eq 'Kelab Dua' -and $ps[0].updated_by) ($ps | ConvertTo-Json -Compress)
+Invoke-Api PATCH "${cp}?id=eq.$($ps[0].id)" @{ name = 'Digodam' } $club | Out-Null
+Invoke-Api DELETE "${cp}?id=eq.$($ps[0].id)" $null $club | Out-Null
+$n = @((Invoke-Api GET "${cp}?id=eq.$($ps[0].id)&select=name" $null $null).data)[0].name
+Test-Check 'clubs cannot edit or delete a club president' ($n -eq 'Presiden Satu') $n
+$r = Invoke-Api PATCH "${cp}?id=eq.$($ps[0].id)" @{ name = ' ' } $bnd
+Test-Check 'blank club president name refused' ($r.code -ge 400 -and $r.data.message -eq 'bad_name') ($r | ConvertTo-Json -Compress)
+$r = Invoke-Api PATCH "${cp}?id=eq.$($ps[0].id)" @{ club_name = ('x' * 121) } $bnd
+Test-Check 'club name over 120 characters refused' ($r.code -ge 400 -and $r.data.message -eq 'bad_club_name') ($r | ConvertTo-Json -Compress)
+Invoke-Api DELETE "${cp}?id=eq.$($ps[0].id)" $null $bnd | Out-Null
+$left = @((Invoke-Api GET "${cp}?select=name" $null $null).data | ForEach-Object { $_ })
+Test-Check 'officer deletes a club president' ($left.Count -eq 1 -and $left[0].name -eq 'Presiden Dua') ($left | ConvertTo-Json -Compress)
+
 # --- v0.7: Aduan (complaints) from clubs and the public --------------------
 function Send-Aduan($name, $phone, $title, $body, $clubId, $token = $null) {
   Invoke-Api POST '/rest/v1/rpc/submit_complaint' @{ p_sender_name = $name; p_sender_phone = $phone; p_title = $title; p_body = $body; p_club_id = $clubId } $token
@@ -1163,6 +1185,92 @@ $r = Invoke-Retention 'ujian-cron-secret'
 Test-Check 'retention sweeps files left by a deleted aduan' ($r.data.ok -eq $true -and $r.data.orphan_files_deleted -ge 1 -and (Get-File $bnd 'complaint_files' $xp) -ge 400) ($r.data | ConvertTo-Json -Compress)
 $r = Invoke-Api POST '/rest/v1/rpc/expired_complaints' @{} $bnd
 Test-Check 'officers cannot call expired_complaints' ($r.code -ge 400) $r.code
+
+# --- v0.7.1: fixes from the December 2026 bug scan ------------------------
+# 1. The views run as their owner, so they must be read only.
+$ac = '/rest/v1/association_committee'
+$b0 = Invoke-Sql "select count(*) from public.members where position is not null;"
+$r1 = Invoke-Api PATCH "${ac}?position=eq.bendahari" @{ photo_url = 'diubah.jpg' } $null
+$r2 = Invoke-Api DELETE "${ac}?position=eq.bendahari" $null $tok
+$r3 = Invoke-Api PATCH '/rest/v1/player_rankings?rank=eq.1' @{ points = 1 } $null
+$b1 = Invoke-Sql "select count(*) from public.members where position is not null;"
+$bp = Invoke-Sql "select count(*) from public.members where photo_url = 'diubah.jpg';"
+Test-Check 'officer and ranking views are read only' ($r1.code -ge 400 -and $r2.code -ge 400 -and $r3.code -ge 400 -and $b0 -eq $b1 -and [int]$bp -eq 0) "$($r1.code) $($r2.code) $($r3.code) $b0/$b1 $bp"
+$wv = Invoke-Sql "select count(*) from information_schema.role_table_grants g join information_schema.views v using (table_schema, table_name) where g.table_schema = 'public' and g.grantee in ('anon', 'authenticated') and g.privilege_type in ('INSERT', 'UPDATE', 'DELETE');"
+Test-Check 'no public view can be written to' ([int]$wv -eq 0) $wv
+Invoke-Sql "create table public.ujian_baharu (id int); create view public.ujian_paparan as select * from public.ujian_baharu;" | Out-Null
+$wn = Invoke-Sql "select count(*) from information_schema.role_table_grants where table_name in ('ujian_baharu', 'ujian_paparan') and grantee in ('anon', 'authenticated') and privilege_type in ('INSERT', 'UPDATE', 'DELETE');"
+Invoke-Sql "drop view public.ujian_paparan; drop table public.ujian_baharu;" | Out-Null
+Test-Check 'new tables and views give no write access by default' ([int]$wn -eq 0) $wn
+
+# 2. An officer hands over their own position.
+$r = Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9102'; p_position = 'bendahari' } $bnd
+Test-Check 'officer hands over own position' ($r.data.ok -eq $true -and $r.data.replaced_member_no -eq 'BBSA-9060') ($r | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9060'; p_position = 'bendahari' } $bnd
+$r2 = Invoke-Api PATCH '/rest/v1/members?member_no=eq.BBSA-9060' @{ position = 'bendahari' } $bnd
+$bp = Invoke-Sql "select member_no from public.members where position = 'bendahari';"
+Test-Check 'former officer cannot take the position back' ($r.data.code -eq 'not_authorized' -and $bp -eq 'BBSA-9102') "$($r.data | ConvertTo-Json -Compress) $bp"
+Invoke-Api POST '/rest/v1/rpc/assign_position' @{ p_member_no = 'BBSA-9060'; p_position = 'bendahari' } $adm | Out-Null
+
+# 3. Officers see their own notices and the broadcasts, nobody else's.
+$me = Invoke-Sql "select id from public.members where member_no = 'BBSA-9060';"
+$ns = @((Invoke-Api GET '/rest/v1/notifications?select=id,member_id,club_id' $null $bnd).data | ForEach-Object { $_ })
+$nx = @($ns | Where-Object { $_.club_id -or ($_.member_id -and $_.member_id -ne $me) }).Count
+Test-Check 'officer sees only own notices and broadcasts' ($ns.Count -ge 1 -and $nx -eq 0) "$($ns.Count) seen, $nx of others"
+
+# 4. The reset limit counts the account, however the number is typed.
+Invoke-Sql "delete from public.reset_attempts;" | Out-Null
+$codes = foreach ($i in '0100007010', '010-0007010', '+60100007010', '60 10 000 7010', 'BBSA-K904', '010 000 7010') { (Invoke-Api POST '/functions/v1/reset-password' @{ identifier = $i; phone_last4 = '1111' }).data.code }
+Test-Check 'reset limit counts every way to type a phone' (@($codes | Where-Object { $_ -eq 'not_verified' }).Count -eq 5 -and $codes[5] -eq 'too_many') ($codes -join ',')
+$codes = foreach ($i in 1..6) { (Invoke-Api POST '/functions/v1/reset-password' @{ identifier = 'BBSA-TIADA'; phone_last4 = '1111' }).data.code }
+Test-Check 'unknown accounts get the same limit' ($codes[4] -eq 'not_verified' -and $codes[5] -eq 'too_many') ($codes -join ',')
+Invoke-Sql "delete from public.reset_attempts;" | Out-Null
+
+# 5. Deleting a club or a member frees its email.
+$kb = @{ action = 'create_club'; name = 'Kelab Sementara'; contact1_name = 'Sem'; contact1_phone = '010-000 7055'; email = 'sementara@bbsa.test'; password = 'ujian1234' }
+$c1x = (Invoke-Api POST '/functions/v1/members-admin' $kb $bnd).data
+$r = Invoke-Api DELETE "/rest/v1/clubs?club_no=eq.$($c1x.club_no)" $null $bnd
+$au = Invoke-Sql "select count(*) from auth.users where email = 'sementara@bbsa.test';"
+$c2x = Invoke-Api POST '/functions/v1/members-admin' $kb $bnd
+Test-Check 'deleted club leaves no sign-in and can be created again' ($c1x.ok -eq $true -and $r.code -lt 300 -and [int]$au -eq 0 -and $c2x.data.ok -eq $true) "$($r.code) auth=$au $($c2x.data | ConvertTo-Json -Compress)"
+
+# 6. Phones are stored as the login looks them up.
+$r = Invoke-Api POST '/functions/v1/members-admin' @{ action = 'create'; full_name = 'Telefon Antarabangsa'; phone = '+60 10-000 6666'; email = 'antarabangsa@bbsa.test'; gender = 'L'; password = 'ujian1234' } $bnd
+$l = Invoke-Api POST '/functions/v1/login' @{ identifier = '0100006666'; password = 'ujian1234' }
+$l2 = Invoke-Api POST '/functions/v1/login' @{ identifier = '+60100006666'; password = 'ujian1234' }
+Test-Check 'officer created with +60 logs in by phone' ($r.data.ok -eq $true -and $l.code -eq 200 -and $l2.code -eq 200) "$($r.data | ConvertTo-Json -Compress) $($l.code) $($l2.code)"
+$r = Invoke-Api PATCH "/rest/v1/clubs?club_no=eq.$($c2x.data.club_no)" @{ contact1_phone = '+60 10-000 7056'; contact2_name = 'Dua'; contact2_phone = '010-000 7057' } $bnd
+$ph = Invoke-Sql "select contact1_phone || ',' || contact2_phone from public.clubs where club_no = '$($c2x.data.club_no)';"
+$l = Invoke-Api POST '/functions/v1/login' @{ identifier = '010-000 7056'; password = 'ujian1234' }
+Test-Check 'club logs in by phone after an officer edits it' ($r.code -lt 300 -and $ph -eq '0100007056,0100007057' -and $l.code -eq 200) "$($r.code) $ph $($l.code)"
+$r = Invoke-Api PATCH "/rest/v1/clubs?club_no=eq.$($c2x.data.club_no)" @{ contact1_phone = '12-34' } $bnd
+Test-Check 'short club phone refused' ($r.code -ge 400 -and $r.data.message -eq 'invalid_phone') ($r | ConvertTo-Json -Compress)
+$r = Invoke-Api PATCH "/rest/v1/clubs?club_no=eq.$($c2x.data.club_no)" @{ contact1_phone = '+60 10-000 9001' } $bnd
+Test-Check 'club phone typed another way cannot take a member phone' ($r.code -ge 400 -and $r.data.message -eq 'phone_taken') ($r | ConvertTo-Json -Compress)
+
+# 7. Receipts of a deleted tournament are swept by the retention job.
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Resit Yatim'; starts_on = '2027-10-05'; ends_on = '2027-10-05'; venue = 'V'; venue_short = 'V'; category = 'beregu'; entry_fee = 20 } $bnd | Out-Null
+$ty = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Resit%20Yatim' $null $null).data)[0].id
+$ey = (Register-Pay $ty 'Yatim' @((New-Mykad 'Y1' '880101135671'), (New-Mykad 'Y2' '880202135672')) 'qr').data
+$yp = "$($ey.entry_id)/$($ey.payment.pay_code)-y.jpg"
+$up = Send-Anon 'entry_receipts' $yp
+Invoke-Api DELETE "/rest/v1/tournaments?id=eq.$ty" $null $bnd | Out-Null
+$r = Invoke-Retention 'ujian-cron-secret'
+$fresh = Invoke-Sql "select count(*) from storage.objects where bucket_id = 'entry_receipts' and name = '$yp';"
+Invoke-Sql "update storage.objects set created_at = now() - interval '2 days' where bucket_id = 'entry_receipts';" | Out-Null
+$kept0 = Invoke-Sql "select count(*) from storage.objects o where bucket_id = 'entry_receipts' and exists (select 1 from public.tournament_entries e where e.id::text = split_part(o.name, '/', 1));"
+$r = Invoke-Retention 'ujian-cron-secret'
+$gone = Invoke-Sql "select count(*) from storage.objects where bucket_id = 'entry_receipts' and name = '$yp';"
+$kept1 = Invoke-Sql "select count(*) from storage.objects where bucket_id = 'entry_receipts';"
+Test-Check 'retention sweeps receipts of a deleted tournament after a day' ($up -eq 200 -and [int]$fresh -eq 1 -and [int]$gone -eq 0 -and $r.data.ok -eq $true) "up=$up fresh=$fresh gone=$gone $($r.data | ConvertTo-Json -Compress)"
+Test-Check 'retention keeps receipts of existing teams' ([int]$kept0 -ge 1 -and $kept0 -eq $kept1) "$kept0/$kept1"
+$r = Invoke-Api POST '/rest/v1/rpc/orphan_entry_receipts' @{} $bnd
+Test-Check 'officers cannot call orphan_entry_receipts' ($r.code -ge 400) $r.code
+
+# 8. Membership dates follow Malaysia time.
+$ms = Invoke-Sql "select public.member_status((now() at time zone 'Asia/Kuching')::date) || ',' || public.member_status((now() at time zone 'Asia/Kuching')::date - 1);"
+$src = Invoke-Sql "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('member_status', 'renewal_until') and prosrc like '%current_date%';"
+Test-Check 'membership status uses the Malaysia date' ($ms -eq 'aktif,tamat' -and [int]$src -eq 0) "$ms $src"
 
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }

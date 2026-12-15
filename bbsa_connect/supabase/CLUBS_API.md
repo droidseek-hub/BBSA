@@ -592,7 +592,7 @@ The `login` function now also returns `session`: the full Supabase session (`acc
 `register_entry` now runs in Malaysia time (Asia/Kuching). Registration closes when the start
 day begins in Bintulu, and the 45+ year rule uses the Malaysian year. Nothing changes in the app.
 
-### 10.7 Password reset: limited tries
+### 10.7 Password reset: limited tries (counted per account since v0.7.1, §14)
 
 - `reset-password` allows 5 requests per identifier per hour. The identifier is compared
   without case or spaces.
@@ -746,6 +746,31 @@ The server cannot resize images on this plan, so the app uploads a small copy it
 - **The app shows** the BM or EN text by the user's language, falling back to the other
   language when one is empty.
 
+### 12.5 Presiden Kelab Gabungan (`club_presidents`) (v0.7.1)
+
+Migration `20261216000000_club_presidents.sql`. About Us shows the presidents of the
+affiliated clubs **directly below the BBSA President**, before the About Us text.
+
+| Column | Notes |
+|---|---|
+| `id` | uuid, set by the server |
+| `name` | 2-120 characters |
+| `club_name` | 2-120 characters. Plain text, not linked to `clubs`: the club may have no login yet |
+| `photo_path` | File in the public `about` bucket, or null |
+| `sort` | Whole number, smallest first (default 0) |
+| `updated_by`, `updated_at` | Set by the server |
+
+- **Read:** everyone, no login. `select=id,name,club_name,photo_path,sort&order=sort,name`.
+- **Write:** officers (`association.manage`), with REST insert, `PATCH` and `DELETE`.
+- **Text is tidied by the server:** outer and repeated spaces are removed.
+- **Errors** (`message`, code `22023`): `bad_name`, `bad_club_name`.
+- **Photo:** upload to `about` as in 12.4 (JPEG, PNG or WebP, 3 MB) under a new name for each
+  upload, such as `president_<millis>.jpg`. Save the row, then delete the old file. If the
+  save fails, delete the new file. After deleting a row, delete its file.
+- **Reorder:** `PATCH` the `sort` of the rows that moved.
+- Changes are in the audit log as `club_presidents`.
+- Show nothing, not even the heading, when the list is empty or cannot be loaded.
+
 ## 13. Aduan (complaints) (v0.7)
 
 Migration `20261214000000_complaints.sql`. Design:
@@ -885,3 +910,24 @@ The public gets no notices. Tapping a `complaint` notice opens Pengurusan Aduan 
   Its result adds `complaints_deleted`, `orphan_files_deleted` and `failed_complaints`.
 - **Older apps:** v0.6.2 officers get "Aduan baharu" notices that open nothing until they
   update. Mention it in the release notes.
+
+## 14. Fixes in v0.7.1
+
+Migration `20261216000001_bug_scan_fixes.sql`, plus the functions `login`, `members-admin`,
+`reset-password` and `retention`. Older apps keep working.
+
+- **Views are read only.** `association_committee` and `player_rankings` can only be selected.
+  New tables and views in `public` give `anon` and `authenticated` no insert, update or delete
+  by default: each migration must grant what it needs.
+- **Handing over a position.** `assign_position` also works when the officer gives away their
+  own position. That officer loses access at once, so the app should call `my_access()` again
+  after any successful call.
+- **Notices.** Officers read only their own notices and the broadcasts, like everyone else.
+- **Password reset.** The limit of 5 an hour counts the account, however its number or phone
+  is typed (replaces the identifier rule in 10.7).
+- **Phones.** Member and club phones are stored as digits with `+60` written as `0`, for REST
+  edits too. A club `PATCH` with a phone under 9 digits fails with `invalid_phone` (`22023`).
+- **Deleting a club or a member** also deletes its sign-in, so the email can be used again.
+- **Membership status and renewal** use the Malaysia date.
+- **Retention** also deletes receipts left by a deleted tournament after 1 day, counted in
+  `receipts_deleted`.

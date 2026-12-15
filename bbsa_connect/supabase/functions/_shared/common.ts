@@ -48,9 +48,8 @@ export function asUser(req: Request): SupabaseClient {
  */
 export async function findMember(db: SupabaseClient, identifier: string) {
   const id = identifier.trim();
-  const digits = id.replace(/\D/g, "");
-  const isPhone = /^[+\d][\d\s-]+$/.test(id) && digits.length >= 9;
-  const phone = digits.startsWith("6") ? digits.slice(1) : digits;
+  const phone = phoneDigits(id);
+  const isPhone = /^[+\d][\d\s-]+$/.test(id) && phone.length >= 9;
   // ILIKE keeps numbers case-insensitive; escape its wildcards (% and _).
   const pattern = id.replace(/[\\%_]/g, "\\$&");
   const query = db.from("members").select("id, user_id, member_no, email");
@@ -65,10 +64,10 @@ export async function findMember(db: SupabaseClient, identifier: string) {
   return club;
 }
 
-/** Malaysian phone to digits only, without the leading 6 of +60. */
+/** Phone to digits only, +60 / 60 written as 0. Same rule as complaint_phone_key in SQL. */
 export function phoneDigits(v: unknown): string {
   const d = String(v ?? "").replace(/\D/g, "");
-  return d.startsWith("6") ? d.slice(1) : d;
+  return d.startsWith("60") && d.length >= 11 ? d.slice(1) : d;
 }
 
 export async function authEmail(db: SupabaseClient, userId: string | null) {

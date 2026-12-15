@@ -132,7 +132,7 @@ Deno.serve(async (req) => {
 
 async function create(db: SupabaseClient, me: Me, body: Body) {
   const fullName = String(body.full_name ?? "").trim();
-  const phone = String(body.phone ?? "").replace(/\D/g, "");
+  const phone = phoneDigits(body.phone);
   const email = String(body.email ?? "").trim().toLowerCase();
   const role = ROLES.includes(body.role) ? body.role : "member";
   const password = String(body.password ?? "");

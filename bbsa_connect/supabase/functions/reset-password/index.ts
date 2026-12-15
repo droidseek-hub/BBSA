@@ -1,8 +1,8 @@
 // Identity check for "Lupa kata laluan?": the member or club gives their
 // member, club or phone number plus the last 4 digits of their phone (for a
 // club, either contact's phone); a reset link is then
-// sent to the email on their account. Limited to 5 requests per identifier
-// per hour (code too_many).
+// sent to the email on their account. Limited to 5 requests per account per
+// hour, however its number or phone is typed (code too_many).
 import { admin, anon, authEmail, cors, findMember, json, maskEmail } from "../_shared/common.ts";
 
 Deno.serve(async (req) => {
@@ -14,17 +14,24 @@ Deno.serve(async (req) => {
 
   const db = admin();
 
-  // At most 5 requests per identifier per hour, so the 4 phone digits cannot
-  // be guessed by trying all 10,000 and nobody can flood a mailbox.
-  const key = String(identifier).trim().toLowerCase().replace(/\s+/g, "");
+  // At most 5 requests per account per hour, so the 4 phone digits cannot be
+  // guessed by trying all 10,000 and nobody can flood a mailbox. The request is
+  // recorded before counting, so requests sent together are all counted.
+  const member = await findMember(db, String(identifier));
+  const key = member?.id ?? String(identifier).trim().toLowerCase().replace(/\s+/g, "");
+  const { data: attempt, error: limitErr } = await db.from("reset_attempts")
+    .insert({ key }).select("at").single();
+  if (limitErr) return json({ ok: false, code: "send_failed" }, 500);
   const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const { count } = await db.from("reset_attempts").select("key", { count: "exact", head: true })
     .eq("key", key).gte("at", since);
-  if ((count ?? 0) >= 5) return json({ ok: false, code: "too_many" }, 429);
-  await db.from("reset_attempts").insert({ key });
+  if ((count ?? 6) > 5) {
+    // A refused request does not extend the wait.
+    await db.from("reset_attempts").delete().eq("key", key).eq("at", attempt.at);
+    return json({ ok: false, code: "too_many" }, 429);
+  }
   await db.from("reset_attempts").delete().lt("at", new Date(Date.now() - 86400000).toISOString());
 
-  const member = await findMember(db, String(identifier));
   if (!member) return json({ ok: false, code: "not_verified" }, 400);
 
   // A club (v0.4) is checked against either contact's phone.
