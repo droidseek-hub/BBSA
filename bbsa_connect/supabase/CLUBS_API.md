@@ -749,7 +749,8 @@ The server cannot resize images on this plan, so the app uploads a small copy it
 ### 12.5 Presiden Kelab Gabungan (`club_presidents`) (v0.7.1)
 
 Migration `20261216000000_club_presidents.sql`. About Us shows the presidents of the
-affiliated clubs **directly below the BBSA President**, before the About Us text.
+affiliated clubs **below the About Us text**: BBSA President (photo, name, title), then the text,
+then the club presidents.
 
 | Column | Notes |
 |---|---|
