@@ -952,3 +952,14 @@ Migration `20261217000000_unused_files.sql` and the function `retention`. The ap
   `failed_buckets`.
 - **A new column that holds a file path or URL must be added to `unused_files()`**, or the job
   deletes its files. The server tests fail until it is added there and to their own list.
+
+## 16. Fix: creating a club failed with `create_failed`
+
+Migration `20261217000001_club_number_grant.sql`. The app needs no change.
+
+- `members-admin {action:"create_club"}` returned HTTP 500 `create_failed` for every club on the
+  live server: `service_role` was not allowed to run `next_club_no()`.
+- **A function that an Edge Function calls as `service_role` needs its own
+  `grant execute ... to service_role`.** The live project does not grant it by default.
+  `supabase/roles.sql` gives the local stack the same rule, so a missing grant fails the server
+  tests.
