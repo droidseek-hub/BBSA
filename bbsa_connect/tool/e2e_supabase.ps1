@@ -1314,5 +1314,51 @@ $r2 = Invoke-Api POST '/rest/v1/rpc/order_club_presidents' @{ p_ids = $ids } $nu
 $now = @((Invoke-Api GET "${cp}?select=id&order=sort,name" $null $null).data | ForEach-Object { $_.id })
 Test-Check 'clubs and the public cannot reorder presidents' ($r1.data.code -eq 'not_authorized' -and $r2.code -ge 400 -and ($now -join ',') -eq ($rev -join ',')) "$($r1.data | ConvertTo-Json -Compress) $($r2.code)"
 
+# 11. Files nothing points to are swept after 7 days; a file in use is never touched (v0.7.2).
+$svc = (docker exec ($db -replace '_db_', '_storage_') printenv SERVICE_KEY).Trim()
+$gal = "$api/storage/v1/object/public/gallery"
+Invoke-Api POST '/rest/v1/gallery_albums' @{ title = 'Album Sapu'; event_date = (Get-Date).ToString('yyyy-MM-dd') } $bnd | Out-Null
+$rid = @((Invoke-Api GET '/rest/v1/gallery_albums?select=id&title=eq.Album%20Sapu' $null $null).data)[0].id
+$used = @(
+  @('receipts', 'sapu/resit.png', "update public.payments set receipt_path = '{0}' where id = (select id from public.payments where receipt_path is null limit 1)"),
+  @('payment_qr', 'sapu-qr.png', "update public.payment_info set qr_path = '{0}' where id = 1"),
+  @('about', 'sapu-leader.png', "update public.about_page set photo_path = '{0}' where id = 1"),
+  @('about', 'sapu-president.png', "insert into public.club_presidents (name, club_name, photo_path) values ('Sapu', 'Kelab Sapu', '{0}')"),
+  @('gallery', 'tournaments/sapu.png', "update public.tournaments set image_url = '$gal/{0}' where id = '$t2s'"),
+  @('gallery', 'announcements/sapu.png', "update public.announcements set image_url = '$gal/{0}?v=2' where id = '$new'"),
+  @('gallery', "club-logos/$k1/sapu.png", "update public.clubs set logo_path = '{0}' where id = '$k1'"),
+  @('gallery', 'members/sapu.png', "update public.members set photo_url = '$gal/{0}' where id = (select id from public.members where role = 'admin' limit 1)"),
+  @('gallery', 'committee/sapu.png', "insert into public.committee_members (name, role, photo_url) values ('Sapu', 'Sapu', '$gal/{0}')"),
+  @('albums', "$rid/sapu.png", "insert into public.gallery_photos (album_id, path, thumb_path, sort) values ('$rid', '{0}', '$rid/sapu_t.png', 90)"),
+  @('albums', "$rid/sapu_t.png", ''),
+  @('albums', "$rid/sampul.png", "update public.gallery_albums set cover_path = '{0}', cover_thumb_path = '$rid/sampul_t.png' where id = '$rid'"),
+  @('albums', "$rid/sampul_t.png", ''))
+$unused = @(@('receipts', 'sapu/yatim.png'), @('payment_qr', 'yatim.png'), @('about', 'yatim.png'), @('gallery', 'tournaments/yatim.png'), @('albums', "$rid/yatim.png"))
+$up = @()
+foreach ($f in $used) {
+  $up += Send-File $svc $f[0] $f[1]
+  if ($f[2]) { Invoke-Sql (($f[2] -replace '\{0\}', $f[1]) + ';') | Out-Null }
+}
+foreach ($f in $unused) { $up += Send-File $svc $f[0] $f[1]; $up += Send-File $svc $f[0] ($f[1] -replace 'yatim', 'segar') }
+Test-Check 'sweep test files uploaded' (@($up | Where-Object { $_ -ne 200 }).Count -eq 0) ($up -join ',')
+Invoke-Sql "update storage.objects set created_at = now() - interval '8 days' where bucket_id in ('receipts', 'payment_qr', 'about', 'gallery', 'albums') and name not like '%segar%';" | Out-Null
+$r = Invoke-Retention 'ujian-cron-secret'
+$left = @($unused | Where-Object { (Get-File $svc $_[0] $_[1]) -eq 200 } | ForEach-Object { $_[0] })
+Test-Check 'retention sweeps unused files in all 5 buckets' ($r.data.ok -eq $true -and $r.data.unused_files_deleted -ge 5 -and $left.Count -eq 0) "left=$($left -join ',') $($r.data | ConvertTo-Json -Compress)"
+$lost = @($used | Where-Object { (Get-File $svc $_[0] $_[1]) -ne 200 } | ForEach-Object { $_[1] })
+Test-Check 'retention keeps every file in use' ($lost.Count -eq 0) "lost=$($lost -join ',')"
+$lost = @($unused | Where-Object { (Get-File $svc $_[0] ($_[1] -replace 'yatim', 'segar')) -ne 200 } | ForEach-Object { $_[0] })
+Test-Check 'retention keeps unused files under 7 days old' ($lost.Count -eq 0) "lost=$($lost -join ',')"
+$r = Invoke-Retention 'ujian-cron-secret'
+Test-Check 'a second run finds nothing left to sweep' ($r.data.ok -eq $true -and $r.data.unused_files_deleted -eq 0) ($r.data | ConvertTo-Json -Compress)
+$r = Invoke-Api POST '/rest/v1/rpc/unused_files' @{} $bnd
+$r2 = Invoke-Api POST '/rest/v1/rpc/unused_files' @{} $null
+Test-Check 'officers and the public cannot call unused_files' ($r.code -in 401, 403 -and $r2.code -in 401, 403) "$($r.code) $($r2.code)"
+# A new column that points to a file must be added to unused_files, or its files would be deleted.
+$cols = Invoke-Sql "select string_agg(c.table_name || '.' || c.column_name, ',' order by 1) from information_schema.columns c join information_schema.tables t using (table_schema, table_name) where c.table_schema = 'public' and t.table_type = 'BASE TABLE' and c.data_type in ('text', 'ARRAY') and c.column_name ~ '(path|url|image|photo|logo|file|poster|avatar)';"
+$known = 'about_page.photo_path,announcements.image_url,club_presidents.photo_path,clubs.logo_path,committee_members.photo_url,complaint_files.path,entry_payments.receipt_path,gallery_albums.cover_path,gallery_albums.cover_thumb_path,gallery_photos.path,gallery_photos.thumb_path,members.photo_url,payment_info.qr_path,payments.receipt_path,tournaments.image_url'
+$diff = @(Compare-Object ($cols -split ',') ($known -split ',') | ForEach-Object { $_.InputObject })
+Test-Check 'every file column is known to the sweep' ($diff.Count -eq 0) ($diff -join ',')
+
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }

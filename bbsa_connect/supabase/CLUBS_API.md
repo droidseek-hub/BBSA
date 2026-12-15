@@ -941,3 +941,14 @@ Migrations `20261216000001_bug_scan_fixes.sql` and `20261216000002_second_scan_f
   it or changes the contribution.
 - **Retention** also deletes receipts left by a deleted tournament after 1 day, counted in
   `receipts_deleted`.
+
+## 15. v0.7.2: unused files
+
+Migration `20261217000000_unused_files.sql` and the function `retention`. The app needs no change.
+
+- The daily `retention` job deletes files in `receipts`, `payment_qr`, `about`, `gallery` and `albums`
+  that no row points to, once they are 7 days old: at most 500 per bucket a day. They come from
+  a lost connection or a form that was never saved. It also returns `unused_files_deleted` and
+  `failed_buckets`.
+- **A new column that holds a file path or URL must be added to `unused_files()`**, or the job
+  deletes its files. The server tests fail until it is added there and to their own list.
