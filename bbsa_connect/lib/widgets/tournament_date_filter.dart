@@ -25,7 +25,7 @@ class TournamentDateFilter extends StatelessWidget {
   final ValueChanged<TournamentDates> onChanged;
 
   Future<void> _pick(BuildContext context, TournamentDatePreset preset) async {
-    final now = DateTime.now();
+    final now = malaysiaTime();
     final range = switch (preset) {
       TournamentDatePreset.all => null,
       TournamentDatePreset.month => DateTimeRange(
@@ -38,6 +38,7 @@ class TournamentDateFilter extends StatelessWidget {
       ),
       TournamentDatePreset.custom => await showDateRangePicker(
         context: context,
+        currentDate: now,
         initialDateRange: value.range,
         firstDate: DateTime(1900),
         lastDate: DateTime(now.year + 100, 12, 31),

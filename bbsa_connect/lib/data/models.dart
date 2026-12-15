@@ -1,10 +1,12 @@
+import '../core/format.dart';
+
 /// Membership status, always derived from the expiry date so profile, card
 /// and fees can never disagree.
 enum MemberStatus { aktif, tamat, tidakAktif }
 
 MemberStatus statusFor(DateTime? expiresOn, {DateTime? today}) {
   if (expiresOn == null) return MemberStatus.tidakAktif;
-  final now = today ?? DateTime.now();
+  final now = today ?? malaysiaTime();
   final d = DateTime(now.year, now.month, now.day);
   return expiresOn.isBefore(d) ? MemberStatus.tamat : MemberStatus.aktif;
 }
@@ -13,7 +15,7 @@ MemberStatus statusFor(DateTime? expiresOn, {DateTime? today}) {
 /// runs to 31 Dec; paying while active adds the next year, paying while
 /// expired covers the current year.
 DateTime renewalUntil(DateTime? currentExpiry, {DateTime? today}) {
-  final now = today ?? DateTime.now();
+  final now = today ?? malaysiaTime();
   final active = currentExpiry != null && statusFor(currentExpiry, today: now) == MemberStatus.aktif;
   return DateTime(active ? currentExpiry.year + 1 : now.year, 12, 31);
 }
@@ -125,7 +127,7 @@ class Tournament {
 
   bool get registrationOpen {
     final now = DateTime.now();
-    final malaysia = now.toUtc().add(const Duration(hours: 8));
+    final malaysia = malaysiaTime(now);
     final today = DateTime.utc(malaysia.year, malaysia.month, malaysia.day);
     final start = DateTime.utc(startsOn.year, startsOn.month, startsOn.day);
     if (completed || cancelled || category == null || today.isAfter(start)) return false;
@@ -222,7 +224,7 @@ class Payment {
         memberNote: j['member_note'] as String?,
         memberNo: j['club_no'] as String?,
         name: j['club_name'] as String?,
-        date: DateTime.parse((j['paid_at'] ?? j['created_at']) as String).toLocal(),
+        date: malaysiaTime(DateTime.parse((j['paid_at'] ?? j['created_at']) as String)),
         amount: (j['amount'] as num).toDouble(),
         status: j['status'] == 'void' ? PaymentStatus.voided : PaymentStatus.values.byName(j['status'] as String),
       );
@@ -234,7 +236,7 @@ class Announcement {
   final DateTime? expiresOn;
 
   bool get expired {
-    final malaysia = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final malaysia = malaysiaTime();
     return expiresOn?.isBefore(DateTime(malaysia.year, malaysia.month, malaysia.day)) ?? false;
   }
   final String id;

@@ -192,7 +192,7 @@ class _PaymentInfoFormState extends State<_PaymentInfoForm> {
                     {
                       'date': fmtDate(
                         context.lang,
-                        updatedAt.toUtc().add(const Duration(hours: 8)),
+                        malaysiaTime(updatedAt),
                       ),
                       'name': ?editor,
                     },

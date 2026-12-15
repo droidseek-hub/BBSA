@@ -504,6 +504,9 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   }
 }
 
+DateTime auditTime(Map<String, dynamic> row) =>
+    malaysiaTime(DateTime.parse(row['at'] as String));
+
 class AuditScreen extends StatefulWidget {
   const AuditScreen({super.key});
 
@@ -570,7 +573,7 @@ class _AuditScreenState extends State<AuditScreen> {
                 itemBuilder: (context, index) {
                   final row = rows[index];
                   final actor = (row['actor_name'] as String?)?.trim();
-                  final date = DateTime.parse(row['at'] as String).toLocal();
+                  final date = auditTime(row);
                   final time = MaterialLocalizations.of(context)
                       .formatTimeOfDay(TimeOfDay.fromDateTime(date));
                   return ListTile(

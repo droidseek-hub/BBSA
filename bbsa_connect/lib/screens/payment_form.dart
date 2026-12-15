@@ -32,8 +32,7 @@ class _PaymentDirections extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final malaysiaNow = DateTime.now().toUtc().add(const Duration(hours: 8));
-    final year = renewalUntil(expiresOn, today: malaysiaNow).year;
+    final year = renewalUntil(expiresOn).year;
     final qrPath = info.qrPath?.trim() ?? '';
     final directions = <Widget>[
       if (info.hasAccount)

@@ -112,9 +112,11 @@ class _DateTile extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: () async {
+            final today = malaysiaTime();
             final d = await showDatePicker(
               context: context,
-              initialDate: value ?? initialDate ?? DateTime.now(),
+              currentDate: today,
+              initialDate: value ?? initialDate ?? today,
               firstDate: DateTime(2020),
               lastDate: DateTime(2100),
             );
@@ -875,7 +877,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
       _entryFee.text = t.entryFee?.toStringAsFixed(2) ?? '';
       _start = t.startsOn;
       _end = t.endsOn;
-      _closes = t.registrationCloses?.toUtc().add(const Duration(hours: 8));
+      _closes = t.registrationCloses == null ? null : malaysiaTime(t.registrationCloses!);
       _category = t.category;
       _imageUrl = t.imageUrl;
     } on AppException catch (e) {
@@ -1120,7 +1122,7 @@ class _TournamentEditorScreenState extends State<TournamentEditorScreen> {
                   _DateTile(
                     label: context.t('f_reg_closes'),
                     value: _closes,
-                    initialDate: DateTime.now().toUtc().add(const Duration(hours: 8)),
+                    initialDate: malaysiaTime(),
                     optional: true,
                     onChanged: (d) => setState(() => _closes = d),
                   ),
@@ -1316,8 +1318,8 @@ class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
             if ((payment?['amount'] as num? ?? fee) case final amount?)
               Text('${sheet.t('entry_fee')} RM${amount.toStringAsFixed(2)}'),
             if (payment?['receipt_at'] case final String time when receipt != null)
-              Text(local(sheet, 'Resit dihantar: ${DateTime.tryParse(time)?.toLocal() ?? time}',
-                  'Receipt sent: ${DateTime.tryParse(time)?.toLocal() ?? time}')),
+              if (DateTime.tryParse(time) case final sent?)
+                Text('${local(sheet, 'Resit dihantar', 'Receipt sent')}: ${fmtMalaysiaDateTime(sheet.lang, sent)}'),
             if (receipt != null)
               if (receipt.toLowerCase().endsWith('.pdf'))
                 OutlinedButton(
@@ -1808,7 +1810,7 @@ class _AnnouncementEditorScreenState extends State<AnnouncementEditorScreen> {
   final _form = GlobalKey<FormState>();
   final _title = TextEditingController();
   final _body = TextEditingController();
-  DateTime _published = DateTime.now().toUtc().add(const Duration(hours: 8));
+  DateTime _published = malaysiaTime();
   DateTime? _expiry;
   bool _busy = false;
   bool _loading = false;
@@ -2357,7 +2359,7 @@ class _NewMemberScreenState extends State<NewMemberScreen> {
   final _password = TextEditingController(text: _tempPassword());
   String _gender = 'L';
   String? _position;
-  DateTime? _expires = DateTime(DateTime.now().year, 12, 31);
+  DateTime? _expires = DateTime(malaysiaTime().year, 12, 31);
   bool _busy = false;
   String? _error;
 

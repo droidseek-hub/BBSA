@@ -23,7 +23,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = context.read<Session>().repo;
-    final now = DateTime.now().year;
+    final now = malaysiaTime().year;
     return InnerScaffold(
       title: context.t('takwim'),
       showBack: false,

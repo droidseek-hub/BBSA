@@ -73,12 +73,8 @@ String _errorKey(Object error) =>
 
 String _statusKey(ComplaintStatus status) => 'complaint_${status.name}';
 
-String _dateTime(BuildContext context, DateTime date) {
-  final local = date.toUtc().add(const Duration(hours: 8));
-  final time =
-      '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-  return '${fmtDateShort(context.lang, local)}, $time';
-}
+String _dateTime(BuildContext context, DateTime date) =>
+    fmtMalaysiaDateTime(context.lang, date);
 
 Color _statusColor(BuildContext context, ComplaintStatus status) =>
     switch (status) {

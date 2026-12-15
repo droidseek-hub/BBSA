@@ -71,7 +71,7 @@ class _HomeScreenState extends State<HomeScreen> {
             final tournaments = await session.repo.tournaments(
               completed: false,
             );
-            final now = DateTime.now().toUtc().add(const Duration(hours: 8));
+            final now = malaysiaTime();
             final today = DateTime.utc(now.year, now.month, now.day);
             return tournaments
                 .where(

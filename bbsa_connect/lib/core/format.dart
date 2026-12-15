@@ -1,5 +1,14 @@
 import 'l10n.dart';
 
+/// Malaysia wall-clock fields only. Keep the original instant for comparisons and writes.
+DateTime malaysiaTime([DateTime? instant]) =>
+    (instant ?? DateTime.now()).toUtc().add(const Duration(hours: 8));
+
+String fmtMalaysiaDateTime(Lang lang, DateTime instant) {
+  final date = malaysiaTime(instant);
+  return '${fmtDateShort(lang, date)}, ${_dd(date.hour)}:${_dd(date.minute)}';
+}
+
 const _msShort = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
 const _msLong = [
   'Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun',

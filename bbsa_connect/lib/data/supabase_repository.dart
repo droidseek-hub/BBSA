@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show NetworkAssetBundle;
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/format.dart';
 import 'models.dart';
 import 'complaints.dart';
 import 'photo_encoding.dart';
@@ -844,7 +845,7 @@ class SupabaseRepository implements Repository {
               body: r['body'] as String? ?? '',
               linkType: r['link_type'] as String?,
               linkId: r['link_id'] as String?,
-              createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
+              createdAt: malaysiaTime(DateTime.parse(r['created_at'] as String)),
               read: (r['notification_reads'] as List).isNotEmpty,
             ),
         ];

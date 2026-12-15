@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bbsa_connect/core/format.dart';
+import 'package:bbsa_connect/core/l10n.dart';
 import 'package:bbsa_connect/data/models.dart';
+import 'package:bbsa_connect/screens/administration.dart' show auditTime;
 import 'package:bbsa_connect/data/repository.dart';
 import 'package:bbsa_connect/data/supabase_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +51,46 @@ void main() {
         ..write(jsonEncode(requestBody));
       await request.response.close();
     });
+  });
+
+  const stamp = '2026-12-31T16:30:00Z';
+  final midnight = DateTime.utc(2027, 1, 1, 0, 30);
+
+  test('Malaysia calendar rolls over at 16:00 UTC', () {
+    final instant = DateTime.parse(stamp);
+    final today = malaysiaTime(instant);
+    expect(today, midnight);
+    expect(malaysiaTime(instant.toLocal()), midnight);
+    expect(fmtMalaysiaDateTime(Lang.ms, instant), '1 Jan 2027, 00:30');
+    expect(statusFor(DateTime(2026, 12, 31), today: today), MemberStatus.tamat);
+    expect(statusFor(DateTime(2027), today: today), MemberStatus.aktif);
+    expect(renewalUntil(null, today: today), DateTime(2027, 12, 31));
+    expect(renewalUntil(DateTime(2027), today: today), DateTime(2028, 12, 31));
+  });
+
+  test('payments and audit entries show Malaysia time', () {
+    for (final field in ['paid_at', 'created_at']) {
+      final payment = Payment.fromJson({
+        'id': 'payment',
+        'status': 'success',
+        'amount': 60,
+        field: stamp,
+      });
+      expect(payment.date, midnight);
+    }
+    expect(auditTime({'at': stamp}), midnight);
+  });
+
+  test('notifications show Malaysia time', () async {
+    response = [
+      {
+        'id': 'notification',
+        'title': 'Test',
+        'created_at': stamp,
+        'notification_reads': [],
+      },
+    ];
+    expect((await repo.notifications()).single.createdAt, midnight);
   });
 
   test('access uses the server kind, permissions and position', () async {
@@ -253,7 +296,7 @@ void main() {
         'account_no': '000-000',
         'qr_path': 'test-qr.png',
         'instructions': 'Test instructions',
-        'updated_at': '2026-12-07T12:00:00.123456Z',
+        'updated_at': '2026-12-31T16:30:00.123456Z',
         'updated_by': 'test-member',
       };
       final info = await repo.paymentInfo();
@@ -265,7 +308,7 @@ void main() {
       expect(info.accountNo, '000-000');
       expect(info.qrPath, 'test-qr.png');
       expect(info.instructions, 'Test instructions');
-      expect(info.updatedAt, DateTime.parse('2026-12-07T12:00:00.123456Z'));
+      expect(info.updatedAt, DateTime.parse('2026-12-31T16:30:00.123456Z'));
       expect(info.updatedBy, 'test-member');
 
       response = {'id': 1};
@@ -275,7 +318,7 @@ void main() {
       expect(requestUri.queryParameters['id'], 'eq.1');
       expect(
         requestUri.queryParameters['updated_at'],
-        'eq.2026-12-07T12:00:00.123456Z',
+        'eq.2026-12-31T16:30:00.123456Z',
       );
       expect(body, {
         'bank_name': 'Test Bank',
