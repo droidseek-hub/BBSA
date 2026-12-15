@@ -1278,5 +1278,41 @@ $r2 = Invoke-Api DELETE '/rest/v1/members?role=eq.admin' $null $adm
 $na = Invoke-Sql "select count(*) from public.members where role = 'admin';"
 Test-Check 'officer cannot delete the admin, nor the admin the last admin' ($r.code -ge 400 -and $r2.code -ge 400 -and $r2.data.message -eq 'last_admin' -and [int]$na -ge 1) "$($r.code) $($r2 | ConvertTo-Json -Compress) admins=$na"
 
+# 10. Second scan: empty results, reordering, repeated cancelling, changes during registration.
+Invoke-Api POST '/rest/v1/tournaments' @{ title = 'Imbasan Dua'; starts_on = '2027-10-06'; ends_on = '2027-10-06'; venue = 'V'; venue_short = 'V'; category = 'beregu'; entry_fee = 20; host_club_id = $k1 } $bnd | Out-Null
+$t2s = @((Invoke-Api GET '/rest/v1/tournaments?select=id&title=eq.Imbasan%20Dua' $null $null).data)[0].id
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $t2s; p_rows = @(); p_publish = $true } $bnd
+$st = Invoke-Sql "select status || ',' || results_published || ',' || results_rev from public.tournaments where id = '$t2s';"
+Test-Check 'results without a winner cannot be published' ($r.data.code -eq 'no_results' -and $st -eq 'upcoming,false,0') "$($r.data | ConvertTo-Json -Compress) $st"
+$r = Invoke-Api POST '/rest/v1/rpc/save_results' @{ p_tournament_id = $t2s; p_rows = @() } $bnd
+Test-Check 'an empty draft can still be saved' ($r.data.ok -eq $true) ($r.data | ConvertTo-Json -Compress)
+
+$e2 = (Register-Pay $t2s 'Batal Dua Kali' @((New-Mykad 'B1' '880101135671'), (New-Mykad 'B2' '880202135672')) 'cash').data.entry_id
+$n0 = [int](Invoke-Sql "select count(*) from public.notifications where link_id = '$t2s' and title = 'Penyertaan dibatalkan oleh BBSA';")
+$r1 = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $e2 } $bnd
+$r2 = Invoke-Api POST '/rest/v1/rpc/cancel_entry' @{ p_entry_id = $e2 } $bnd
+$n1 = [int](Invoke-Sql "select count(*) from public.notifications where link_id = '$t2s' and title = 'Penyertaan dibatalkan oleh BBSA';")
+Test-Check 'cancelling a team twice notifies the host once' ($r1.data.ok -eq $true -and $r2.data.ok -eq $true -and $r2.data.status -eq 'cancelled' -and ($n1 - $n0) -eq 1) "$($r2.data | ConvertTo-Json -Compress) $n0/$n1"
+
+# An officer cancels while a registration waits for its turn: it must not slip in.
+$hold = Start-Job -ArgumentList $db, $t2s -ScriptBlock { param($db, $t)
+  "begin; update public.tournaments set status = 'cancelled', cancel_reason = 'Ujian' where id = '$t'; select pg_sleep(4); commit;" | docker exec -i $db psql -q -U postgres -d postgres }
+Start-Sleep -Seconds 2
+$r = Register-Pay $t2s 'Terlepas' @((New-Mykad 'T1' '870101135671'), (New-Mykad 'T2' '870202135672')) 'cash'
+Wait-Job $hold | Remove-Job -Force
+Test-Check 'a team cannot register while the tournament is being cancelled' ($r.data.code -eq 'closed') ($r.data | ConvertTo-Json -Compress)
+
+$cp = '/rest/v1/club_presidents'
+foreach ($i in 1..3) { Invoke-Api POST $cp @{ name = "Susun $i"; club_name = "Kelab Susun $i"; sort = 50 } $bnd | Out-Null }
+$ids = @((Invoke-Api GET "${cp}?select=id,name&order=sort,name" $null $null).data | ForEach-Object { $_.id })
+$rev = @($ids[($ids.Count - 1)..0])
+$r = Invoke-Api POST '/rest/v1/rpc/order_club_presidents' @{ p_ids = $rev } $bnd
+$now = @((Invoke-Api GET "${cp}?select=id&order=sort,name" $null $null).data | ForEach-Object { $_.id })
+Test-Check 'officer reorders the presidents in one step' ($r.data.ok -eq $true -and ($now -join ',') -eq ($rev -join ',')) "$($r | ConvertTo-Json -Compress) $($now -join ',')"
+$r1 = Invoke-Api POST '/rest/v1/rpc/order_club_presidents' @{ p_ids = $ids } $club
+$r2 = Invoke-Api POST '/rest/v1/rpc/order_club_presidents' @{ p_ids = $ids } $null
+$now = @((Invoke-Api GET "${cp}?select=id&order=sort,name" $null $null).data | ForEach-Object { $_.id })
+Test-Check 'clubs and the public cannot reorder presidents' ($r1.data.code -eq 'not_authorized' -and $r2.code -ge 400 -and ($now -join ',') -eq ($rev -join ',')) "$($r1.data | ConvertTo-Json -Compress) $($r2.code)"
+
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }

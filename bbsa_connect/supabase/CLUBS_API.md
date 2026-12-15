@@ -768,7 +768,8 @@ then the club presidents.
 - **Photo:** upload to `about` as in 12.4 (JPEG, PNG or WebP, 3 MB) under a new name for each
   upload, such as `president_<millis>.jpg`. Save the row, then delete the old file. If the
   save fails, delete the new file. After deleting a row, delete its file.
-- **Reorder:** `PATCH` the `sort` of the rows that moved.
+- **Reorder:** `order_club_presidents(p_ids uuid[])` with every id in the new order. It saves the
+  whole order in one step: `{ok:true}`, or `{ok:false, code:'not_authorized'}`.
 - Changes are in the audit log as `club_presidents`.
 - Show nothing, not even the heading, when the list is empty or cannot be loaded.
 
@@ -914,7 +915,7 @@ The public gets no notices. Tapping a `complaint` notice opens Pengurusan Aduan 
 
 ## 14. Fixes in v0.7.1
 
-Migration `20261216000001_bug_scan_fixes.sql`, plus the functions `login`, `members-admin`,
+Migrations `20261216000001_bug_scan_fixes.sql` and `20261216000002_second_scan_fixes.sql`, plus the functions `login`, `members-admin`,
 `reset-password` and `retention`. Older apps keep working.
 
 - **Views are read only.** `association_committee` and `player_rankings` can only be selected.
@@ -932,5 +933,11 @@ Migration `20261216000001_bug_scan_fixes.sql`, plus the functions `login`, `memb
 - **The admin account:** only an admin can delete an admin (`not_authorized`), and the last admin
   cannot be deleted (`last_admin`).
 - **Membership status and renewal** use the Malaysia date.
+- **Results:** `save_results` refuses to publish, or to empty published results, without a row:
+  `no_results`. Show "Masukkan sekurang-kurangnya satu pemenang sebelum terbitkan." (EN "Enter at
+  least one winner before publishing."). Empty drafts still save.
+- **Cancelling a team twice** returns `ok` and sends the host club one notice.
+- **Registration** locks the tournament, so a team cannot get in while an officer cancels it, closes
+  it or changes the contribution.
 - **Retention** also deletes receipts left by a deleted tournament after 1 day, counted in
   `receipts_deleted`.
