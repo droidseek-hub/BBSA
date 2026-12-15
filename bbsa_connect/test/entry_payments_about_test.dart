@@ -142,6 +142,78 @@ Future<void> _fillRegistration(WidgetTester tester) async {
 }
 
 void main() {
+  for (final lang in ['ms', 'en']) {
+    for (final brightness in Brightness.values) {
+      for (final public in [true, false]) {
+        testWidgets('190 teams search public=$public $lang $brightness', (tester) async {
+          final repo = _SearchRepo();
+          final ms = lang == 'ms';
+          await _open(tester, repo, public
+              ? const EventDetailScreen(id: 'event')
+              : const TournamentEntriesScreen(id: 'event'),
+              size: const Size(320, 800), savedCount: 0, officer: !public,
+              lang: lang, brightness: brightness);
+          final field = find.byType(EditableText);
+          await _scrollTo(tester, field);
+          final none = find.text(ms ? 'Tiada pasukan sepadan' : 'No matching teams');
+          Future<void> search(String text) async {
+            await tester.enterText(field, text);
+            await tester.pumpAndSettle();
+            expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+          }
+          for (final term in ['AZURE', 'lumi', '  luMi   azure  ',
+            if (!public) ...['0123456789', '6012-3456789', '+60 12 345 6789', 'abCD9876']]) {
+            await search(term);
+            expect(find.text('Azure'), findsOneWidget);
+            expect(find.text('12.'), findsOneWidget);
+            expect(find.text(ms ? '1 pasukan' : '1 team'), findsOneWidget);
+          }
+          if (!public) {
+            final paid = find.widgetWithText(ChoiceChip, ms ? 'Sudah bayar' : 'Paid');
+            await _scrollTo(tester, paid);
+            await tester.tap(paid);
+            await tester.pumpAndSettle();
+            expect(none, findsOneWidget);
+            await search('Orbit');
+            expect(find.text('5.'), findsOneWidget);
+          }
+          await search(public ? '0123456789' : 'hidden');
+          expect(none, findsOneWidget);
+          await tester.tap(find.byTooltip(ms ? 'Kosongkan carian' : 'Clear search'));
+          await tester.pumpAndSettle();
+          expect(none, findsNothing);
+          expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+          expect(repo.loads, 1);
+          expect(repo.paymentReads, public ? 0 : 1);
+        });
+      }
+    }
+  }
+
+  testWidgets('host keeps the 190-team search through pull to refresh', (tester) async {
+    final repo = _SearchRepo();
+    await _open(tester, repo, const TournamentEntriesScreen(id: 'event', host: true));
+    final field = find.byType(EditableText);
+    const query = '012 - 345 6789 abcd';
+    await tester.enterText(field, query);
+    await tester.pumpAndSettle();
+    expect(find.text('12.'), findsOneWidget);
+    expect(repo.loads, 1);
+    await tester.drag(find.byType(ListView), const Offset(0, 450));
+    await tester.pumpAndSettle();
+    expect(repo.loads, 2);
+    expect(repo.paymentReads, 0);
+    expect(tester.widget<EditableText>(field).controller.text, query);
+    expect(find.text('12.'), findsOneWidget);
+    expect(find.text('Orbit 1'), findsNothing);
+  });
+
+  testWidgets('ten public teams need no search field', (tester) async {
+    await _open(tester, _SearchRepo(10), const EventDetailScreen(id: 'event'));
+    await _scrollTo(tester, find.text('Orbit 1'));
+    expect(find.byType(EditableText), findsNothing);
+  });
+
   test(
     'saved registrations retain the first pay code after twenty more',
     () async {
@@ -776,6 +848,38 @@ void main() {
       expect(find.text('Entries destination'), findsOneWidget);
     },
   );
+}
+
+class _SearchRepo extends _Repo {
+  _SearchRepo([this.count = 190]);
+  final int count;
+  int loads = 0;
+
+  @override
+  Future<List<EntryRow>> tournamentEntries(String id) async {
+    loads++;
+    return [
+      for (var i = 1; i <= count; i++)
+        EntryRow.fromJson({
+          'entry_id': i == 12 ? 'abcd9876-hidden' : '$i',
+          'team_name': i == 12 ? 'Azure' : 'Orbit $i',
+          'contact_phone': i == 12 ? '+60 12-345 6789' : null,
+          'status': 'confirmed',
+          'players': [
+            {'full_name': i == 12 ? 'Lumi' : 'Nova', 'id_type': 'passport'},
+          ],
+        }),
+    ];
+  }
+
+  @override
+  Future<List<PublicEntry>> publicEntries(String id) async => [
+    for (final team in await tournamentEntries(id))
+      PublicEntry.fromJson({
+        'team_name': team.teamName,
+        'players': [for (final player in team.players) player.name],
+      }),
+  ];
 }
 
 class _Repo implements Repository {

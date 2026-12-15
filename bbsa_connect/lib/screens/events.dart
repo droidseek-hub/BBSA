@@ -11,6 +11,7 @@ import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
 import '../widgets/photo_viewer.dart';
+import '../widgets/team_search.dart';
 import '../widgets/tournament_date_filter.dart';
 import '../widgets/tournament_info.dart';
 import 'entry_payment.dart';
@@ -305,6 +306,14 @@ class EventDetailScreen extends StatefulWidget {
 }
 
 class _EventDetailScreenState extends State<EventDetailScreen> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   bool _first = true;
   String get id => widget.id;
 
@@ -328,6 +337,10 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
         },
         builder: (context, data, reload) {
           final (t, entries, album, savedEntries) = data;
+          final searchable = entries.length > 10;
+          final query = TeamQuery(searchable ? _search.text : '');
+          final shown = entries.indexed.where((row) =>
+              query.matches([row.$2.name, ...row.$2.players])).toList();
           final lang = context.lang;
           return CustomScrollView(
             slivers: [
@@ -503,16 +516,24 @@ class _EventDetailScreenState extends State<EventDetailScreen> {
                       style: roboto(size: 18, weight: FontWeight.w700),
                     ),
                     if (entries.isEmpty) Text(context.t('empty')),
+                    if (searchable)
+                      TeamSearch(
+                        public: true,
+                        controller: _search,
+                        count: shown.length,
+                        onChanged: () => setState(() {}),
+                      ),
                   ],
                 ),
               ),
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 sliver: SliverList.builder(
-                  itemCount: entries.length,
+                  itemCount: shown.length,
                   itemBuilder: (context, index) {
-                    final entry = entries[index];
+                    final (original, entry) = shown[index];
                     return ListTile(
+                      leading: Text('${original + 1}.'),
                       title: Text(entry.name),
                       subtitle: Text(entry.players.join(', ')),
                     );

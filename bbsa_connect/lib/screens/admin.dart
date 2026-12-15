@@ -17,6 +17,7 @@ import '../data/models.dart';
 import '../data/repository.dart';
 import '../state/session.dart';
 import '../widgets/common.dart';
+import '../widgets/team_search.dart';
 import '../widgets/photo_crop.dart';
 import '../widgets/tournament_date_filter.dart';
 import '../widgets/tournament_info.dart';
@@ -1248,6 +1249,14 @@ class TournamentEntriesScreen extends StatefulWidget {
 }
 
 class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   int _filter = 0;
   final _busyEntries = <String>{};
 
@@ -1388,11 +1397,20 @@ class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
           final paid = list.where((entry) => _paid(payments[entry.id])).toList();
           final awaiting = list.where((entry) => _waiting(payments[entry.id])).length;
           final total = paid.fold<num>(0, (sum, entry) => sum + (payments[entry.id]?['amount'] as num? ?? 0));
-          final shown = !showPayments ? list : list.where((entry) => switch (_filter) {
+          final query = TeamQuery(_search.text);
+          final shown = list.indexed.where((row) {
+            final entry = row.$2;
+            return query.matches([
+              entry.teamName,
+              for (final player in entry.players) player.name,
+            ], phone: entry.phone,
+              reference: entry.id.substring(0, entry.id.length.clamp(0, 8)),
+            ) && (!showPayments || switch (_filter) {
             1 => !_paid(payments[entry.id]),
             2 => _waiting(payments[entry.id]),
             3 => _paid(payments[entry.id]),
             _ => true,
+            });
           }).toList();
           return ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -1431,20 +1449,23 @@ class _TournamentEntriesScreenState extends State<TournamentEntriesScreen> {
                   if (context.mounted) showSnack(context, context.tr('entries_copied'));
                 },
               ),
+                  const SizedBox(height: 10),
+                  TeamSearch(controller: _search, count: shown.length,
+                      onChanged: () => setState(() {})),
                 ],
               );
             }
-            final e = shown[i - 1];
+            final (index, e) = shown[i - 1];
             return SurfaceCard(
               child: Padding(
               padding: const EdgeInsets.all(14),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 30,
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
                     child: Text(
-                      '$i.',
+                      '${index + 1}.',
                       style: roboto(
                         size: 16,
                         weight: FontWeight.w700,
