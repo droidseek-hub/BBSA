@@ -6,6 +6,7 @@
 --  5. Deleting a club or a member also deletes its sign-in account.
 --  6. Membership status and renewal use Malaysia dates.
 --  7. Receipts of a deleted tournament are found for the retention job.
+--  8. Officers cannot delete an admin, and the last admin cannot be deleted.
 
 -- ============================================================ 1. read-only views
 -- Both views run as their owner, so row level security does not apply to them.
@@ -195,3 +196,24 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.orphan_entry_receipts() from public, anon, authenticated;
 grant execute on function public.orphan_entry_receipts() to service_role;
+
+-- ============================================================ 8. admin deletion
+-- guard_member_role protects an admin's role, but a delete went around it.
+create or replace function public.guard_member_delete() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.role = 'admin' then
+    if auth.uid() is not null and coalesce(public.my_role(), '') <> 'admin' then
+      raise exception 'not_authorized' using errcode = '42501';
+    end if;
+    if (select count(*) from public.members where role = 'admin') <= 1 then
+      raise exception 'last_admin' using errcode = 'P0001';
+    end if;
+  end if;
+  return old;
+end;
+$$;
+revoke execute on function public.guard_member_delete() from public, anon, authenticated;
+drop trigger if exists members_guard_delete on public.members;
+create trigger members_guard_delete before delete on public.members
+  for each row execute function public.guard_member_delete();

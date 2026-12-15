@@ -929,6 +929,8 @@ Migration `20261216000001_bug_scan_fixes.sql`, plus the functions `login`, `memb
 - **Phones.** Member and club phones are stored as digits with `+60` written as `0`, for REST
   edits too. A club `PATCH` with a phone under 9 digits fails with `invalid_phone` (`22023`).
 - **Deleting a club or a member** also deletes its sign-in, so the email can be used again.
+- **The admin account:** only an admin can delete an admin (`not_authorized`), and the last admin
+  cannot be deleted (`last_admin`).
 - **Membership status and renewal** use the Malaysia date.
 - **Retention** also deletes receipts left by a deleted tournament after 1 day, counted in
   `receipts_deleted`.

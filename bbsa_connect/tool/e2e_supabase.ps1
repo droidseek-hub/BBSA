@@ -1272,5 +1272,11 @@ $ms = Invoke-Sql "select public.member_status((now() at time zone 'Asia/Kuching'
 $src = Invoke-Sql "select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('member_status', 'renewal_until') and prosrc like '%current_date%';"
 Test-Check 'membership status uses the Malaysia date' ($ms -eq 'aktif,tamat' -and [int]$src -eq 0) "$ms $src"
 
+# 9. The admin account is protected from deletion as it is from role changes.
+$r = Invoke-Api DELETE '/rest/v1/members?role=eq.admin' $null $bnd
+$r2 = Invoke-Api DELETE '/rest/v1/members?role=eq.admin' $null $adm
+$na = Invoke-Sql "select count(*) from public.members where role = 'admin';"
+Test-Check 'officer cannot delete the admin, nor the admin the last admin' ($r.code -ge 400 -and $r2.code -ge 400 -and $r2.data.message -eq 'last_admin' -and [int]$na -ge 1) "$($r.code) $($r2 | ConvertTo-Json -Compress) admins=$na"
+
 Write-Output "`n$pass passed, $fail failed"
 if ($fail) { exit 1 }
