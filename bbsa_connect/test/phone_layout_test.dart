@@ -2077,6 +2077,8 @@ void main() {
         const AnnouncementEditorScreen(id: 'news'),
         signedIn: true,
       );
+      expect(find.text('Tajuk'), findsOneWidget);
+      expect(find.text('Nama Kejohanan'), findsNothing);
       expect(find.text('Tarikh tamat'), findsOneWidget);
       final clear = find.byIcon(Icons.close);
       expect(clear, findsOneWidget);
@@ -2375,18 +2377,18 @@ void _updateTests() {
       final updater = AppUpdateController(
         prefs,
         now: () => now,
-        readVersion: () async => '0.6.2',
+        readVersion: () async => '9.1.0',
         fetch: () async {
           calls++;
           if (scenario == 'offline') throw StateError('network error');
           return AppRelease.fromJson({
-            'tag_name': scenario == 'newer' ? '0.6.3' : '0.6.2',
+            'tag_name': scenario == 'newer' ? '9.1.1' : '9.1.0',
             'body': 'Release notes',
             'assets': [
               {
                 'name': 'BBSA.apk',
                 'size': 1,
-                'browser_download_url': 'https://github.com/droidseek-hub/BBSA/releases/download/v0.6.3/BBSA.apk',
+                'browser_download_url': 'https://github.com/droidseek-hub/BBSA/releases/download/v9.1.1/BBSA.apk',
               },
             ],
           });
@@ -2430,7 +2432,7 @@ void _updateTests() {
       await tester.tap(find.byIcon(Icons.menu));
       await tester.pumpAndSettle();
       expect(find.text('Semak kemas kini'), findsNothing);
-      final version = find.text('Versi 0.6.2');
+      final version = find.text('Versi 9.1.0');
       await tester.scrollUntilVisible(
         version,
         120,

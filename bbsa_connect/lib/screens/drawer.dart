@@ -37,6 +37,7 @@ class BbsaDrawer extends StatelessWidget {
       ),
     );
     final settings = context.watch<AppSettings>();
+    final updater = context.read<AppUpdateController?>();
 
     void go(String route) {
       Navigator.of(context).pop();
@@ -172,19 +173,24 @@ class BbsaDrawer extends StatelessWidget {
                 Navigator.of(context).pop();
                 await session.signOut();
               }),
-            ListTile(
-              dense: true,
-              title: Text(
-                context.t('update_installed_version', {'version': '0.6.2'}),
-                style: roboto(size: 12, color: context.c.grey),
+            if (updater != null)
+              ListTile(
+                dense: true,
+                title: FutureBuilder<String>(
+                  future: updater.installedVersion,
+                  builder: (context, snapshot) => Text(
+                    context.t('update_installed_version', {
+                      'version': snapshot.data ?? '…',
+                    }),
+                    style: roboto(size: 12, color: context.c.grey),
+                  ),
+                ),
+                onTap: () {
+                  final root = Navigator.of(context, rootNavigator: true).context;
+                  Scaffold.of(context).closeDrawer();
+                  updater.check(root, manual: true);
+                },
               ),
-              onTap: () {
-                final updater = context.read<AppUpdateController?>();
-                final root = Navigator.of(context, rootNavigator: true).context;
-                Scaffold.of(context).closeDrawer();
-                updater?.check(root, manual: true);
-              },
-            ),
           ],
         ),
       ),

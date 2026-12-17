@@ -198,6 +198,7 @@ const Map<String, List<String>> _strings = {
   'announcement_add': ['Tambah pengumuman', 'Add announcement'],
   'announcement_edit': ['Sunting pengumuman', 'Edit announcement'],
   'announcement_delete': ['Padam pengumuman', 'Delete announcement'],
+  'announcement_title': ['Tajuk', 'Title'],
   'announcement_body': ['Kandungan', 'Content'],
   'announcement_publish_date': ['Tarikh terbit', 'Publication date'],
   'announcement_expiry': ['Tarikh tamat', 'Expiry date'],

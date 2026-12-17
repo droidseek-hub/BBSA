@@ -1898,7 +1898,7 @@ class _AnnouncementEditorScreenState extends State<AnnouncementEditorScreen> {
               error: _error,
               action: RedButton(label: context.t('save'), onPressed: _loaded ? _save : null, loading: _busy),
               children: [
-                _Field(_title, context.t('f_title'), required: true),
+                _Field(_title, context.t('announcement_title'), required: true),
                 _Field(_body, context.t('announcement_body'), lines: 6),
                 _DateTile(label: context.t('announcement_publish_date'), value: _published, onChanged: (date) {
                   if (date != null) setState(() => _published = date);
